@@ -1,0 +1,140 @@
+// Warming: reading what queries will read, inside the Worker, so the chunks
+// land in the same caches.default the API reads from.
+//
+// The Cache API is per data center. A warm request fills the cache of the one
+// data center that ran it, and no other; see README.md.
+//
+//   POST /v1/_warm  { "structural": true, "cursor": 0, "budget": 100 }
+//     the resident set of every segment, then the payload blocks that every
+//     completion-table entry points at, `budget` blocks per call; the
+//     response's `next` is the cursor for the following call, null when done
+//   POST /v1/_warm  { "prefixes": ["tok", "osa"], "limit": 20 }
+//     each prefix answered the way /v1/autocomplete answers it, over every
+//     segment, which covers any countries= filter too: a segment reads the
+//     same for a prefix whichever others were left out
+//
+// Off unless WARM_SECRET is set, and then only with it as a bearer token.
+
+import { complete, fileDataset, manifestDataset } from "./dataset.js";
+import { als, readRange, head } from "./read.js";
+
+const MAX_BUDGET = 500;
+const MAX_PREFIXES = 100;
+
+// Sections a reader holds in memory after opening (SPEC.md §4; the list
+// mokuji.js's open() reads). Everything else is read per query.
+const RESIDENT = new Set([0x0001, 0x0010, 0x0012, 0x0013, 0x0031, 0x0032, 0x0033]);
+// mokuji.js reads this much of a file's head when it opens it.
+const OPEN_PREFIX = 256 * 1024;
+
+async function authorized(request, secret) {
+  const got = new TextEncoder().encode(request.headers.get("Authorization") ?? "");
+  const want = new TextEncoder().encode(`Bearer ${secret}`);
+  return got.length === want.length && crypto.subtle.timingSafeEqual(got, want);
+}
+
+/** Every payload block a completion entry points at, per segment, in order. */
+function structuralBlocks(collection) {
+  const out = [];
+  collection.segments.forEach((index, segment) => {
+    if (!index.completions || !index.payloadOffsets) return;
+    const perBlock = new DataView(index.payloadOffsets.buffer, index.payloadOffsets.byteOffset).getUint32(4, true);
+    const ordinals = new Set();
+    for (const docs of index.completions.entries.values()) {
+      for (const doc of docs) ordinals.add(Math.floor(doc / perBlock));
+    }
+    for (const ordinal of [...ordinals].sort((a, b) => a - b)) {
+      // The first document of a block stands for it: payloadSpan reads whole blocks.
+      out.push({ segment, doc: ordinal * perBlock });
+    }
+  });
+  return out;
+}
+
+async function warmResident(env, dataset) {
+  await Promise.all(
+    dataset.collection.segments.map(async (index, i) => {
+      const key = dataset.keys[i];
+      const meta = await head(env, key);
+      let end = OPEN_PREFIX;
+      for (const [id, s] of index.sections) if (RESIDENT.has(id)) end = Math.max(end, s.offset + s.length);
+      await readRange(env, key, meta, 0, Math.min(end, meta.size) - 1);
+    })
+  );
+}
+
+async function warmStructural(env, dataset, cursor, budget) {
+  const blocks = structuralBlocks(dataset.collection);
+  if (cursor === 0) await warmResident(env, dataset);
+  const batch = blocks.slice(cursor, cursor + budget);
+  await Promise.all(
+    dataset.collection.segments.map((index, segment) => {
+      const docs = batch.filter((b) => b.segment === segment).map((b) => b.doc);
+      return docs.length ? index.payloadSpan(docs) : null;
+    })
+  );
+  const next = cursor + batch.length;
+  return { total: blocks.length, blocks: batch.length, next: next < blocks.length ? next : null };
+}
+
+async function warmPrefixes(dataset, prefixes, limit) {
+  let answered = 0;
+  for (const p of prefixes) {
+    await complete(dataset, p, limit);
+    answered += 1;
+  }
+  return { prefixes: answered };
+}
+
+export async function warm(request, env, json) {
+  if (!env.WARM_SECRET) return json({ error: "not found" }, 404);
+  if (!(await authorized(request, env.WARM_SECRET))) return json({ error: "unauthorized" }, 401);
+  if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { Allow: "POST" });
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "body must be JSON" }, 400);
+  }
+
+  // Every segment, not a country's: a warm run is for everyone who asks here.
+  let dataset;
+  if (body.file) {
+    dataset = await fileDataset(env, body.file);
+    if (!dataset) return json({ error: "file not found" }, 404);
+  } else {
+    if (!env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
+    dataset = await manifestDataset(env, env.PLACES_MANIFEST, null);
+  }
+
+  const store = als.getStore();
+  store.pending = [];
+  let result;
+  if (Array.isArray(body.prefixes)) {
+    if (body.prefixes.length > MAX_PREFIXES || !body.prefixes.every((p) => typeof p === "string" && p)) {
+      return json({ error: `prefixes must be at most ${MAX_PREFIXES} non-empty strings` }, 400);
+    }
+    const limit = Math.min(Math.max(Number(body.limit) || 20, 1), 50);
+    result = await warmPrefixes(dataset, body.prefixes, limit);
+  } else if (body.structural) {
+    const cursor = Math.max(Number(body.cursor) || 0, 0);
+    const budget = Math.min(Math.max(Number(body.budget) || 100, 1), MAX_BUDGET);
+    result = await warmStructural(env, dataset, cursor, budget);
+  } else {
+    return json({ error: "give prefixes or structural" }, 400);
+  }
+  // Wait for the cache writes, so a finished response means a warm cache.
+  await Promise.all(store.pending);
+  const { stats } = store;
+  return json(
+    {
+      dataset: { name: dataset.name, version: dataset.version, segments: dataset.segments },
+      ...result,
+      chunks: { hits: stats.hits, misses: stats.misses, written: store.pending.length },
+      colo: request.cf?.colo ?? null,
+    },
+    200,
+    { "Cache-Control": "no-store" }
+  );
+}

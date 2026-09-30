@@ -1,0 +1,192 @@
+// Re:Earth Places API.
+//
+// Both reading paths go through the same chunk cache (read.js):
+//
+//   GET /files/<key>          the file itself, with Range support; what a
+//                             browser running mokuji.js reads directly
+//   GET /v1/autocomplete      the mokuji reader run inside the Worker, over
+//                             the collection PLACES_MANIFEST names
+//   POST /v1/_warm            fills the chunk cache (warm.js); off by default
+//
+// src/mokuji.js is demo/web/mokuji.js from the mokuji repository at 6dfeed4
+// (main, reearth/mokuji#6), kept verbatim.
+
+import { complete, credits, DatasetError, fileDataset, manifestDataset } from "./dataset.js";
+import { recordDemand } from "./demand.js";
+import { als, head, IMMUTABLE, newStats, parseRange, readRange, serverTiming } from "./read.js";
+import { warm } from "./warm.js";
+
+// Long enough for any name worth completing; longer is not a prefix anyone typed.
+const Q_MAX = 100;
+const LIMIT_DEFAULT = 10;
+const LIMIT_MAX = 50;
+const COUNTRIES_MAX = 50;
+
+export const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Range",
+  "Access-Control-Expose-Headers": "Content-Range, Content-Length, Server-Timing, ETag",
+  "Access-Control-Max-Age": "86400",
+};
+
+function json(body, status, extra = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, "Content-Type": "application/json; charset=utf-8", ...extra },
+  });
+}
+
+async function files(request, env, key) {
+  const stats = als.getStore().stats;
+  const meta = await head(env, key);
+  if (!meta) return json({ error: "not found" }, 404);
+
+  const common = {
+    ...CORS,
+    "Content-Type": "application/octet-stream",
+    "Cache-Control": IMMUTABLE,
+    "Accept-Ranges": "bytes",
+    ETag: meta.etag.startsWith('"') ? meta.etag : `"${meta.etag}"`,
+  };
+
+  const header = request.headers.get("Range");
+  const range = header ? parseRange(header, meta.size) : undefined;
+  if (range === null) {
+    return new Response(null, {
+      status: 416,
+      headers: { ...common, "Content-Range": `bytes */${meta.size}` },
+    });
+  }
+
+  if (range === undefined) {
+    // The whole object. Not what the reader does, so R2 streams it uncached.
+    if (request.method === "HEAD") {
+      return new Response(null, { headers: { ...common, "Content-Length": String(meta.size) } });
+    }
+    const t0 = Date.now();
+    const obj = await env.reearth_places.get(key);
+    stats.r2ms += Date.now() - t0;
+    return new Response(obj.body, {
+      headers: { ...common, "Content-Length": String(meta.size), "Server-Timing": serverTiming(stats) },
+    });
+  }
+
+  const [start, end] = range;
+  const body = request.method === "HEAD" ? null : await readRange(env, key, meta, start, end);
+  return new Response(body, {
+    status: 206,
+    headers: {
+      ...common,
+      "Content-Range": `bytes ${start}-${end}/${meta.size}`,
+      "Content-Length": String(end - start + 1),
+      "Server-Timing": serverTiming(stats),
+    },
+  });
+}
+
+/** The query string checked, or `{ error }` saying what is wrong with it. */
+export function parseAutocomplete(params) {
+  const q = (params.get("q") ?? "").trim();
+  if (!q) return { error: "q is required" };
+  if (Array.from(q).length > Q_MAX) return { error: `q is longer than ${Q_MAX} characters` };
+
+  let limit = LIMIT_DEFAULT;
+  if (params.has("limit")) {
+    limit = Number(params.get("limit"));
+    if (!Number.isInteger(limit) || limit < 1 || limit > LIMIT_MAX) {
+      return { error: `limit must be an integer from 1 to ${LIMIT_MAX}` };
+    }
+  }
+
+  let countries = null;
+  const raw = params.get("countries");
+  if (raw) {
+    countries = [...new Set(raw.split(",").map((c) => c.trim().toUpperCase()).filter(Boolean))].sort();
+    if (countries.length > COUNTRIES_MAX || !countries.every((c) => /^[A-Z]{2}$/.test(c))) {
+      return { error: `countries must be up to ${COUNTRIES_MAX} ISO 3166-1 alpha-2 codes, comma separated` };
+    }
+    if (countries.length === 0) countries = null;
+  }
+
+  return { q, limit, countries, file: params.get("file") || null };
+}
+
+async function autocomplete(request, url, env) {
+  const stats = als.getStore().stats;
+  const input = parseAutocomplete(url.searchParams);
+  if (input.error) return json({ error: input.error }, 400);
+  const { q, limit, countries, file } = input;
+
+  let dataset;
+  if (file) {
+    // Measurement: one file by key, as the measurement build took it.
+    dataset = await fileDataset(env, file);
+    if (!dataset) return json({ error: "file not found" }, 404);
+  } else {
+    if (!env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
+    dataset = await manifestDataset(env, env.PLACES_MANIFEST, countries);
+  }
+
+  const r = await complete(dataset, q, limit);
+  const segments = dataset.segments;
+  recordDemand(env, request, {
+    dataset: dataset.name,
+    version: dataset.version,
+    normalized: r.normalized,
+    countries: file ? null : countries,
+    fromTable: r.fromTable,
+    limit,
+    results: r.places.length,
+    stats,
+  });
+
+  return json(
+    {
+      q,
+      normalized: r.normalized,
+      results: r.places.map((p) => ({
+        name: p.name,
+        lat: p.lat,
+        lon: p.lon,
+        population: p.population,
+        segment: segments[p.segment],
+      })),
+      ...credits(dataset),
+      dataset: { name: dataset.name, version: dataset.version, segments },
+      cost: { range_reads: stats.reads },
+    },
+    200,
+    { "Cache-Control": "no-store", "Server-Timing": serverTiming(stats) }
+  );
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  if (url.pathname === "/v1/_warm") return warm(request, env, json);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return json({ error: "method not allowed" }, 405, { Allow: "GET, HEAD, OPTIONS" });
+  }
+  if (url.pathname.startsWith("/files/")) {
+    const key = decodeURIComponent(url.pathname.slice("/files/".length));
+    if (!key) return json({ error: "not found" }, 404);
+    return files(request, env, key);
+  }
+  if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
+  return json({ error: "not found" }, 404);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    return als.run({ stats: newStats(), ctx }, async () => {
+      try {
+        return await route(request, env);
+      } catch (e) {
+        if (e instanceof DatasetError) return json({ error: e.message }, e.status);
+        console.error(e);
+        return json({ error: String(e?.message ?? e) }, 500);
+      }
+    });
+  },
+};

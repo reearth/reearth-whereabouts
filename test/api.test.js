@@ -1,0 +1,247 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import worker from "../src/index.js";
+import { resolveKey } from "../src/dataset.js";
+import { recordDemand, recordedPrefix } from "../src/demand.js";
+import { CHUNK, parseRange } from "../src/read.js";
+
+// Three chunks and a bit, with every byte telling where it is.
+const BLOB_SIZE = 3 * CHUNK + 1234;
+const blob = Uint8Array.from({ length: BLOB_SIZE }, (_, i) => (i * 7 + (i >> 8)) & 0xff);
+
+beforeAll(async () => {
+  await env.reearth_places.put("fixtures/manifest.json", env.FIXTURE_MANIFEST);
+  await env.reearth_places.put("fixtures/east.mokuji", env.FIXTURE_EAST);
+  await env.reearth_places.put("fixtures/west.mokuji", env.FIXTURE_WEST);
+  await env.reearth_places.put("fixtures/blob.bin", blob);
+});
+
+async function call(path, init) {
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(new Request(`https://places.test${path}`, init), env, ctx);
+  // Let the chunk cache writes land before the next request.
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+function timing(res, name) {
+  const m = new RegExp(`${name};desc="(\\d+)"`).exec(res.headers.get("Server-Timing"));
+  return m ? Number(m[1]) : null;
+}
+
+describe("parseRange", () => {
+  it("reads the three forms", () => {
+    expect(parseRange("bytes=0-9", 100)).toEqual([0, 9]);
+    expect(parseRange("bytes=90-", 100)).toEqual([90, 99]);
+    expect(parseRange("bytes=-10", 100)).toEqual([90, 99]);
+    expect(parseRange("bytes=-500", 100)).toEqual([0, 99]);
+    expect(parseRange("bytes=50-500", 100)).toEqual([50, 99]);
+  });
+  it("says null when nothing can be served", () => {
+    expect(parseRange("bytes=100-", 100)).toBeNull();
+    expect(parseRange("bytes=20-10", 100)).toBeNull();
+    expect(parseRange("bytes=-0", 100)).toBeNull();
+  });
+  it("ignores what it does not understand", () => {
+    expect(parseRange("bytes=0-1,5-6", 100)).toBeUndefined();
+    expect(parseRange("items=0-1", 100)).toBeUndefined();
+    expect(parseRange("bytes=-", 100)).toBeUndefined();
+  });
+});
+
+describe("/files", () => {
+  it("answers 200 with the whole object when no range is asked", async () => {
+    const res = await call("/files/fixtures/blob.bin");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Length")).toBe(String(BLOB_SIZE));
+    expect(res.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(blob);
+  });
+
+  it("answers 206 with a range across chunk boundaries, then from the cache", async () => {
+    const start = CHUNK - 10;
+    const end = 2 * CHUNK + 20; // three chunks
+    const first = await call("/files/fixtures/blob.bin", { headers: { Range: `bytes=${start}-${end}` } });
+    expect(first.status).toBe(206);
+    expect(first.headers.get("Content-Range")).toBe(`bytes ${start}-${end}/${BLOB_SIZE}`);
+    expect(first.headers.get("Content-Length")).toBe(String(end - start + 1));
+    expect(new Uint8Array(await first.arrayBuffer())).toEqual(blob.subarray(start, end + 1));
+    expect(timing(first, "chunk_miss")).toBe(3);
+
+    const again = await call("/files/fixtures/blob.bin", { headers: { Range: `bytes=${start}-${end}` } });
+    expect(new Uint8Array(await again.arrayBuffer())).toEqual(blob.subarray(start, end + 1));
+    expect(timing(again, "chunk_hit")).toBe(3);
+    expect(timing(again, "chunk_miss")).toBe(0);
+  });
+
+  it("serves the short last chunk and a suffix range", async () => {
+    const res = await call("/files/fixtures/blob.bin", { headers: { Range: "bytes=-100" } });
+    expect(res.status).toBe(206);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(blob.subarray(BLOB_SIZE - 100));
+  });
+
+  it("answers 416 when the range is past the end", async () => {
+    const res = await call("/files/fixtures/blob.bin", { headers: { Range: `bytes=${BLOB_SIZE}-` } });
+    expect(res.status).toBe(416);
+    expect(res.headers.get("Content-Range")).toBe(`bytes */${BLOB_SIZE}`);
+  });
+
+  it("answers 404 for a missing key", async () => {
+    expect((await call("/files/fixtures/nope.bin")).status).toBe(404);
+  });
+});
+
+describe("CORS", () => {
+  it("answers a preflight", async () => {
+    const res = await call("/files/fixtures/blob.bin", { method: "OPTIONS" });
+    expect(res.status).toBe(204);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(res.headers.get("Access-Control-Allow-Headers")).toContain("Range");
+  });
+
+  it("exposes the headers a reader needs", async () => {
+    const res = await call("/files/fixtures/blob.bin", { headers: { Range: "bytes=0-9" } });
+    const exposed = res.headers.get("Access-Control-Expose-Headers");
+    for (const h of ["Content-Range", "Content-Length", "Server-Timing", "ETag"]) expect(exposed).toContain(h);
+    const api = await call("/v1/autocomplete?q=na");
+    expect(api.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+});
+
+describe("/v1/autocomplete", () => {
+  it("completes within a country from its shard alone", async () => {
+    const res = await call("/v1/autocomplete?q=Na&countries=jp&limit=3");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.normalized).toBe("na");
+    expect(body.results.map((r) => r.name)).toEqual([
+      "Narita International Airport",
+      "Tokyo National Museum",
+      "Iwo Jima",
+    ]);
+    expect(body.results[0]).toMatchObject({ lat: 35.76472, lon: 140.38639, segment: "east.mokuji" });
+    expect(body.dataset).toEqual({ name: "fixtures/manifest.json", version: "3", segments: ["east.mokuji"] });
+    expect(body.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
+    expect(body.license).toEqual(["CC-BY-4.0"]);
+    expect(body.cost.range_reads).toBeGreaterThan(0);
+    expect(res.headers.get("Server-Timing")).toMatch(/reads;desc="\d+"/);
+  });
+
+  it("ranks across shards by how many names a place has", async () => {
+    const body = await (await call("/v1/autocomplete?q=lo&limit=5")).json();
+    expect(body.dataset.segments).toEqual(["east.mokuji", "west.mokuji"]);
+    expect(body.results[0]).toMatchObject({ name: "London", segment: "west.mokuji" });
+    expect(body.results).toHaveLength(5);
+  });
+
+  it("costs one read for a table prefix whose results share a payload block", async () => {
+    await call("/v1/autocomplete?q=lo&countries=GB");
+    const body = await (await call("/v1/autocomplete?q=lo&countries=GB&limit=2")).json();
+    expect(body.results[0].name).toBe("London");
+    expect(body.cost.range_reads).toBe(1);
+  });
+
+  it("returns nothing for countries no shard covers", async () => {
+    const body = await (await call("/v1/autocomplete?q=lo&countries=BR")).json();
+    expect(body.results).toEqual([]);
+    expect(body.dataset.segments).toEqual([]);
+  });
+
+  it("still takes a single file for measurement", async () => {
+    const body = await (await call("/v1/autocomplete?q=na&file=fixtures/east.mokuji&limit=1")).json();
+    expect(body.results[0].name).toBe("Narita International Airport");
+    expect(body.dataset.name).toBe("file:fixtures/east.mokuji");
+  });
+
+  it("rejects bad input", async () => {
+    for (const qs of [
+      "",
+      "q=",
+      `q=${"a".repeat(101)}`,
+      "q=a&limit=0",
+      "q=a&limit=51",
+      "q=a&limit=2.5",
+      "q=a&limit=x",
+      "q=a&countries=JPN",
+      "q=a&countries=J1",
+    ]) {
+      expect((await call(`/v1/autocomplete?${qs}`)).status, qs).toBe(400);
+    }
+    expect((await call("/v1/autocomplete?q=a&file=fixtures/nope.mokuji")).status).toBe(404);
+  });
+});
+
+describe("/v1/_warm", () => {
+  const auth = { Authorization: "Bearer test-secret" };
+
+  it("refuses without the secret", async () => {
+    expect((await call("/v1/_warm", { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await call("/v1/_warm", { method: "POST", body: "{}", headers: { Authorization: "Bearer no" } })).status).toBe(401);
+  });
+
+  it("walks the structural set in pages", async () => {
+    let cursor = 0;
+    let pages = 0;
+    let total = null;
+    while (cursor !== null) {
+      const res = await call("/v1/_warm", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ structural: true, cursor, budget: 2 }),
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      total ??= body.total;
+      expect(body.total).toBe(total);
+      cursor = body.next;
+      pages += 1;
+    }
+    expect(total).toBeGreaterThan(0);
+    expect(pages).toBe(Math.ceil(total / 2));
+  });
+
+  it("warms prefixes through the autocomplete path", async () => {
+    const res = await call("/v1/_warm", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ prefixes: ["tok", "par", "zzz"] }),
+    });
+    const body = await res.json();
+    expect(body.prefixes).toBe(3);
+    // Everything the prefixes read is now cached.
+    const after = await call("/v1/autocomplete?q=tok&limit=20");
+    expect(timing(after, "chunk_miss")).toBe(0);
+  });
+});
+
+describe("helpers", () => {
+  it("resolves segment paths against the manifest key and stays in the bucket", () => {
+    expect(resolveKey("v0/manifest.json", "AS.mokuji")).toBe("v0/AS.mokuji");
+    expect(resolveKey("v0/manifest.json", "../v1/AS.mokuji")).toBe("v1/AS.mokuji");
+    expect(() => resolveKey("v0/manifest.json", "https://example.com/AS.mokuji")).toThrow();
+  });
+
+  it("caps a recorded prefix at 32 code points", () => {
+    expect(recordedPrefix("東".repeat(40))).toBe("東".repeat(32));
+    expect(recordedPrefix("tok")).toBe("tok");
+  });
+
+  it("records a demand point with only the capped prefix, and nothing about who asked", () => {
+    const points = [];
+    const fake = { query_demand: { writeDataPoint: (p) => points.push(p) } };
+    const request = new Request("https://places.test/", { headers: { "User-Agent": "ua", "CF-Connecting-IP": "192.0.2.1" } });
+    const stats = { reads: 3, hits: 2, misses: 1, r2ms: 150, start: Date.now() };
+    recordDemand(fake, request, {
+      dataset: "v0/manifest.json", version: "8", normalized: "x".repeat(50), countries: ["GB", "JP"],
+      fromTable: false, limit: 10, results: 4, stats,
+    });
+    expect(points).toHaveLength(1);
+    const [p] = points;
+    expect(p.indexes).toEqual(["v0/manifest.json"]);
+    expect(p.blobs.slice(0, 6)).toEqual(["v0/manifest.json", "8", "x".repeat(32), "GB,JP", "dictionary", "miss"]);
+    expect(p.doubles.slice(0, 5)).toEqual([1, 3, 2, 1, 150]);
+    expect(p.doubles.slice(6)).toEqual([10, 4, 50]);
+    expect(JSON.stringify(p)).not.toMatch(/192\.0\.2\.1|"ua"/);
+  });
+});
