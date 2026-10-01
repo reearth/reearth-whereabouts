@@ -450,6 +450,13 @@ the reader guessing that the Simplified one would do, which would take the
 character table to the reader. A reader from before v4 ignores the unknown
 `zh` key and shows the display name for Chinese, nothing worse.
 
+In v4 (built from 82591d2), 510,175 places have one `zh` pair instead of
+two. Uncompressed that is a few MB of payload, but payload blocks are
+compressed and the repeated name compressed well already, so the files
+shrink less: AS by 3.2 MB (236.0 to 232.9 MB, −1.3%), the seven shards by
+3.3 MB (564.6 to 561.3 MB, −0.6%), the planet by 3.9 MB (572.5 to 568.6 MB,
+−0.7%), the others by under 0.1 MB.
+
 The same could be done for other languages whose names agree, writing a name
 equal to an earlier language's as a reference to it (`fr=en`), but over the
 whole of v3 that would save 0.1 MB of uncompressed payload (`de=en` 32 KB,
