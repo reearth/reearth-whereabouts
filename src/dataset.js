@@ -6,8 +6,10 @@
 // sets are read once per isolate. The manifest is the one object that is ever
 // rewritten, so it alone is re-checked, and only every MANIFEST_TTL_MS.
 
-import { MokujiCollection, MokujiIndex } from "./mokuji.js";
+import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
 import { head, readRange, remember } from "./read.js";
+
+export { complete, parsePlace } from "./complete.js";
 
 const MANIFEST_TTL_MS = 60_000;
 
@@ -109,6 +111,7 @@ export async function manifestDataset(env, key, countries) {
     return {
       name: key,
       version: String(manifest.generation),
+      codes: await openCodes(env, key, manifest),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),
       // Shards are ranked against each other; a base and its deltas keep
@@ -117,6 +120,23 @@ export async function manifestDataset(env, key, countries) {
       collection: new MokujiCollection({ ...manifest, segments }, opened),
     };
   });
+}
+
+/** The code files the manifest lists under places_codes (pipeline/build.py),
+ * checked as segments are, but kept out of the collection: they are looked up
+ * by exact code, never completed. */
+async function openCodes(env, manifestKey, manifest) {
+  const out = {};
+  for (const [scheme, c] of Object.entries(manifest.places_codes ?? {})) {
+    const key = resolveKey(manifestKey, c.path);
+    const found = await openIndex(env, key);
+    if (!found) throw new DatasetError(503, `code file ${key} is not in the bucket`);
+    if (found.meta.size !== c.length) {
+      throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${c.length} the manifest says`);
+    }
+    out[scheme] = { index: found.index, path: c.path };
+  }
+  return out;
 }
 
 /** One file as a collection of one, so both paths answer the same way. */
@@ -130,39 +150,6 @@ export async function fileDataset(env, key) {
     keys: [key],
     sharded: false,
     collection: new MokujiCollection({ segments: [{ path: key }] }, [found.index]),
-  };
-}
-
-/**
- * The payload these files carry, as the mokuji demo's GeoNames build writes
- * it: display name, longitude, latitude, population, and how many names the
- * place has — the one importance signal it has, used to rank across shards.
- */
-function parsePlace(payload) {
-  const [name, lon, lat, population, names] = payload.split("\t");
-  return { name, lon: Number(lon), lat: Number(lat), population: Number(population), names: Number(names) };
-}
-
-/** The first `limit` places for what was typed. */
-export async function complete(dataset, q, limit) {
-  const { collection } = dataset;
-  if (collection.segments.length === 0) return { normalized: null, fromTable: true, places: [] };
-
-  if (dataset.sharded && collection.segments.length > 1) {
-    // Every shard's own first `limit`, asked at once, then ranked here.
-    const r = await collection.candidates(q, limit);
-    const places = r.hits
-      .map((h, order) => ({ ...parsePlace(r.payloads[order]), segment: h.segment, order }))
-      .sort((a, b) => b.names - a.names || a.order - b.order)
-      .slice(0, limit);
-    return { normalized: r.normalized, fromTable: r.consulted.every((c) => c.fromTable), places };
-  }
-
-  const r = await collection.complete(q, limit);
-  return {
-    normalized: r.normalized,
-    fromTable: r.consulted.every((c) => c.fromTable),
-    places: r.hits.map((h, i) => ({ ...parsePlace(r.payloads[i]), segment: h.segment })),
   };
 }
 

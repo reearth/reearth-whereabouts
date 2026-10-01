@@ -1,6 +1,8 @@
 # Datasets
 
-Status: proposal (2026-09-30). Nothing below exists in the repository yet.
+Status: the GeoNames source, the pipeline, the schemas and the `places-world`
+index definition exist and have built v1 (2026-10-01). The other sources in
+[First sources](#first-sources) are still proposals.
 
 Re:Earth Places builds its search indexes from open data. This document fixes
 how the repository records which data went in, so that anyone can rebuild an
@@ -14,7 +16,8 @@ given in place.
 ## Principles
 
 - **Git holds recipes, not data.** Scripts, metadata, URLs and a copy of each
-  license. Downloaded and normalized data lives in object storage.
+  license. Downloaded and normalized data lives in object storage. The one
+  exception is a few sample records per source, which CI checks.
 - **One folder per source.** Adding a source touches only its own folder, plus
   the index definitions that choose to use it.
 - **One intermediate format.** Every source is converted into the same record
@@ -35,22 +38,29 @@ sources/
     source.json          metadata, validated against schema/source.schema.json
     LICENSE.pdf          copy of the license page at the time of access
     README.md            how the data is obtained, caveats, known gaps
-    fetch.py             download into the working directory
-    normalize.py         upstream format → intermediate records
-  jp-abr/
-    ...
+    fetch.py             download into work/<id>/, write fetch.lock.json
+    normalize.py         upstream format → work/<id>/records.ndjson.gz
+    sample.ndjson        a few records, checked by CI
 indexes/
   places-world.json      which sources, tokenizer, shard rule, license family
-  addresses-jp.json
-pipeline/                shared steps: build, rank, shard, manifest, attribution
+pipeline/
+  build.py               records → corpora → mokuji files, manifest, lock, credits
+  policy.py              which names are indexed, and the ranking prior
+  shard.py               the continent rule
+  mokuji.py, tools.json  the mokuji CLI, built at a pinned commit
 schema/
   source.schema.json
   index.schema.json
   record.schema.json
+  license-families.json  which licenses make up each family
+scripts/validate.py      what CI runs
 EXCLUDED.md              sources considered and rejected, with the reason
 CONTRIBUTING.md
 .github/pull_request_template.md
 ```
+
+Scripts are Python 3 with the standard library only, and stream their input:
+GeoNames alone is 2.6 GB unzipped. `work/` and `build/` are ignored by git.
 
 ## `source.json`
 
@@ -63,56 +73,89 @@ CONTRIBUTING.md
   "license": "CC-BY-4.0",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
   "attribution": "GeoNames (geonames.org), CC BY 4.0",
-  "kind": ["place"],
+  "kind": ["place", "poi"],
   "coverage": "world",
   "fetch": [
     "https://download.geonames.org/export/dump/allCountries.zip",
-    "https://download.geonames.org/export/dump/alternateNamesV2.zip"
+    "https://download.geonames.org/export/dump/alternateNamesV2.zip",
+    "https://download.geonames.org/export/dump/countryInfo.txt",
+    "https://download.geonames.org/export/dump/readme.txt"
   ],
   "update": "daily",
   "accessed": "2026-09-30"
 }
 ```
 
-- `license` is an SPDX identifier. `attribution` is the exact string that
-  indexes built from this source carry in their mokuji metadata (SPEC §6), and
+- `license` is an SPDX identifier, or `LicenseRef-<name>` for a license SPDX
+  does not list; 政府標準利用規約 2.0 has no SPDX identifier and is
+  `LicenseRef-JP-GSToU-2.0`. `attribution` is the exact string that indexes
+  built from this source carry in their mokuji metadata (SPEC §6), and
   therefore what the API returns.
 - `kind` is one or more of `place`, `poi`, `address`, `postal`, `boundary`.
 - `coverage` is `world` or a list of ISO 3166-1 alpha-2 codes. It feeds the
   published coverage table.
+- `fetch` lists every file a build reads, including the small ones: GeoNames'
+  `countryInfo.txt` is what the continent shard rule reads, and `readme.txt`
+  is where GeoNames states its license.
 
 ## Intermediate records
 
-`normalize` writes newline-delimited JSON, one record per feature, following
-`schema/record.schema.json`:
+`normalize` writes newline-delimited JSON, gzipped, one record per feature,
+following `schema/record.schema.json`:
 
 ```json
 {
-  "id": "geonames:<geonameid>",
+  "id": "geonames:8030107",
   "kind": "poi",
+  "category": "S.TOWR",
+  "name": "Tokyo Tower",
   "names": [
-    { "name": "Tokyo Tower", "lang": "en" },
-    { "name": "東京タワー", "lang": "ja" }
+    { "name": "Tokyo Tower" },
+    { "name": "東京タワー", "lang": "ja", "preferred": true },
+    { "name": "Tokyo Tower", "lang": "en", "preferred": true },
+    { "name": "とうきょうたわー", "lang": "ja", "reading": true },
+    { "name": "Thap Tokyo", "transliterated": true }
   ],
   "lon": 139.74541,
   "lat": 35.65861,
   "country": "JP",
   "importance": { "population": 0, "names_count": 60 },
-  "links": { "wikidata": "Q<qid>" }
+  "links": { "wikidata": "Q183536" }
 }
 ```
 
 - `id` is `<source id>:<upstream id>` and is what the API returns as `source`.
+- `name` is the name to show. It is also the first of `names`.
+- `category` is the source's own classification, in its own vocabulary
+  (GeoNames' feature class and code). Index definitions select by it.
 - A name may carry flags from its source: `preferred`, `short`, `colloquial`,
-  `historic` (with optional `from` / `to`). `normalize` keeps them rather than
-  filtering, and the pipeline decides what they mean for each index. GeoNames
-  has these flags only in `alternateNamesV2.txt`; the `alternatenames` column
-  of `allCountries.txt` drops them. That is why Jakarta, whose alternate names
-  include the colloquial "New York Van Java", currently completes "new y".
-- `importance` holds raw signals only. A count of names should count only
-  names that are neither colloquial nor historic, so that nicknames and old
-  names do not raise a place's rank. Turning them into one ranking across
-  sources is the pipeline's job (see the concept memo, 未決の論点 > ランキング).
+  `historic` (with optional `from` / `to`), `abbreviation`, `reading` (how
+  another name is read, as in hiragana) and `transliterated` for a machine
+  transliteration of another name. `normalize`
+  keeps them rather than filtering, and the pipeline decides what they mean
+  for each index. A name with a `to` is treated as historic whether or not it
+  is flagged; GeoNames has 843 such names.
+- GeoNames has these flags only in `alternateNamesV2.txt`; the `alternatenames`
+  column of `allCountries.txt` drops them. That is why Jakarta, whose alternate
+  names include the colloquial "New York Van Java", completed "new y" in v0.
+  The column also carries ASCII transliterations that are in no other file,
+  made from historic names as well as current ones, without saying which;
+  `sources/geonames/README.md` says how far `normalize` can tell them apart.
+- Flags are the source's, and are not always used as their names suggest.
+  GeoNames flags 1,460 hiragana readings of Japanese names colloquial
+  (とうきょうたわー for Tokyo Tower); dropping them would lose Tokyo Tower from
+  `とう`. `normalize` is where a source's own conventions are turned into the
+  shared flags, here `reading`.
+- A source's language column is not always a language. GeoNames'
+  `isolanguage` also holds postal codes, airport codes, other identifiers,
+  Wikidata QIDs and links. Identifiers go in `codes`, keyed by scheme, and are
+  not names; QIDs go in `links`.
+- `importance` holds raw signals only. `names_count` counts the distinct names
+  that are neither colloquial nor historic, so that nicknames and old names do
+  not raise a place's rank. Transliterations count: leaving them out made the
+  prior favour features with many Latin variant spellings over ones known in
+  many scripts, and moved about 8% of the benchmark's first results. Turning signals into one ranking across sources is
+  the pipeline's job (see the concept memo, 未決の論点 > ランキング).
 - `links` carries cross-source identifiers such as Wikidata QIDs, which is how
   later sources add names to earlier ones. Merging duplicates (conflation) is
   a pipeline step, not a source's.
@@ -127,15 +170,106 @@ An index definition names the sources it reads and how the output is built:
   "sources": ["geonames"],
   "tokenizer": "name-list",
   "shard": "continent",
-  "license_family": "permissive"
+  "license_family": "permissive",
+  "categories": ["P", "S", "T", "H", "L", "V"],
+  "codes": ["iata"],
+  "extra_shards": ["JP"],
+  "build": { "docs_per_payload_block": 256, "completions": "1024,16384,20" }
 }
 ```
 
 `license_family` is `permissive` (CC0, CC-BY-4.0, Apache-2.0,
-CDLA-Permissive-2.0 and similar) or `odbl`. CI rejects an index whose sources
-do not all fall in its family. Mapterhorn refuses share-alike data; Places
-needs OpenStreetMap and Overture Divisions, so it keeps them in separate files
+CDLA-Permissive-2.0 and similar) or `odbl`; `schema/license-families.json`
+lists the identifiers in each. CI rejects an index whose sources do not all
+fall in its family. Mapterhorn refuses share-alike data; Places needs
+OpenStreetMap and Overture Divisions, so it keeps them in separate files
 instead and publishes those files under ODbL.
+
+`categories` keeps records whose `category` starts with one of the prefixes;
+`places-world` keeps GeoNames' populated places, spots, hypsographic,
+hydrographic, area and vegetation features, and leaves out administrative
+areas (an address index covers them better), roads and undersea features.
+`codes` lists identifier schemes built as a code file (below); only `iata`
+for now. `extra_shards` are countries built as a file of their own, for
+measurement, and left out of the manifest. `build` holds the `mokuji build`
+parameters.
+
+### Code files
+
+Codes are not names: they are neither indexed nor counted in `names_count`.
+An IATA code is still worth finding when it is typed whole, so the pipeline
+builds a small mokuji file of its own from the records' `codes.iata`:
+
+- One term per code, with the same tokenizer as the shards, and the shards'
+  payload plus the country as a seventh column, since the file has no region
+  to filter `countries=` by.
+- Airports only (`S.AIR*`). GeoNames gives a city its airport's code too:
+  `LAX` is Los Angeles International Airport and Los Angeles, `PAR` is Paris.
+  A code is typed for the airport, and the city is found by its name.
+- Documents in code order, so that most codes name their document by its own
+  ID and need no postings read; within a code, the most-named first.
+- Published beside the shards as `<scheme>.mokuji` (`v1/iata.mokuji`), and
+  listed in the manifest under a key of its own, not under `segments`:
+
+  ```json
+  "places_codes": {
+    "iata": { "path": "iata.mokuji", "content_hash": "sha2-256:…", "length": 409696 }
+  }
+  ```
+
+  A collection is every segment's documents, so a code file among the
+  segments would complete prefixes like any shard. MANIFEST.md §2 has readers
+  ignore keys they do not know, so `mokuji.js` and the CLI read the manifest
+  as before and never see the file; the Worker reads the key, checks the
+  file's length as it does a segment's, and looks codes up only for a query of
+  exactly three ASCII letters. One manifest still switches everything at once.
+
+In v1 the file has 9,747 airports under 9,633 codes and is 410 KB. How the
+Worker places the one airport it shows is in the README.
+
+## The pipeline
+
+```sh
+python3 sources/geonames/fetch.py --out work/geonames     # or --from <dir of earlier downloads>
+python3 sources/geonames/normalize.py --dir work/geonames --out work/geonames/records.ndjson.gz
+python3 pipeline/build.py indexes/places-world.json --out build/v1
+```
+
+`pipeline/build.py` does, in order:
+
+1. Checks the license family, and builds the mokuji CLI at the commit
+   `pipeline/tools.json` pins (a `git archive` of a local clone, or a clone
+   from GitHub).
+2. Reads every record, keeps the categories asked for, and writes one corpus
+   line per record into its shard: the continent of its country by
+   `countryInfo.txt`. A record with no country is in no shard.
+3. Sorts each shard by the ranking prior, highest first, keeping file order
+   among equals, and builds it with the `name-list` tokenizer. The numbering
+   is the ranking: a completion list is the first documents of a prefix.
+4. Writes the manifest, with each shard's countries as its region
+   (MANIFEST.md §7), and `sources.lock.json` and `attribution.json`.
+
+The index policy is in `pipeline/policy.py`. For v1 it indexes the names
+that are neither colloquial nor historic, transliterations included, and
+ranks by `importance.names_count`. How the Worker orders exact, prefix and
+code matches at query time (an exact match goes first only with half the names
+of the best prefix match and, for ASCII, from four characters; always first
+changed 848 of 2,776 benchmark top results, this way 20) is in the README,
+under `/v1/autocomplete`. The corpus line is:
+
+```
+names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ names_count ⇥ id
+```
+
+Everything after the first tab is the payload. v0's payload had the first
+five columns only; the Worker tells the two apart by the column count.
+
+Measured on an M-series Mac with 16 GB, from the downloads v0 was built from:
+`normalize` takes 4 minutes and 160 MB (plus up to 1 GB for the `sort` it
+starts), and writes 562 MB. `build.py` takes 2 minutes, most of it reading the
+records, and peaks at 4.6 GB (the largest `mokuji build`, two running at
+once). v1's seven shards are 453 MB, 7% more than v0's 424 MB, mostly for the
+id column.
 
 ## What a build publishes
 
@@ -146,43 +280,69 @@ bucket:
 v<N>/
   manifest.json          mokuji collection manifest (MANIFEST.md)
   *.mokuji               index segments
+  iata.mokuji            code file, listed under places_codes
   sources.lock.json      what was read
   attribution.json       credits for the sources this build used
-  sources/<id>.tar.zst   normalized records, kept so the build can be reproduced
+  sources/<id>.ndjson.gz normalized records, kept so the build can be reproduced
 ```
 
-`sources.lock.json` records, for every file fetched:
+The records are the gzipped NDJSON `normalize` wrote, not a tarball: one file
+per source is all there is, and gzip is in every standard library. `normalize`
+writes the gzip header without a name or time, so the same records hash the
+same.
+
+`sources.lock.json` records every file fetched, the tools, and what the build
+counted:
 
 ```json
 {
-  "source": "geonames",
-  "url": "https://download.geonames.org/export/dump/allCountries.zip",
-  "retrieved_at": "2026-09-30T04:12:00Z",
-  "sha256": "…",
-  "bytes": 412345678,
-  "upstream_version": null
+  "index": "places-world",
+  "built_at": "2026-10-01T00:40:00Z",
+  "pipeline": { "commit": "…", "dirty": true },
+  "mokuji": { "repo": "https://github.com/reearth/mokuji", "commit": "6dfeed4…" },
+  "files": [
+    {
+      "source": "geonames",
+      "url": "https://download.geonames.org/export/dump/allCountries.zip",
+      "file": "allCountries.zip",
+      "retrieved_at": "2026-09-30T04:12:00Z",
+      "sha256": "…",
+      "bytes": 421999851,
+      "upstream_version": null,
+      "last_modified": "Wed, 30 Sep 2026 02:05:00 GMT"
+    }
+  ],
+  "records": [{ "source": "geonames", "file": "sources/geonames.ndjson.gz", "sha256": "…", "bytes": 0, "count": 13472207 }],
+  "counts": { "records": 13472207, "kept": 12848384 },
+  "segments": { "AS": { "documents": 4168376, "bytes": 0 } }
 }
 ```
+
+A file reused from an earlier download (`fetch.py --from`) has the time it was
+written as `retrieved_at`, no `last_modified`, and, when only the unzipped
+text was kept, that text as `file` with a `note` saying so.
 
 `attribution.json` is generated from `source.json` of the sources actually
 used, as Mapterhorn's `attribution.py` does, and is what a credits page reads.
 
 ## Adding a source
 
-`CONTRIBUTING.md` will spell this out. In short:
+`CONTRIBUTING.md` spells this out. In short:
 
 1. Check the license against the policy (below). If it fails, add the source to
    `EXCLUDED.md` with the reason instead, so nobody evaluates it twice.
-2. Add `sources/<id>/` with `source.json`, `LICENSE.pdf`, `README.md`, `fetch`
-   and `normalize`.
+2. Add `sources/<id>/` with `source.json`, `LICENSE.pdf`, `README.md`,
+   `fetch.py`, `normalize.py` and `sample.ndjson`.
 3. Run `fetch` and `normalize` locally and attach the record count and a few
    sample records to the pull request.
 4. Optionally add the source to an index definition. That can also be a
    separate pull request by a maintainer.
 
-CI checks: `source.json` and a sample of records against their schemas,
-`LICENSE.pdf` present, the fetch URLs reachable, and the license family rule
-for every index definition.
+CI (`scripts/validate.py`) checks `source.json`, the index definitions and the
+sample records against their schemas, that `LICENSE.pdf` is a PDF, and the
+license family rule for every index definition. It also checks that the fetch
+URLs answer, but reports a failure there without failing the job, since an
+upstream outage is not the pull request's fault.
 
 ## License policy
 
@@ -211,7 +371,7 @@ commercial or not, with a credit line as the only obligation.
 
 | id | What | Status |
 |---|---|---|
-| `geonames` | 12.85M places, alternate names | built and measured, using `demo/poi/geonames.py` and `tools/importance-order` in the mokuji repository; to be moved here |
+| `geonames` | 13.47M features, 12.85M of them in `places-world`; alternate names | in `sources/geonames`; v1 built from it. v0 was built in the mokuji repository with `demo/poi/geonames.py`, `sort` and `mokuji build` (`demo/web/README.md`, "Shards") |
 | `jp-abr` | アドレス・ベース・レジストリ | measured for Tokyo in mokuji `demo/addresses` |
 | `jp-postal` | 日本郵便 KEN_ALL | measured in mokuji `demo/postal` |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |

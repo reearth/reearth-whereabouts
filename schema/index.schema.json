@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reearth/reearth-places/schema/index.schema.json",
+  "title": "Index definition",
+  "description": "Which sources an index reads and how the pipeline builds it (docs/datasets.md).",
+  "type": "object",
+  "required": ["id", "sources", "tokenizer", "shard", "license_family"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+    },
+    "tokenizer": { "enum": ["name-list"], "description": "A TOKENIZERS.md identifier the pipeline knows how to feed." },
+    "shard": { "enum": ["continent", "none"] },
+    "license_family": { "enum": ["permissive", "odbl"] },
+    "categories": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Keep only records whose category starts with one of these; all records when absent."
+    },
+    "codes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["iata"] },
+      "description": "Identifier schemes built as a code index of their own, looked up by exact match only. Listed under places_codes in the manifest, not as segments."
+    },
+    "extra_shards": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[A-Z]{2}$" },
+      "description": "Countries also built as a file of their own, for measurement. Not in the manifest."
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "mokuji build parameters.",
+      "properties": {
+        "docs_per_payload_block": { "type": "integer", "minimum": 1 },
+        "completions": { "type": "string", "pattern": "^\\d+,\\d+,\\d+$" }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "geonames",
+  "name": "GeoNames gazetteer",
+  "producer": "GeoNames",
+  "website": "https://www.geonames.org/",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "GeoNames (geonames.org), CC BY 4.0",
+  "kind": ["place", "poi"],
+  "coverage": "world",
+  "fetch": [
+    "https://download.geonames.org/export/dump/allCountries.zip",
+    "https://download.geonames.org/export/dump/alternateNamesV2.zip",
+    "https://download.geonames.org/export/dump/countryInfo.txt",
+    "https://download.geonames.org/export/dump/readme.txt"
+  ],
+  "update": "daily",
+  "accessed": "2026-09-30"
+}

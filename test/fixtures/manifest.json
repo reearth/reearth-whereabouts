@@ -4,8 +4,8 @@
   "segments": [
     {
       "path": "east.mokuji",
-      "content_hash": "sha2-256:f0aae6e424f8b17923f09c15691ea8451e482eebfc979fe58263a28aeec801df",
-      "length": 54927,
+      "content_hash": "sha2-256:103df3cb75b7dfedebb52dfa6a61bc7baeb6a180caa5c717347589f1bb583728",
+      "length": 55400,
       "region": {
         "countries": [
           "JP"
@@ -75,5 +75,12 @@
         ]
       }
     }
-  ]
+  ],
+  "places_codes": {
+    "iata": {
+      "path": "iata.mokuji",
+      "content_hash": "sha2-256:2921fbea10b7325f8d8774986f7170c1546eb7b8f8df346677a1e80f2d0254f2",
+      "length": 859
+    }
+  }
 }

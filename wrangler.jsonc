@@ -13,7 +13,7 @@
   "vars": {
     // The collection /v1/autocomplete answers from, as a key in the bucket.
     // Segment paths in it resolve against this key (MANIFEST.md §2).
-    "PLACES_MANIFEST": "v0/manifest.json"
+    "PLACES_MANIFEST": "v1/manifest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset
   // on the first write; the trailing number is the schema version.

@@ -2,7 +2,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker from "../src/index.js";
-import { resolveKey } from "../src/dataset.js";
+import { parsePlace, resolveKey } from "../src/dataset.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
 
@@ -14,6 +14,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/manifest.json", env.FIXTURE_MANIFEST);
   await env.reearth_places.put("fixtures/east.mokuji", env.FIXTURE_EAST);
   await env.reearth_places.put("fixtures/west.mokuji", env.FIXTURE_WEST);
+  await env.reearth_places.put("fixtures/iata.mokuji", env.FIXTURE_IATA);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -120,7 +121,12 @@ describe("/v1/autocomplete", () => {
       "Tokyo National Museum",
       "Iwo Jima",
     ]);
-    expect(body.results[0]).toMatchObject({ lat: 35.76472, lon: 140.38639, segment: "east.mokuji" });
+    expect(body.results[0]).toMatchObject({
+      source: "geonames:6300307",
+      lat: 35.76472,
+      lon: 140.38639,
+      segment: "east.mokuji",
+    });
     expect(body.dataset).toEqual({ name: "fixtures/manifest.json", version: "3", segments: ["east.mokuji"] });
     expect(body.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
     expect(body.license).toEqual(["CC-BY-4.0"]);
@@ -133,13 +139,66 @@ describe("/v1/autocomplete", () => {
     expect(body.dataset.segments).toEqual(["east.mokuji", "west.mokuji"]);
     expect(body.results[0]).toMatchObject({ name: "London", segment: "west.mokuji" });
     expect(body.results).toHaveLength(5);
+    // west.mokuji has v0's payload, which carries no id.
+    expect(body.results[0].source).toBeNull();
   });
 
-  it("costs one read for a table prefix whose results share a payload block", async () => {
+  it("puts a place with exactly the name typed above longer names", async () => {
+    // Sheremetyevo has more names and one beginning "moscow", but Moscow is
+    // called exactly that.
+    const body = await (await call("/v1/autocomplete?q=Moscow&limit=3")).json();
+    expect(body.results[0]).toMatchObject({ name: "Moscow", match: "exact", segment: "west.mokuji" });
+    expect(body.results[1]).toMatchObject({ name: "Sheremetyevo International Airport", match: "prefix" });
+  });
+
+  it("promotes an exact match only with half the names of the best prefix match", async () => {
+    // Tōkyō (52 names) and Tokyo (46) are both called "tokyo"; the airport,
+    // a prefix match, has 97. Tōkyō goes first, Tokyo keeps its rank.
+    const body = await (await call("/v1/autocomplete?q=tokyo&limit=5")).json();
+    expect(body.results[0]).toMatchObject({ name: "Tōkyō", match: "exact" });
+    expect(body.results[1]).toMatchObject({ name: "Tokyo International Airport", match: "prefix" });
+    expect(body.results[4]).toMatchObject({ name: "Tokyo", match: "exact" });
+  });
+
+  it("puts the airport a three-letter code names first when it outranks the rest", async () => {
+    const body = await (await call("/v1/autocomplete?q=HND&limit=3")).json();
+    expect(body.results[0]).toMatchObject({
+      source: "geonames:6300412",
+      name: "Tokyo International Airport",
+      match: "code",
+      segment: "iata.mokuji",
+    });
+    expect(body.results.filter((r) => r.match === "code")).toHaveLength(1);
+    // Found by code, so not listed again from the shard that also has it.
+    expect(body.results.filter((r) => r.name === "Tokyo International Airport")).toHaveLength(1);
+  });
+
+  it("puts it directly below the first result otherwise", async () => {
+    // Moses Point Airport (2 names) is MOS; Sheremetyevo (110) completes "mos".
+    const body = await (await call("/v1/autocomplete?q=mos&limit=3")).json();
+    expect(body.results.map((r) => [r.name, r.match])).toEqual([
+      ["Sheremetyevo International Airport", "prefix"],
+      ["Moses Point Airport", "code"],
+      ["Akashi Kaikyō Bridge", "prefix"],
+    ]);
+  });
+
+  it("filters code matches by country, and leaves other queries alone", async () => {
+    const gb = await (await call("/v1/autocomplete?q=nrt&countries=GB")).json();
+    expect(gb.results.some((r) => r.match === "code")).toBe(false);
+    for (const q of ["ha", "hndx", "h n"]) {
+      const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}`)).json();
+      expect(body.results.some((r) => r.match === "code"), q).toBe(false);
+    }
+  });
+
+  it("costs a payload read and a dictionary block, at once, for a table prefix", async () => {
     await call("/v1/autocomplete?q=lo&countries=GB");
     const body = await (await call("/v1/autocomplete?q=lo&countries=GB&limit=2")).json();
     expect(body.results[0].name).toBe("London");
-    expect(body.cost.range_reads).toBe(1);
+    // The payload block the table points at, and the dictionary block that
+    // says no place is called exactly "lo", read side by side.
+    expect(body.cost.range_reads).toBe(2);
   });
 
   it("returns nothing for countries no shard covers", async () => {
@@ -216,6 +275,13 @@ describe("/v1/_warm", () => {
 });
 
 describe("helpers", () => {
+  it("reads v0's five-column payload and the pipeline's six", () => {
+    expect(parsePlace("Tokyo Tower\t139.74541\t35.65861\t0\t60")).toEqual({
+      name: "Tokyo Tower", lon: 139.74541, lat: 35.65861, population: 0, names: 60, source: null,
+    });
+    expect(parsePlace("Tokyo Tower\t139.74541\t35.65861\t0\t48\tgeonames:1850144").source).toBe("geonames:1850144");
+  });
+
   it("resolves segment paths against the manifest key and stays in the bucket", () => {
     expect(resolveKey("v0/manifest.json", "AS.mokuji")).toBe("v0/AS.mokuji");
     expect(resolveKey("v0/manifest.json", "../v1/AS.mokuji")).toBe("v1/AS.mokuji");

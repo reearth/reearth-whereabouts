@@ -1,0 +1,181 @@
+// Answering what was typed: three lookups at once, then one payload read.
+//
+//   code     a query of exactly three ASCII letters, looked up in the IATA
+//            code file (the manifest's places_codes), which holds airports
+//            only; the most-named one within `countries`, if any
+//   exact    in every segment, the dictionary entry equal to the normalized
+//            query: with the name-list tokenizer a name is one term, so this
+//            is a place with that very name ("delhi" is Delhi, not Red Fort)
+//   prefix   every segment's first documents for the prefix, as before
+//
+// Exact matches from every segment come first (those whose display name is
+// the query before those matched by another of their names), then the rest.
+// The airport a code found goes directly below the first of them: three
+// letters are a code for some airport more often than not (11,403 of 17,576
+// combinations), and listing it first changed the top result of 467 of the
+// 500 three-letter queries in the latency set (`mos` gave Moses Point
+// Airport). It goes first when it has more names than that first
+// result (`hnd` is Tokyo International Airport, above Hindū Kush), or when
+// there is nothing else.
+// Within exact and within prefix, shards are ranked by name count, and a base
+// with deltas keeps collection order (MANIFEST.md §3.3).
+//
+// Cost: an exact lookup is one dictionary block, plus one postings read when
+// the term is there. On a prefix the completion table does not answer, the
+// prefix walk starts at that same block and its postings span starts with
+// that same term, so both land in chunks being read anyway. On a table
+// prefix they are reads of their own, so the prefix hits' payload is fetched
+// at once, beside them, and only exact documents it did not cover cost a
+// payload read after.
+
+const CODE = /^[A-Za-z]{3}$/;
+// An exact match goes first when it has at least this share of the names of
+// the best place the prefix alone found, and the query, if it is all ASCII,
+// has at least EXACT_ASCII_MIN characters. With both at 0 every exact match
+// goes first. A short or partly typed query is often exactly the name of some
+// small place, in some language, once accents are folded: "par" is Par in
+// Cornwall, "bos" is Gabčíkovo (Bős), "edi" is Edd, "san ju" is Sanju, since
+// the tokenizer drops spaces. Those stay where their own rank puts them.
+export const EXACT_RATIO = 0.5;
+export const EXACT_ASCII_MIN = 4;
+
+/**
+ * The payload these files carry: display name, longitude, latitude,
+ * population, and how many names the place has — the one importance signal
+ * it has, used to rank across shards. Builds from pipeline/ (v1 on) add the
+ * record id, `geonames:<id>`, as a sixth column; v0's files, from the mokuji
+ * demo, have five, and their places have no source. A code file adds the
+ * country as a seventh, since it has no region to filter by.
+ */
+export function parsePlace(payload) {
+  const [name, lon, lat, population, names, source, country] = payload.split("\t");
+  const place = {
+    name,
+    lon: Number(lon),
+    lat: Number(lat),
+    population: Number(population),
+    names: Number(names),
+    source: source || null,
+  };
+  if (country !== undefined) place.country = country || null;
+  return place;
+}
+
+/** Documents of one segment whose term is exactly `normalized`, live ones,
+ * in document order, at most `need`. */
+async function exactIn(collection, at, normalized, need) {
+  const index = collection.segments[at];
+  const entry = await index.exact(normalized);
+  if (!entry) return [];
+  const [postings] = await index.postingsSpan([entry]);
+  const deleted = collection.deletes[at];
+  return postings.docs.filter((d) => !deleted.has(d)).slice(0, need);
+}
+
+/** The first documents for the prefix: every segment's own when shards are
+ * ranked against each other, else in collection order. */
+async function prefixHits(collection, normalized, limit, sharded) {
+  if (sharded) {
+    const lists = await Promise.all(collection.segments.map((_, at) => collection.liveIn(at, normalized, limit)));
+    return {
+      hits: lists.flatMap(({ live }, segment) => live.map((doc) => ({ segment, doc }))),
+      fromTable: lists.every((l) => l.fromTable),
+    };
+  }
+  const hits = [];
+  let fromTable = true;
+  for (let at = 0; at < collection.segments.length && hits.length < limit; at++) {
+    const { live, fromTable: t } = await collection.liveIn(at, normalized, limit - hits.length);
+    fromTable &&= t;
+    for (const doc of live) hits.push({ segment: at, doc });
+  }
+  return { hits, fromTable };
+}
+
+/** The airport a three-letter code names, the most-named if several share
+ * it, within `countries`; or none. */
+async function codePlace(codes, q, countries) {
+  if (!codes?.iata || !CODE.test(q)) return null;
+  const { index, path } = codes.iata;
+  const entry = await index.exact(index.normalize(q));
+  if (!entry) return null;
+  const [postings] = await index.postingsSpan([entry]);
+  const payloads = await index.payloadSpan(postings.docs);
+  const found = payloads
+    .map((p) => ({ ...parsePlace(p), segment: path, match: "code" }))
+    .find((p) => !countries || countries.includes(p.country));
+  if (!found) return null;
+  const { country, ...place } = found;
+  return place;
+}
+
+const key = (h) => `${h.segment}:${h.doc}`;
+
+/** The first `limit` places for what was typed. */
+export async function complete(dataset, q, limit, {
+  countries = null,
+  exactRatio = EXACT_RATIO,
+  exactAsciiMin = EXACT_ASCII_MIN,
+  codes: useCodes = true,
+} = {}) {
+  const { collection } = dataset;
+  const code = useCodes ? codePlace(dataset.codes, q.trim(), countries) : Promise.resolve(null);
+  if (collection.segments.length === 0) {
+    const found = await code;
+    return { normalized: null, fromTable: true, places: found ? [found] : [] };
+  }
+
+  const normalized = collection.normalize(q);
+  const sharded = dataset.sharded && collection.segments.length > 1;
+  const exact = Promise.all(collection.segments.map((_, at) => exactIn(collection, at, normalized, limit)));
+  const prefix = prefixHits(collection, normalized, limit, sharded);
+
+  // The prefix hits' payload starts as soon as they are known, beside the
+  // exact lookups, which are often still reading.
+  const prefixPayloads = prefix.then(({ hits }) => collection.payloads(hits));
+  const [{ hits, fromTable }, exactLists] = await Promise.all([prefix, exact]);
+  const exactHits = exactLists.flatMap((docs, segment) => docs.map((doc) => ({ segment, doc })));
+  const known = new Set(hits.map(key));
+  const missing = exactHits.filter((h) => !known.has(key(h)));
+  const [payloads, missingPayloads] = await Promise.all([prefixPayloads, collection.payloads(missing)]);
+
+  const byKey = new Map();
+  hits.forEach((h, i) => byKey.set(key(h), payloads[i]));
+  missing.forEach((h, i) => byKey.set(key(h), missingPayloads[i]));
+  const place = (h, order, match) => ({
+    ...parsePlace(byKey.get(key(h))),
+    segment: dataset.segments[h.segment],
+    match,
+    order,
+  });
+
+  const isExact = new Set(exactHits.map(key));
+  const rank = (a, b) => (sharded ? b.names - a.names : 0) || a.order - b.order;
+  // Every place, ranked as before: the prefix hits in their order, then the
+  // exact documents the prefix lists did not reach.
+  const all = [
+    ...hits.map((h, i) => place(h, i, isExact.has(key(h)) ? "exact" : "prefix")),
+    ...missing.map((h, i) => place(h, hits.length + i, "exact")),
+  ];
+  const best = Math.max(0, ...all.filter((p) => p.match === "prefix").map((p) => p.names));
+  const longEnough = !/^[\x00-\x7f]*$/.test(normalized) || normalized.length >= exactAsciiMin;
+  const promoted = (p) => p.match === "exact" && longEnough && p.names >= exactRatio * best;
+  // Among them, places shown under that very name first: Red Fort is also
+  // called "Delhi", and Odesa's airport "Odesa", but Delhi and Odesa are
+  // shown as that.
+  const shownAs = (p) => collection.normalize(p.name) === normalized;
+  const exactPlaces = all.filter(promoted).sort((a, b) => shownAs(b) - shownAs(a) || rank(a, b));
+  // The rest, exact or not, compete on rank as they always did.
+  const prefixPlaces = all.filter((p) => !promoted(p)).sort(rank);
+
+  // The airport a code found is not listed twice. v0 payloads have no id,
+  // so name and position stand in for one.
+  const airport = await code;
+  const same = (p) => [p.source, `${p.name}|${p.lon}|${p.lat}`];
+  const taken = new Set(airport ? same(airport) : []);
+  const places = [...exactPlaces, ...prefixPlaces]
+    .filter((p) => !same(p).some((k) => k && taken.has(k)))
+    .map(({ order, ...rest }) => rest);
+  if (airport) places.splice(places.length && places[0].names >= airport.names ? 1 : 0, 0, airport);
+  return { normalized, fromTable, places: places.slice(0, limit) };
+}

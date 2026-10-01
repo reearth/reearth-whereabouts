@@ -8,8 +8,9 @@
 //                             the collection PLACES_MANIFEST names
 //   POST /v1/_warm            fills the chunk cache (warm.js); off by default
 //
-// src/mokuji.js is demo/web/mokuji.js from the mokuji repository at 6dfeed4
-// (main, reearth/mokuji#6), kept verbatim.
+// src/vendor/mokuji/ is js/dist/ of @reearth/mokuji from the mokuji repository
+// at 755f7ff (reearth/mokuji#7), kept verbatim. It is vendored rather than a
+// git dependency because the mokuji repository is private for now.
 
 import { complete, credits, DatasetError, fileDataset, manifestDataset } from "./dataset.js";
 import { recordDemand } from "./demand.js";
@@ -128,7 +129,7 @@ async function autocomplete(request, url, env) {
     dataset = await manifestDataset(env, env.PLACES_MANIFEST, countries);
   }
 
-  const r = await complete(dataset, q, limit);
+  const r = await complete(dataset, q, limit, { countries: file ? null : countries });
   const segments = dataset.segments;
   recordDemand(env, request, {
     dataset: dataset.name,
@@ -146,11 +147,13 @@ async function autocomplete(request, url, env) {
       q,
       normalized: r.normalized,
       results: r.places.map((p) => ({
+        source: p.source,
         name: p.name,
         lat: p.lat,
         lon: p.lon,
         population: p.population,
-        segment: segments[p.segment],
+        match: p.match,
+        segment: p.segment,
       })),
       ...credits(dataset),
       dataset: { name: dataset.name, version: dataset.version, segments },

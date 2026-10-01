@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Check sources/ and indexes/ against schema/ and the license policy
+(docs/datasets.md). What CI runs; needs nothing beyond Python 3.
+
+    python3 scripts/validate.py              everything but the network
+    python3 scripts/validate.py --check-urls also that every fetch URL answers
+
+The JSON Schema support here covers the keywords schema/ uses and refuses any
+other, so a schema cannot silently ask for more than is checked.
+"""
+
+import argparse
+import json
+import pathlib
+import re
+import sys
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ANNOTATIONS = {"$schema", "$id", "title", "description", "$defs"}
+TYPES = {
+    "object": dict,
+    "array": list,
+    "string": str,
+    "boolean": bool,
+    "integer": int,
+    "number": (int, float),
+}
+
+
+def validate(value, schema, root, path="$"):
+    """Errors, as strings; none means valid."""
+    errors = []
+    for key, rule in schema.items():
+        if key in ANNOTATIONS:
+            continue
+        if key == "$ref":
+            target = root
+            for part in rule.removeprefix("#/").split("/"):
+                target = target[part]
+            errors += validate(value, target, root, path)
+        elif key == "type":
+            ok = isinstance(value, TYPES[rule]) and not (rule in ("integer", "number") and isinstance(value, bool))
+            if not ok:
+                return [f"{path}: expected {rule}"]
+        elif key == "required":
+            errors += [f"{path}: missing {k}" for k in rule if isinstance(value, dict) and k not in value]
+        elif key == "properties":
+            if isinstance(value, dict):
+                for k, sub in rule.items():
+                    if k in value:
+                        errors += validate(value[k], sub, root, f"{path}.{k}")
+        elif key == "additionalProperties":
+            if isinstance(value, dict):
+                extra = [k for k in value if k not in schema.get("properties", {})]
+                if rule is False:
+                    errors += [f"{path}: unexpected {k}" for k in extra]
+                elif isinstance(rule, dict):
+                    for k in extra:
+                        errors += validate(value[k], rule, root, f"{path}.{k}")
+        elif key == "items":
+            if isinstance(value, list):
+                for i, v in enumerate(value):
+                    errors += validate(v, rule, root, f"{path}[{i}]")
+        elif key == "enum":
+            if value not in rule:
+                errors.append(f"{path}: {value!r} is not one of {rule}")
+        elif key == "const":
+            if value != rule:
+                errors.append(f"{path}: must be {rule!r}")
+        elif key == "pattern":
+            if isinstance(value, str) and not re.search(rule, value):
+                errors.append(f"{path}: {value!r} does not match {rule}")
+        elif key == "minLength":
+            if isinstance(value, str) and len(value) < rule:
+                errors.append(f"{path}: shorter than {rule}")
+        elif key == "minItems":
+            if isinstance(value, list) and len(value) < rule:
+                errors.append(f"{path}: fewer than {rule} items")
+        elif key == "uniqueItems":
+            if rule and isinstance(value, list) and len({json.dumps(v, sort_keys=True) for v in value}) != len(value):
+                errors.append(f"{path}: items repeat")
+        elif key == "minimum":
+            if isinstance(value, (int, float)) and value < rule:
+                errors.append(f"{path}: below {rule}")
+        elif key == "maximum":
+            if isinstance(value, (int, float)) and value > rule:
+                errors.append(f"{path}: above {rule}")
+        elif key == "oneOf":
+            if sum(not validate(value, sub, root, path) for sub in rule) != 1:
+                errors.append(f"{path}: matches none, or more than one, of oneOf")
+        else:
+            raise SystemExit(f"schema keyword {key} is not supported by scripts/validate.py")
+    return errors
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check-urls", action="store_true")
+    args = parser.parse_args()
+
+    schemas = {n: load(ROOT / "schema" / f"{n}.schema.json") for n in ("source", "record", "index")}
+    families = load(ROOT / "schema" / "license-families.json")
+    problems = []
+    sources = {}
+
+    for folder in sorted(p for p in (ROOT / "sources").iterdir() if p.is_dir()):
+        where = folder.relative_to(ROOT)
+        source = load(folder / "source.json")
+        problems += [f"{where}/source.json {e}" for e in validate(source, schemas["source"], schemas["source"])]
+        if source.get("id") != folder.name:
+            problems.append(f"{where}/source.json: id {source.get('id')!r} is not the folder name")
+        if not any(source.get("license") in ids for ids in families.values()):
+            problems.append(f"{where}/source.json: license {source.get('license')} is in no accepted family; see EXCLUDED.md")
+        for required in ("README.md", "fetch.py", "normalize.py"):
+            if not (folder / required).is_file():
+                problems.append(f"{where}: {required} is missing")
+        pdf = folder / "LICENSE.pdf"
+        if not pdf.is_file() or pdf.read_bytes()[:5] != b"%PDF-":
+            problems.append(f"{where}: LICENSE.pdf is missing or not a PDF")
+        sample = folder / "sample.ndjson"
+        if not sample.is_file():
+            problems.append(f"{where}: sample.ndjson is missing")
+        else:
+            for n, line in enumerate(sample.read_text(encoding="utf-8").splitlines(), 1):
+                record = json.loads(line)
+                problems += [f"{where}/sample.ndjson:{n} {e}" for e in validate(record, schemas["record"], schemas["record"])]
+                if not str(record.get("id", "")).startswith(f"{folder.name}:"):
+                    problems.append(f"{where}/sample.ndjson:{n}: id does not start with {folder.name}:")
+        sources[folder.name] = source
+
+    for path in sorted((ROOT / "indexes").glob("*.json")):
+        where = path.relative_to(ROOT)
+        index = load(path)
+        problems += [f"{where} {e}" for e in validate(index, schemas["index"], schemas["index"])]
+        if index.get("id") != path.stem:
+            problems.append(f"{where}: id {index.get('id')!r} is not the file name")
+        allowed = families.get(index.get("license_family"), [])
+        for s in index.get("sources", []):
+            if s not in sources:
+                problems.append(f"{where}: no source {s}")
+            elif sources[s]["license"] not in allowed:
+                # Sources under different license families never share an index file.
+                problems.append(f"{where}: {s} is {sources[s]['license']}, outside the {index.get('license_family')} family")
+
+    if args.check_urls:
+        for s in sources.values():
+            for url in s.get("fetch", []):
+                try:
+                    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "reearth-places-ci"})
+                    with urllib.request.urlopen(req, timeout=30) as res:
+                        if res.status >= 400:
+                            problems.append(f"{s['id']}: {url} answered {res.status}")
+                except Exception as e:  # noqa: BLE001 - any failure is the finding
+                    problems.append(f"{s['id']}: {url} failed: {e}")
+
+    for p in problems:
+        print(p, file=sys.stderr)
+    print(f"{len(sources)} source(s), {len(list((ROOT / 'indexes').glob('*.json')))} index definition(s), {len(problems)} problem(s)")
+    sys.exit(1 if problems else 0)
+
+
+if __name__ == "__main__":
+    main()

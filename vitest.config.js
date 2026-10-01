@@ -4,6 +4,8 @@ import { defineConfig } from "vitest/config";
 const fixtures = new URL("./test/fixtures/", import.meta.url).pathname;
 
 export default defineConfig({
+  // work/ holds the mokuji source the pipeline builds, with tests of its own.
+  test: { include: ["test/**/*.test.js"] },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
@@ -16,6 +18,7 @@ export default defineConfig({
           FIXTURE_MANIFEST: `${fixtures}manifest.json`,
           FIXTURE_EAST: `${fixtures}east.mokuji`,
           FIXTURE_WEST: `${fixtures}west.mokuji`,
+          FIXTURE_IATA: `${fixtures}iata.mokuji`,
         },
         bindings: { PLACES_MANIFEST: "fixtures/manifest.json", WARM_SECRET: "test-secret" },
       },

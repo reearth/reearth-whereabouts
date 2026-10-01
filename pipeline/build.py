@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Build the mokuji files an index definition describes, from its sources'
+intermediate records.
+
+    python3 pipeline/build.py indexes/places-world.json --out build/v1
+
+Reads, for every source the definition names, work/<source>/records.ndjson.gz
+(normalize) and work/<source>/fetch.lock.json (fetch). Writes to --out:
+
+    <shard>.mokuji      one per continent, numbered most-named first
+    manifest.json       the collection, each shard with its countries
+    sources.lock.json   every file read, the mokuji commit, counts
+    attribution.json    credits of the sources used
+    sources/<id>.ndjson.gz  the records, linked, so the build can be redone
+
+The corpus line is the one v0 used plus the record id at the end, which is
+what the API returns as `source`:
+
+    names (U+001F separated)  display  lon  lat  population  names_count  id
+
+Everything after the first tab is the payload. Readers that split it and take
+the first five columns, as v0's do, keep working.
+"""
+
+import argparse
+import concurrent.futures
+import datetime
+import gzip
+import hashlib
+import json
+import os
+import pathlib
+import resource
+import shutil
+import subprocess
+import sys
+import time
+from collections import Counter
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mokuji  # noqa: E402
+import policy  # noqa: E402
+import shard  # noqa: E402
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def coord(x):
+    """A coordinate as the upstream wrote it, as near as a float allows:
+    no trailing .0, no exponent."""
+    s = repr(float(x))
+    if "e" in s or "E" in s:
+        s = format(x, ".7f").rstrip("0").rstrip(".")
+    return s[:-2] if s.endswith(".0") else s
+
+
+def read_records(path):
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            yield json.loads(line)
+
+
+def git_state(path):
+    try:
+        commit = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "-C", str(path), "status", "--porcelain"], capture_output=True, text=True, check=True).stdout.strip())
+        return {"commit": commit, "dirty": dirty}
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return {"commit": None}
+
+
+def check_licenses(definition, sources):
+    families = json.loads((ROOT / "schema" / "license-families.json").read_text())
+    allowed = families[definition["license_family"]]
+    for s in sources:
+        if s["license"] not in allowed:
+            sys.exit(f"{s['id']} is {s['license']}, not in the {definition['license_family']} family")
+
+
+def run(cmd, **kw):
+    subprocess.run(cmd, check=True, **kw)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("definition", help="indexes/<id>.json")
+    parser.add_argument("--out", required=True, help="e.g. build/v1")
+    parser.add_argument("--work", default="work", help="where fetch and normalize wrote")
+    parser.add_argument("--jobs", type=int, default=2, help="mokuji builds at once; the largest shard takes a few GB")
+    parser.add_argument("--keep-tsv", action="store_true", help="keep the sorted corpora in <work>/build/<index>/")
+    args = parser.parse_args()
+
+    t0 = time.time()
+    definition = json.loads(pathlib.Path(args.definition).read_text())
+    work = pathlib.Path(args.work)
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    tsv_dir = work / "build" / definition["id"]
+    tsv_dir.mkdir(parents=True, exist_ok=True)
+
+    sources = [json.loads((ROOT / "sources" / s / "source.json").read_text()) for s in definition["sources"]]
+    check_licenses(definition, sources)
+    binary, mokuji_info = mokuji.ensure(work)
+
+    # Shards: continents by GeoNames' country table, which the geonames
+    # source fetches, plus countries built alone for measurement.
+    if definition["shard"] == "continent":
+        continents = shard.continents(work / "geonames" / "countryInfo.txt")
+    else:
+        continents = {"world": None}
+    extra = definition.get("extra_shards", [])
+    by_country = {c: name for name, codes in continents.items() if codes for c in codes}
+    names = list(continents) + extra
+    files = {n: open(tsv_dir / f"{n}.tsv", "w", encoding="utf-8") for n in names}
+    categories = tuple(definition.get("categories", ()))
+    # Code indexes (IATA): one small file per scheme, beside the shards.
+    schemes = definition.get("codes", [])
+    code_lines = {c: [] for c in schemes}
+
+    counts = Counter()
+    docs = Counter()
+    for s in sources:
+        for record in read_records(work / s["id"] / "records.ndjson.gz"):
+            counts["records"] += 1
+            if categories and not record.get("category", "").startswith(categories):
+                counts["dropped: category"] += 1
+                continue
+            country = record.get("country")
+            target = by_country.get(country) if by_country else "world"
+            if target is None:
+                counts["dropped: no country" if not country else "dropped: country in no continent"] += 1
+                continue
+            indexed = policy.indexed_names(record)
+            line = "\t".join([
+                "\x1f".join(indexed),
+                policy.clean(record["name"]),
+                coord(record["lon"]),
+                coord(record["lat"]),
+                str(record.get("importance", {}).get("population", 0)),
+                str(policy.rank(record, indexed)),
+                record["id"],
+            ]) + "\n"
+            files[target].write(line)
+            docs[target] += 1
+            for scheme, lines in code_lines.items():
+                values = record.get("codes", {}).get(scheme)
+                # Airports only. GeoNames gives a city its airport's code too
+                # (LAX is Los Angeles as well, PAR is Paris), but a code is
+                # typed for the airport, and the city is found by its name.
+                if values and record.get("category", "").startswith("S.AIR"):
+                    # The code is the only term; the payload is the shards'
+                    # plus the country, since a code file has no region to
+                    # filter by.
+                    payload = line.split("\t", 1)[1].rstrip("\n") + f"\t{country}"
+                    key = (values[0].casefold(), -policy.rank(record, indexed))
+                    lines.append((key, "\x1f".join(values) + "\t" + payload + "\n"))
+                    docs[f"codes-{scheme}"] += 1
+            if country in extra:
+                files[country].write(line)
+                docs[country] += 1
+            counts["kept"] += 1
+    for f in files.values():
+        f.close()
+    t_read = time.time() - t0
+    print(f"wrote corpora ({t_read:.0f} s): {dict(docs)}", file=sys.stderr)
+
+    # Most-named first, file order among equals, as v0: the numbering is the
+    # ranking a completion list is in (--order-by without a column).
+    def sort(name):
+        src, dst = tsv_dir / f"{name}.tsv", tsv_dir / f"{name}.sorted.tsv"
+        run(["sort", "-t", "\t", "-k6,6nr", "-s", "-S", "1G", "-T", str(tsv_dir), "-o", str(dst), str(src)], env={**os.environ, "LC_ALL": "C"})
+        src.unlink()
+
+    license = " AND ".join(sorted({s["license"] for s in sources}))
+    attribution = "; ".join(s["attribution"] for s in sources)
+    build = definition.get("build", {})
+
+    def build_one(name):
+        sort(name)
+        cmd = [
+            binary, "build", str(tsv_dir / f"{name}.sorted.tsv"), str(out / f"{name}.mokuji"),
+            "--tokenizer", definition["tokenizer"], "--no-doc-lengths",
+            "--docs-per-payload-block", str(build.get("docs_per_payload_block", 256)),
+            "--completions", build.get("completions", "1024,16384,20"),
+            "--license", license, "--attribution", attribution,
+        ]
+        run(cmd, stdout=subprocess.DEVNULL)
+        if not args.keep_tsv:
+            (tsv_dir / f"{name}.sorted.tsv").unlink()
+
+    # Largest first, so the long pole starts at once. A shard with no
+    # documents is not built: mokuji refuses an empty corpus.
+    for n in names:
+        if not docs[n]:
+            (tsv_dir / f"{n}.tsv").unlink()
+    order = sorted((n for n in names if docs[n]), key=lambda n: -docs[n])
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        list(pool.map(build_one, order))
+
+    def build_codes(scheme):
+        # In code order: a code then mostly names one document, its own ID
+        # (SPEC.md §5.3.4), so a lookup needs no postings read except for the
+        # codes several airports share. Within a code, the most-named first.
+        # A few thousand lines.
+        dst = tsv_dir / f"codes-{scheme}.sorted.tsv"
+        with open(dst, "w", encoding="utf-8") as f:
+            f.writelines(line for _, line in sorted(code_lines[scheme], key=lambda kv: kv[0]))
+        run([
+            binary, "build", str(dst), str(out / f"{scheme}.mokuji"),
+            "--tokenizer", definition["tokenizer"], "--no-doc-lengths", "--docs-per-payload-block", "16",
+            "--license", license, "--attribution", attribution,
+        ], stdout=subprocess.DEVNULL)
+        if not args.keep_tsv:
+            dst.unlink()
+
+    for scheme in schemes:
+        build_codes(scheme)
+    t_build = time.time() - t0 - t_read
+
+    # Upload order matters (MANIFEST.md §6); writing order does not.
+    shards = [n for n in continents if docs[n]]
+    manifest = out / "manifest.json"
+    if manifest.exists():
+        manifest.unlink()
+    run([binary, "manifest", "new", "manifest.json", *[f"{n}.mokuji" for n in shards]], cwd=out, stdout=subprocess.DEVNULL)
+    for n in shards:
+        if continents[n]:
+            run([binary, "manifest", "region", "manifest.json", f"{n}.mokuji", ",".join(continents[n])], cwd=out, stdout=subprocess.DEVNULL)
+    if schemes:
+        # Code files are listed under a key of their own, not as segments: a
+        # collection is every segment's documents, and a reader completing a
+        # prefix must not see these. MANIFEST.md §2 has readers ignore keys
+        # they do not know, so other readers are unaffected.
+        m = json.loads(manifest.read_text())
+        m["places_codes"] = {
+            scheme: {
+                "path": f"{scheme}.mokuji",
+                "content_hash": f"sha2-256:{sha256(out / f'{scheme}.mokuji')}",
+                "length": (out / f"{scheme}.mokuji").stat().st_size,
+            }
+            for scheme in schemes
+        }
+        manifest.write_text(json.dumps(m, indent=2) + "\n")
+
+    # The records themselves, beside the build (a hard link costs nothing).
+    (out / "sources").mkdir(exist_ok=True)
+    records = []
+    for s in sources:
+        src = work / s["id"] / "records.ndjson.gz"
+        dst = out / "sources" / f"{s['id']}.ndjson.gz"
+        if dst.exists():
+            dst.unlink()
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copyfile(src, dst)
+        from_fetch = json.loads((work / s["id"] / "fetch.lock.json").read_text())
+        stats_path = work / s["id"] / "records.stats.json"
+        normalize = json.loads(stats_path.read_text()) if stats_path.exists() else {}
+        records.append({"source": s["id"], "files": from_fetch, "records": {
+            "file": f"sources/{dst.name}",
+            "sha256": sha256(dst),
+            "bytes": dst.stat().st_size,
+            "count": normalize.get("records"),
+        }})
+
+    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    peak_mb = peak / (1 << 20) if sys.platform == "darwin" else peak / 1024
+    lock = {
+        "index": definition["id"],
+        "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "pipeline": git_state(ROOT),
+        "mokuji": mokuji_info,
+        "files": [f for r in records for f in r["files"]],
+        "records": [{"source": r["source"], **r["records"]} for r in records],
+        "counts": dict(counts),
+        "segments": {n: {"documents": docs[n], "bytes": (out / f"{n}.mokuji").stat().st_size} for n in order},
+        "codes": {c: {"documents": docs[f"codes-{c}"], "bytes": (out / f"{c}.mokuji").stat().st_size} for c in schemes},
+    }
+    (out / "sources.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
+    (out / "attribution.json").write_text(json.dumps([
+        {k: s[k] for k in ("id", "name", "producer", "website", "license", "license_url", "attribution")}
+        for s in sources
+    ], indent=2, ensure_ascii=False) + "\n")
+
+    print(json.dumps({
+        "seconds": {"corpora": round(t_read), "sort_and_build": round(t_build), "total": round(time.time() - t0)},
+        "peak_child_rss_mb": round(peak_mb),
+        "counts": dict(counts),
+        "segments": lock["segments"],
+    }, indent=2), file=sys.stderr)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(1 << 20):
+            h.update(block)
+    return h.hexdigest()
+
+
+if __name__ == "__main__":
+    main()

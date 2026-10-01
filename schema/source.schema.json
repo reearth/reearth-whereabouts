@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reearth/reearth-places/schema/source.schema.json",
+  "title": "Source",
+  "description": "One upstream dataset: where it comes from, under what license, and the credit line indexes built from it carry (docs/datasets.md).",
+  "type": "object",
+  "required": ["id", "name", "producer", "website", "license", "license_url", "attribution", "kind", "coverage", "fetch", "update", "accessed"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Also the folder name under sources/ and the prefix of every record id." },
+    "name": { "type": "string", "minLength": 1 },
+    "producer": { "type": "string", "minLength": 1 },
+    "website": { "type": "string", "pattern": "^https?://" },
+    "license": { "type": "string", "pattern": "^(LicenseRef-)?[A-Za-z0-9.+-]+$", "description": "An SPDX identifier, or LicenseRef-* for a license SPDX does not list." },
+    "license_url": { "type": "string", "pattern": "^https?://" },
+    "attribution": { "type": "string", "minLength": 1, "description": "The exact credit string indexes built from this source carry in their mokuji metadata." },
+    "kind": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["place", "poi", "address", "postal", "boundary"] }
+    },
+    "coverage": {
+      "oneOf": [
+        { "const": "world" },
+        { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Z]{2}$" } }
+      ]
+    },
+    "fetch": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^https?://" }
+    },
+    "update": { "enum": ["daily", "weekly", "monthly", "quarterly", "yearly", "irregular", "once"] },
+    "accessed": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "When the license and metadata were last checked; what a build read is in its sources.lock.json." }
+  }
+}

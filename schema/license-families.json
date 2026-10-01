@@ -1,0 +1,10 @@
+{
+  "permissive": [
+    "CC0-1.0",
+    "CC-BY-4.0",
+    "Apache-2.0",
+    "CDLA-Permissive-2.0",
+    "LicenseRef-JP-GSToU-2.0"
+  ],
+  "odbl": ["ODbL-1.0"]
+}

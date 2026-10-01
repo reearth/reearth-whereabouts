@@ -1,3 +1,7 @@
 node_modules/
 .wrangler/
 .dev.vars
+# Downloads, normalized records and builds; never in git (docs/datasets.md).
+work/
+build/
+__pycache__/

@@ -1,0 +1,21 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Schemas, LICENSE.pdf, samples, and the license family of every index.
+      - run: python3 scripts/validate.py
+      # Upstream can be down for reasons that are not this pull request's, so
+      # an unreachable URL is reported without failing the job.
+      - run: python3 scripts/validate.py --check-urls
+        continue-on-error: true

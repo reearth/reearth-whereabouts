@@ -6,7 +6,9 @@ range reads per query, a manifest that says which files make up the current
 collection. The same files are read two ways: by a browser running mokuji.js
 directly, and by this Worker, which runs the same reader and answers JSON.
 
-This is phase 0: autocomplete over GeoNames, cut into continent shards.
+This is phase 0: autocomplete over GeoNames, cut into continent shards. The
+data is built from the recipes in `sources/`, `indexes/` and `pipeline/`
+([docs/datasets.md](docs/datasets.md)).
 
 ## Endpoints
 
@@ -26,8 +28,11 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
   "q": "tokyo",
   "normalized": "tokyo",
   "results": [
-    { "name": "Tokyo International Airport", "lat": 35.55226, "lon": 139.77969,
-      "population": 0, "segment": "AS.mokuji" }
+    { "source": "geonames:1850146", "name": "Tōkyō", "lat": 35.68113,
+      "lon": 139.76706, "population": 0, "match": "exact", "segment": "AS.mokuji" },
+    { "source": "geonames:6300412", "name": "Tokyo International Airport",
+      "lat": 35.55226, "lon": 139.77969, "population": 0, "match": "prefix",
+      "segment": "AS.mokuji" }
   ],
   "attribution": ["GeoNames (geonames.org), CC BY 4.0"],
   "license": ["CC-BY-4.0"],
@@ -41,15 +46,61 @@ entry per distinct value among the segments that were opened. `cost.range_reads`
 is how many range reads the reader made for this request, including the ones
 that opened a segment if this request was the first to open it.
 
-When more than one shard is opened, each is asked for its own first `limit`
-and the results are ranked by how many names a place has, which is in the
-payload (MANIFEST.md §3.3). A single segment, or a base with deltas, keeps
-collection order.
+`match` says how a result was found: `exact`, `prefix` or `code`.
 
-Results carry no stable id. The payload these files hold is display name,
-longitude, latitude, population and name count; the GeoNames id is not in it.
-A `source` like `geonames:1850144` needs the build to put the id in the
-payload.
+- **Exact matches** are places with a name equal to the normalized query,
+  from every shard. One goes above the prefix matches when it has at least
+  half the names of the best prefix match, and, for an all-ASCII query, only
+  from four characters on. Among those, places shown under that very name come
+  first: `delhi` is Delhi before Red Fort, which is also called Delhi. An
+  exact match that does not qualify keeps its rank, still marked `exact`.
+  Without the two conditions, every exact match first changed the top result
+  of 848 of the 2,776 partly typed names of the latency set, since a short or
+  partly typed query is often exactly some small place's name once accents
+  are folded and spaces dropped: `par` is Par in Cornwall, `bos` is Gabčíkovo
+  (Bős), `san ju` is Sanju. With them, 20 changed, nearly all for the better
+  (`ドバイ` gives Dubai rather than its airport, `カイロ` Cairo), and 53 of
+  1,000 famous names typed whole (`Moscow`, `Kyiv`, `Berlin`, `Delhi`, all
+  for the better).
+- **Prefix matches** are the rest. When more than one shard is opened, each
+  is asked for its own first `limit` and the results are ranked by how many
+  names a place has, which is in the payload (MANIFEST.md §3.3). A single
+  segment, or a base with deltas, keeps collection order.
+- **A code match** is the one airport a query of exactly three ASCII letters
+  names as its IATA code (`hnd`, `LAX`), from the code file the manifest lists
+  under `places_codes` ([docs/datasets.md](docs/datasets.md#code-files)),
+  within `countries` if given. It goes directly below the first result, or
+  first when it has more names than that result or there is none: `hnd` is
+  Tokyo International Airport, then Hindū Kush; `mos` is Sultan Ahmed Mosque,
+  then Moses Point Airport. Three letters are an airport's code more often
+  than not, and putting every such airport first changed the top result of
+  467 of the 500 three-letter queries in the latency set.
+
+A place is listed once.
+
+The lookups run at once, and the prefix hits' payload is fetched while
+the exact lookups are still reading, so exact matches cost range reads more
+than round trips: an exact lookup is one dictionary block per opened shard,
+plus a postings read where the name exists. Over the 2,776 partly typed names
+of the latency set, from files on disk with a delay per read (`node
+scripts/measure-cost.mjs`), against v1 without exact and code matches:
+
+| | range reads, mean / p50 / p99 | round trips, mean / p99 |
+|---|---|---|
+| before, first pass | 25.9 / 17 / 72 | 3.24 / 5 |
+| now, first pass | 37.0 / 25 / 100 | 3.32 / 6 |
+| before, second pass | 25.9 / 17 / 72 | 3.22 / 5 |
+| now, second pass | 37.0 / 25 / 100 | 3.27 / 5 |
+
+Chunks fetched on a miss went from 1.31 to 1.71 a query in the first pass,
+and are none in the second either way. What would remove the extra reads
+needs the reader: `completeDocs` could return the entry equal to the prefix
+when its walk passes it, and a completions entry could record whether its
+prefix is itself a term.
+
+`source` is the record id, `<source id>:<upstream id>`, which files built by
+`pipeline/build.py` (v1 on) carry as the last payload column. v0's files do
+not, and their results have `source: null`.
 
 `Server-Timing` reports chunk cache hits and misses, reads, R2 time and total
 time. Responses are `Cache-Control: no-store`.
@@ -76,8 +127,11 @@ Opened segments stay in isolate memory, so a segment's resident set is read
 once per isolate. The manifest is the one object that changes; it is
 re-checked at most once a minute, with a conditional GET.
 
-`src/mokuji.js` is `demo/web/mokuji.js` from the mokuji repository at
-`6dfeed4` (reearth/mokuji#6), unchanged.
+`src/vendor/mokuji/` is `js/dist/` of `@reearth/mokuji` from the mokuji
+repository at `755f7ff` (reearth/mokuji#7), unchanged. It is vendored rather
+than installed as a git dependency because the mokuji repository is private for
+now, and a private dependency would stop outside contributors and CI from
+installing this one.
 
 ## Latency
 
@@ -163,6 +217,15 @@ SHARDS=../mokuji/tmp/shards pnpm seed:local
 pnpm dev
 ```
 
+To serve a build from `pipeline/build.py` instead, point `BUILD` at it; this
+puts its `manifest.json` and every segment in it under `v1/` (the directory's
+name):
+
+```sh
+BUILD=build/v1 pnpm seed:local
+pnpm dev --var PLACES_MANIFEST:v1/manifest.json
+```
+
 `pnpm test` runs the tests in the Workers runtime
 (`@cloudflare/vitest-pool-workers`) against two small shards in
 `test/fixtures`, which `test/fixtures/build.sh` rebuilds with the mokuji CLI.
@@ -172,10 +235,18 @@ pnpm dev
 The bucket holds immutable mokuji files and one manifest per dataset:
 
 ```
-v0/manifest.json        the collection PLACES_MANIFEST names
-v0/AF.mokuji … SA.mokuji   seven continent shards, each with a region
-v0/JP.mokuji            Japan alone, for measurement with file=
+v1/manifest.json           the collection PLACES_MANIFEST names
+v1/AF.mokuji … SA.mokuji   seven continent shards, each with a region
+v1/iata.mokuji             airport codes, listed under places_codes
+v1/JP.mokuji               Japan alone, for measurement with file=
+v1/sources.lock.json       what the build read
+v1/attribution.json        credits for the sources the build used
+v0/…                       the previous version, built in the mokuji repository
 ```
+
+v1 is the output of `pipeline/build.py indexes/places-world.json --out build/v1`.
+Its normalized records (`sources/geonames.ndjson.gz`, 562 MB) are not in the
+bucket yet: Wrangler uploads at most 300 MiB per object.
 
 `data/v0/manifest.json` is the manifest `mokuji manifest new` and
 `mokuji manifest region` wrote for the seven shards (mokuji repository,
@@ -183,14 +254,18 @@ v0/JP.mokuji            Japan alone, for measurement with file=
 own key, so `AS.mokuji` in `v0/manifest.json` is `v0/AS.mokuji`.
 
 Upload the segments first and the manifest last (MANIFEST.md §6): a manifest
-that names a missing segment fails every query that opens it.
+that names a missing segment fails every query that opens it. From v1 on the
+same holds for the code file the manifest lists under `places_codes`.
 
 ```sh
-for c in AF AN AS EU NA OC SA; do
-  pnpm exec wrangler r2 object put reearth-places/v0/$c.mokuji --file ../mokuji/tmp/shards/$c.mokuji --remote
+for f in AF AN AS EU NA OC SA iata JP; do
+  pnpm exec wrangler r2 object put reearth-places/v1/$f.mokuji --file build/v1/$f.mokuji \
+    --content-type application/octet-stream --remote
 done
-pnpm exec wrangler r2 object put reearth-places/v0/manifest.json --file data/v0/manifest.json \
-  --content-type application/json --remote
+for f in sources.lock.json attribution.json manifest.json; do   # manifest last
+  pnpm exec wrangler r2 object put reearth-places/v1/$f --file build/v1/$f \
+    --content-type application/json --remote
+done
 ```
 
 A new version goes under new keys, with a new manifest; objects are never
@@ -215,6 +290,5 @@ route.
 - API keys, rate limiting and usage accounting.
 - `/v1/search`, `/v1/geocode`, `/v1/reverse`, `/v1/postal/{code}`,
   `/v1/place/{id}`, as the concept memo lists them.
-- A stable source id in the payload.
 - A daily demand digest kept beyond Analytics Engine's three months.
 - Measuring the API again with mokuji 6dfeed4.

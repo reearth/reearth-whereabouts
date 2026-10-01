@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/reearth/reearth-places/schema/record.schema.json",
+  "title": "Record",
+  "description": "One feature as a source's normalize writes it, one per line of NDJSON (docs/datasets.md). Names keep their flags; which names an index uses is the pipeline's decision.",
+  "type": "object",
+  "required": ["id", "kind", "name", "names", "lon", "lat"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*:[^\\s]+$", "description": "<source id>:<upstream id>; what the API returns as source." },
+    "kind": { "enum": ["place", "poi", "address", "postal", "boundary"] },
+    "category": { "type": "string", "description": "The source's own classification, in its own vocabulary (GeoNames: feature class and code, e.g. S.TOWR)." },
+    "name": { "type": "string", "minLength": 1, "description": "The name to show." },
+    "names": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/name" }
+    },
+    "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+    "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+    "importance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "population": { "type": "integer", "minimum": 0 },
+        "names_count": { "type": "integer", "minimum": 0, "description": "Distinct names that are neither colloquial nor historic." }
+      }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wikidata": { "type": "string", "pattern": "^Q[0-9]+$" }
+      }
+    },
+    "codes": {
+      "type": "object",
+      "description": "Identifiers that are not names, by scheme (iata, icao, post, ...). Kept, but not indexed as names.",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "lang": { "type": "string", "pattern": "^[a-z]{2,3}([-_][A-Za-z0-9]+)*$", "description": "BCP 47 or the source's language code; absent when unknown." },
+        "preferred": { "const": true },
+        "short": { "const": true },
+        "colloquial": { "const": true },
+        "historic": { "const": true },
+        "from": { "type": "string", "description": "When the name came into use, as the source gives it (often a year)." },
+        "to": { "type": "string", "description": "When the name went out of use. A name with a to is treated as historic." },
+        "abbreviation": { "const": true },
+        "reading": { "const": true, "description": "How another name is read, e.g. in hiragana." },
+        "transliterated": { "const": true, "description": "Machine transliteration of another name, not a name anyone gave." }
+      }
+    }
+  }
+}
