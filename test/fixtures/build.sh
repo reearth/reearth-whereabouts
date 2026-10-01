@@ -4,7 +4,9 @@
 # manifest that gives each a region. MOKUJI is the mokuji CLI.
 #
 # east.tsv has the payload pipeline/build.py writes, with the record id as a
-# sixth column; west.tsv has v0's five. The Worker reads both. iata.tsv is a
+# sixth column; west.tsv has v0's five. The Worker reads both. In east.tsv,
+# Tokyo Tower is two documents, as v2 builds write a place: "Tokyo Tower" at
+# its rank, and its other names at a quarter of it, last. iata.tsv is a
 # code file as pipeline/build.py writes it (codes-iata), listed under the
 # manifest's places_codes rather than as a segment.
 set -eu

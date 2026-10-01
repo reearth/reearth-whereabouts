@@ -156,7 +156,7 @@ describe("/v1/autocomplete", () => {
     expect(res.headers.get("Server-Timing")).toMatch(/reads;desc="\d+"/);
   });
 
-  it("ranks across shards by how many names a place has", async () => {
+  it("ranks across shards by the rank in the payload", async () => {
     const body = await (await call("/v1/autocomplete?q=lo&limit=5")).json();
     expect(body.dataset.segments).toEqual(["east.mokuji", "west.mokuji"]);
     expect(body.results[0]).toMatchObject({ name: "London", segment: "west.mokuji" });
@@ -180,6 +180,18 @@ describe("/v1/autocomplete", () => {
     expect(body.results[0]).toMatchObject({ name: "Tōkyō", match: "exact" });
     expect(body.results[1]).toMatchObject({ name: "Tokyo International Airport", match: "prefix" });
     expect(body.results[4]).toMatchObject({ name: "Tokyo", match: "exact" });
+  });
+
+  it("lists a place found by both its documents once, at the better rank", async () => {
+    // east.tsv has Tokyo Tower as a v2 build writes it: "Tokyo Tower" at rank
+    // 60, and its other names ("Tokyo Touer", "東京タワー") at 15.
+    const both = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP")).json();
+    const towers = both.results.filter((r) => r.source === "geonames:8030107");
+    expect(towers).toHaveLength(1);
+    expect(both.results[0]).toMatchObject({ name: "Tokyo Tower", match: "prefix" });
+    // Found by another name only, it is still found, and exactly.
+    const other = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タワー")}&countries=JP`)).json();
+    expect(other.results[0]).toMatchObject({ name: "Tokyo Tower", match: "exact", source: "geonames:8030107" });
   });
 
   it("puts the airport a three-letter code names first when it outranks the rest", async () => {
@@ -299,7 +311,7 @@ describe("/v1/_warm", () => {
 describe("helpers", () => {
   it("reads v0's five-column payload and the pipeline's six", () => {
     expect(parsePlace("Tokyo Tower\t139.74541\t35.65861\t0\t60")).toEqual({
-      name: "Tokyo Tower", lon: 139.74541, lat: 35.65861, population: 0, names: 60, source: null,
+      name: "Tokyo Tower", lon: 139.74541, lat: 35.65861, population: 0, rank: 60, source: null,
     });
     expect(parsePlace("Tokyo Tower\t139.74541\t35.65861\t0\t48\tgeonames:1850144").source).toBe("geonames:1850144");
   });

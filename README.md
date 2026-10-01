@@ -62,7 +62,7 @@ that opened a segment if this request was the first to open it.
 
 - **Exact matches** are places with a name equal to the normalized query,
   from every shard. One goes above the prefix matches when it has at least
-  half the names of the best prefix match, and, for an all-ASCII query, only
+  half the rank of the best prefix match, and, for an all-ASCII query, only
   from four characters on. Among those, places shown under that very name come
   first: `delhi` is Delhi before Red Fort, which is also called Delhi. An
   exact match that does not qualify keeps its rank, still marked `exact`.
@@ -75,20 +75,71 @@ that opened a segment if this request was the first to open it.
   1,000 famous names typed whole (`Moscow`, `Kyiv`, `Berlin`, `Delhi`, all
   for the better).
 - **Prefix matches** are the rest. When more than one shard is opened, each
-  is asked for its own first `limit` and the results are ranked by how many
-  names a place has, which is in the payload (MANIFEST.md §3.3). A single
-  segment, or a base with deltas, keeps collection order.
+  is asked for its own first `limit` and the results are ranked by the rank
+  in the payload (MANIFEST.md §3.3; [Ranking](#ranking)). A single segment,
+  or a base with deltas, keeps collection order.
 - **A code match** is the one airport a query of exactly three ASCII letters
   names as its IATA code (`hnd`, `LAX`), from the code file the manifest lists
   under `places_codes` ([docs/datasets.md](docs/datasets.md#code-files)),
   within `countries` if given. It goes directly below the first result, or
-  first when it has more names than that result or there is none: `hnd` is
-  Tokyo International Airport, then Hindū Kush; `mos` is Sultan Ahmed Mosque,
-  then Moses Point Airport. Three letters are an airport's code more often
-  than not, and putting every such airport first changed the top result of
-  467 of the 500 three-letter queries in the latency set.
+  first when it ranks above that result or there is none: `hnd` is Tokyo
+  International Airport first; `mos` is Moses Point Airport second, below
+  Moscow (in v1, below Sultan Ahmed Mosque). Three letters are an airport's code more often than not, and
+  putting every such airport first changed the top result of 467 of the 500
+  three-letter queries in the latency set.
 
 A place is listed once.
+
+### Ranking
+
+Documents in a shard are numbered by a rank, highest first, so a completion
+list is a prefix's highest-ranked documents, and the rank is in the payload
+so that shards can be merged. In v0 and v1 the rank is how many distinct
+names a place has. That favours places whose name every language translates
+(Dome of the Rock, 112 names) over places whose name is the same everywhere
+(Paris, 100; Berlin, 54), and a place matches through any of its names, so
+`par` gave Dome of the Rock (through the Tamil transliteration "paraik
+kuvimatam"), `ber` Mount Everest (Afrikaans "Berg Everest"), `man` New York
+City ("manhattan"), `mos` Sultan Ahmed Mosque ("Mosquée bleue") and `sha` the
+Château de Montsoreau (a transliteration from Arabic).
+
+From v2 ([docs/datasets.md](docs/datasets.md#ranking)) the rank is the
+geometric mean of the number of languages a place has a name in and its
+number of names, plus 10 for every factor of ten of population above 10,000,
+and a place is two documents: its main names (the display name and its ASCII
+form, English names, abbreviations, names in its country's first language) at
+that rank, and every other name at a quarter of it. `par` is Paris, `mos`
+Moscow, `sha` Shanghai, `man` Manchester (New Hampshire, then Manila and
+Manchester, England), `ber` Bering Strait then Berlin. The Worker needs
+nothing more than listing a place found by both its documents once, which it
+does for v1 too.
+
+Measured on files from disk (`scripts/compare-builds.mjs` and a judged set
+of the prefixes of 3, 4 and 6 letters and the whole display names of every
+capital, every place of a million people and the 1,000 most-named display
+names, 5,336 queries, the place itself as the answer):
+
+| | v1 | v2 |
+|---|---|---|
+| judged set, first result right | 53.5% | 70.2% |
+| judged set, in the first ten | 83.3% | 95.1% |
+| cities typed to 3 letters, first right | 10.4% | 45.8% |
+| cities typed whole, first right | 89.8% | 96.3% |
+| one-word prefixes of the latency set whose first result's display name starts with them | 28.5% | 89.9% |
+
+Against v1, 796 of the 2,776 partly typed names of the latency set change
+their first result, and 8 of the 1,000 famous names typed whole (Detroit was
+Bering Strait, Cambridge Harvard University, Kyzyl Red Square; the other five
+are another place of the same name). The famous names were chosen by name count, which
+v1 ranks by, so a change there is not a regression by itself; most of the
+others are the place whose name starts with the query replacing one found
+through another language (`ist` Easter Island to Istanbul, `gen` Geneva
+airport to Geneva, `kuala lum` the airport to Kuala Lumpur).
+
+v2's seven shards are 531 MB, 17% more than v1's 453 MB, for 4.17 million
+documents of other names. Over the latency set, range reads per query go
+from 37.0 to 40.8 at the mean (p50 25 to 27, p99 100 to 108), chunks
+fetched on a miss from 1.71 to 1.96, and round trips stay at 3.21.
 
 The lookups run at once, and the prefix hits' payload is fetched while
 the exact lookups are still reading, so exact matches cost range reads more
@@ -256,9 +307,12 @@ v1/attribution.json        credits for the sources the build used
 v0/…                       the previous version, built in the mokuji repository
 ```
 
-v1 is the output of `pipeline/build.py indexes/places-world.json --out build/v1`.
-Its normalized records (`sources/geonames.ndjson.gz`, 562 MB) are not in the
-bucket yet: Wrangler uploads at most 300 MiB per object.
+v1 is the output of `pipeline/build.py indexes/places-world.json --out build/v1`
+as of b061139. Its normalized records (`sources/geonames.ndjson.gz`, 562 MB) are
+not in the bucket yet: Wrangler uploads at most 300 MiB per object. The
+pipeline now builds v2 ([Ranking](#ranking)) from the same records; it goes
+under `v2/` the same way, and the Worker serves it once `PLACES_MANIFEST` is
+`v2/manifest.json`.
 
 `data/v0/manifest.json` is the manifest `mokuji manifest new` and
 `mokuji manifest region` wrote for the seven shards (mokuji repository,

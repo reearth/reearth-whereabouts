@@ -1,7 +1,8 @@
 # Datasets
 
 Status: the GeoNames source, the pipeline, the schemas and the `places-world`
-index definition exist and have built v1 (2026-10-01). The other sources in
+index definition exist and have built v1 and, with the ranking below, v2
+(2026-10-01; v2 is not uploaded yet). The other sources in
 [First sources](#first-sources) are still proposals.
 
 Re:Earth Places builds its search indexes from open data. This document fixes
@@ -249,27 +250,100 @@ python3 pipeline/build.py indexes/places-world.json --out build/v1
 4. Writes the manifest, with each shard's countries as its region
    (MANIFEST.md §7), and `sources.lock.json` and `attribution.json`.
 
-The index policy is in `pipeline/policy.py`. For v1 it indexes the names
-that are neither colloquial nor historic, transliterations included, and
-ranks by `importance.names_count`. How the Worker orders exact, prefix and
-code matches at query time (an exact match goes first only with half the names
-of the best prefix match and, for ASCII, from four characters; always first
-changed 848 of 2,776 benchmark top results, this way 20) is in the README,
-under `/v1/autocomplete`. The corpus line is:
+The index policy is in `pipeline/policy.py`. It indexes the names that are
+neither colloquial nor historic, transliterations included, and ranks as
+[Ranking](#ranking) describes (v1 ranked by `importance.names_count`). How the
+Worker orders exact, prefix and code matches at query time (an exact match
+goes first only with half the rank of the best prefix match and, for ASCII,
+from four characters; always first changed 848 of 2,776 benchmark top results,
+this way 20) is in the README, under `/v1/autocomplete`. The corpus line is:
 
 ```
-names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ names_count ⇥ id
+names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ rank ⇥ id
 ```
 
 Everything after the first tab is the payload. v0's payload had the first
-five columns only; the Worker tells the two apart by the column count.
+five columns only; the Worker tells the two apart by the column count. In v0
+and v1 the rank column is the names count.
 
 Measured on an M-series Mac with 16 GB, from the downloads v0 was built from:
 `normalize` takes 4 minutes and 160 MB (plus up to 1 GB for the `sort` it
-starts), and writes 562 MB. `build.py` takes 2 minutes, most of it reading the
-records, and peaks at 4.6 GB (the largest `mokuji build`, two running at
-once). v1's seven shards are 453 MB, 7% more than v0's 424 MB, mostly for the
-id column.
+starts), and writes 562 MB. `build.py` took 2 minutes for v1 and 4 for v2,
+most of it reading the records, and peaks at 3 to 4.6 GB (the largest `mokuji
+build`, two running at once). v1's seven shards are 453 MB, 7% more than v0's
+424 MB, mostly for the id column; v2's are 531 MB, for the documents of other
+names.
+
+### Ranking
+
+A completion list is the first documents of a prefix, so the order documents
+are numbered in is the ranking, and the rank is also the payload's sixth
+column, which the Worker merges shards by. A rank has to work for every name
+a place matches through, so from v2 it has two parts.
+
+**Which name matched.** A place is two documents when it has names besides
+its main ones (`policy.split_names`):
+
+- main: the display name and the names equal to it once case and accents are
+  folded (its ASCII form), English names, abbreviations, and names in the
+  first language of the place's country (`countryInfo.txt` lists a country's
+  languages most spoken first: `fr` for FR, `de` for CH, `ja` for JP);
+- other: every other current name, at a quarter of the main document's rank.
+
+The payload is the same but for the rank, so a reader that ranks by that
+column and lists a place once by its id needs nothing else. In v1 the
+five well-known failures with no `countries=` were all a place found through
+another language: `par` was Dome of the Rock (the Tamil transliteration
+"paraik kuvimatam"), `ber` Mount Everest (Afrikaans "Berg Everest"), `man`
+New York City ("manhattan"), `mos` Sultan Ahmed Mosque (French "Mosquée
+bleue"), `sha` the Château de Montsoreau museum (a transliteration from
+Arabic). Main names in the country's first language are what someone there
+types (`münchen`, `praha`, `東京`); counting every language of the country
+instead lowered the judged set below by 2 points, the first one only by 0.6,
+and raised the city endonyms typed (Wien, Praha, München, Roma, Maynila: 54
+cities, 151 prefixes) from 58% right first to 76%. The share for other names
+mattered little between 0.1 and 0.25 and is 0.25, so that a famous place is
+still found through another name above obscure ones.
+
+**The prior** (`policy.rank`) is
+
+    sqrt(languages × names) + 10 × max(0, log10(1 + population) − 4)
+
+where languages is how many languages the place has a current name in,
+transliterations aside, and names is `importance.names_count`; times 1,000,
+plus the names count to break ties among the many places with neither.
+Names alone favour descriptive names that every language translates (Dome of
+the Rock, 112 names, above Paris, 100); languages alone favour villages that
+a bot labelled identically in 150 languages (Moshchena, Ukraine, 581 people,
+165 languages); a city whose name is the same everywhere has few names
+(Berlin: 54 names in 90 languages). Population counts from 10,000 people up,
+so that it separates cities without lifting every town above landmarks,
+which have none. Wikidata sitelinks would be a better measure of how well
+known a place is, and records carry `links.wikidata`, but sitelink counts
+need either the Wikidata dump (over 100 GB) or about 22,000 API requests for
+GeoNames' 1.1 million linked features; languages are the stand-in.
+
+How this was chosen: a judged set of 5,336 queries, the prefixes of 3, 4 and
+6 letters and the whole display name of every capital and every place of a
+million people (chosen by population) and of the 1,000 most-named display
+names (chosen by name count, so favouring v1), with the place itself as the
+answer; and an offline simulation of the ranking over the 60,000 records
+with 15 or more names or 20,000 people, checked against full builds.
+
+| | first right | in first ten |
+|---|---|---|
+| v1: names count, one document | 53.5% | 83.3% |
+| names count, two documents (simulated) | 69.2% | |
+| languages × names, two documents | 69.0% | 92.8% |
+| v2: with population | 70.2% | 95.1% |
+
+Over the cities alone v2 is right first for 73.6% (v1 48.7%), over the
+most-named 67.3% (v1 57.8%). Where the names count with population and v2
+disagree on those, the names count is usually right only by the set's own
+bias: it picks Tokyo International Airport for `toky`, Prague's airport for
+`prag`, Caltech for `cali`, where v2 picks Tokyo, Prague and Cali; v2 picks
+Geneva over its airport, Milan over its cathedral, Libreville over the
+Library of Congress.
 
 ## What a build publishes
 

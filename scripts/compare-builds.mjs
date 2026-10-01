@@ -72,7 +72,7 @@ export async function legacy(dataset, q, limit) {
     const r = await collection.candidates(q, limit);
     const places = r.hits
       .map((h, order) => ({ ...parsePlace(r.payloads[order]), order }))
-      .sort((a, b) => b.names - a.names || a.order - b.order)
+      .sort((a, b) => b.rank - a.rank || a.order - b.order)
       .slice(0, limit);
     return { places };
   }
@@ -81,7 +81,7 @@ export async function legacy(dataset, q, limit) {
 }
 
 const key = (p) => `${p.name}|${p.lon}|${p.lat}`;
-const show = (p) => (p ? `${p.name} (${p.names}${p.match ? `, ${p.match}` : ""})` : "-");
+const show = (p) => (p ? `${p.name} (${p.rank}${p.match ? `, ${p.match}` : ""})` : "-");
 
 if (main) {
   const [before, after] = await Promise.all([load(oldPath), load(newPath)]);

@@ -7,7 +7,7 @@ intermediate records.
 Reads, for every source the definition names, work/<source>/records.ndjson.gz
 (normalize) and work/<source>/fetch.lock.json (fetch). Writes to --out:
 
-    <shard>.mokuji      one per continent, numbered most-named first
+    <shard>.mokuji      one per continent, numbered by rank, highest first
     manifest.json       the collection, each shard with its countries
     sources.lock.json   every file read, the mokuji commit, counts
     attribution.json    credits of the sources used
@@ -16,10 +16,13 @@ Reads, for every source the definition names, work/<source>/records.ndjson.gz
 The corpus line is the one v0 used plus the record id at the end, which is
 what the API returns as `source`:
 
-    names (U+001F separated)  display  lon  lat  population  names_count  id
+    names (U+001F separated)  display  lon  lat  population  rank  id
 
 Everything after the first tab is the payload. Readers that split it and take
-the first five columns, as v0's do, keep working.
+the first five columns, as v0's do, keep working. A place with names besides
+its main ones has a second line, with those names and a lower rank
+(policy.py); the payload is otherwise the same, so a reader that ranks by the
+sixth column and lists a place once by its id needs nothing else.
 """
 
 import argparse
@@ -111,6 +114,7 @@ def main():
         continents = {"world": None}
     extra = definition.get("extra_shards", [])
     by_country = {c: name for name, codes in continents.items() if codes for c in codes}
+    languages = shard.languages(work / "geonames" / "countryInfo.txt")
     names = list(continents) + extra
     files = {n: open(tsv_dir / f"{n}.tsv", "w", encoding="utf-8") for n in names}
     categories = tuple(definition.get("categories", ()))
@@ -131,18 +135,28 @@ def main():
             if target is None:
                 counts["dropped: no country" if not country else "dropped: country in no continent"] += 1
                 continue
-            indexed = policy.indexed_names(record)
-            line = "\t".join([
-                "\x1f".join(indexed),
-                policy.clean(record["name"]),
-                coord(record["lon"]),
-                coord(record["lat"]),
-                str(record.get("importance", {}).get("population", 0)),
-                str(policy.rank(record, indexed)),
-                record["id"],
-            ]) + "\n"
-            files[target].write(line)
-            docs[target] += 1
+            rank = policy.rank(record)
+
+            def doc(names, rank):
+                return "\t".join([
+                    "\x1f".join(names),
+                    policy.clean(record["name"]),
+                    coord(record["lon"]),
+                    coord(record["lat"]),
+                    str(record.get("importance", {}).get("population", 0)),
+                    str(rank),
+                    record["id"],
+                ]) + "\n"
+
+            # A place's main names, and its other names at a share of its
+            # rank, as two documents (policy.py).
+            main, other = policy.split_names(record, languages.get(country))
+            line = doc(main, rank)
+            text = line + (doc(other, policy.other_rank(rank)) if other else "")
+            files[target].write(text)
+            docs[target] += 1 + bool(other)
+            if other:
+                counts["documents for other names"] += 1
             for scheme, lines in code_lines.items():
                 values = record.get("codes", {}).get(scheme)
                 # Airports only. GeoNames gives a city its airport's code too
@@ -153,19 +167,19 @@ def main():
                     # plus the country, since a code file has no region to
                     # filter by.
                     payload = line.split("\t", 1)[1].rstrip("\n") + f"\t{country}"
-                    key = (values[0].casefold(), -policy.rank(record, indexed))
+                    key = (values[0].casefold(), -rank)
                     lines.append((key, "\x1f".join(values) + "\t" + payload + "\n"))
                     docs[f"codes-{scheme}"] += 1
             if country in extra:
-                files[country].write(line)
-                docs[country] += 1
+                files[country].write(text)
+                docs[country] += 1 + bool(other)
             counts["kept"] += 1
     for f in files.values():
         f.close()
     t_read = time.time() - t0
     print(f"wrote corpora ({t_read:.0f} s): {dict(docs)}", file=sys.stderr)
 
-    # Most-named first, file order among equals, as v0: the numbering is the
+    # Highest rank first, file order among equals: the numbering is the
     # ranking a completion list is in (--order-by without a column).
     def sort(name):
         src, dst = tsv_dir / f"{name}.tsv", tsv_dir / f"{name}.sorted.tsv"
@@ -201,7 +215,7 @@ def main():
     def build_codes(scheme):
         # In code order: a code then mostly names one document, its own ID
         # (SPEC.md §5.3.4), so a lookup needs no postings read except for the
-        # codes several airports share. Within a code, the most-named first.
+        # codes several airports share. Within a code, the highest-ranked first.
         # A few thousand lines.
         dst = tsv_dir / f"codes-{scheme}.sorted.tsv"
         with open(dst, "w", encoding="utf-8") as f:
