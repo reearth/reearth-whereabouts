@@ -168,6 +168,9 @@ details.log summary { cursor: pointer; }
   color: var(--muted);
   font-size: 13.5px;
 }
+/* display: flex above would otherwise beat the hidden attribute, leaving an
+   invisible layer over the map that swallows every drag and wheel. */
+.mapnote[hidden] { display: none; }
 /* The map's own controls stay dark-on-light over the light basemap in either scheme. */
 .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { color: rgba(0, 0, 0, 0.75); }
 .maplibregl-popup-content { font-size: 13px; line-height: 1.4; padding: 6px 10px; color: #1b1d1f; }
