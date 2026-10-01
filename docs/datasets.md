@@ -398,21 +398,46 @@ Library of Congress.
 A place matches through any of its names, but the payload had one name to
 show, the display name, mostly English or romanized: `東京タ` listed "Tokyo
 Tower". From v2 the payload's last column holds the place's name in each of
-`policy.LABEL_LANGS`, `ja` and `en` for now, as `lang:name` pairs separated
-by U+001F (`ja:東京タワー` U+001F `en:`), and the API shows the one asked for
+`policy.LABEL_LANGS`, as `lang:name` pairs separated by U+001F (`ja:東京タワー`
+U+001F `en:`), and the API shows the one asked for
 (README, `lang=`). `lang:` with nothing after it means the display name is
 that name, so it is not written twice. A place with no name in a language
 has no pair for it, and the reader shows the display name.
 
+v2 has `ja` and `en`; v3 adds `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` and
+`es`.
+
 Which name (`policy.label`): among current names (never colloquial or
-historic) tagged exactly that language, leaving out readings,
-transliterations and abbreviations, the preferred one first, then a short
-one, then the first. A short name breaks the tie rather than being left out,
-since GeoNames' short name is the one in everyday use ("Tokyo" beside "Tokyo
-Metropolis"). A `ja` name must have kana or kanji: GeoNames tags some
-romanizations `ja` ("Tōkyō Kokusai Kūkō" for Haneda), which add nothing to
-the display name. GeoNames' preferred name is sometimes the formal one: Tokyo
-is 東京都, Kyoto 京都市.
+historic) in that language, leaving out readings, transliterations and
+abbreviations, the preferred one first, then a short one, then one tagged
+with no region (`de` before `de-CH`), then the first. A short name breaks the
+tie rather than being left out, since GeoNames' short name is the one in
+everyday use ("Tokyo" beside "Tokyo Metropolis"). GeoNames' preferred name is
+sometimes the formal one: Tokyo is 東京都, Kyoto 京都市.
+
+A name must be in its language's script. GeoNames tags some romanizations
+`ja` ("Tōkyō Kokusai Kūkō" for Haneda), which add nothing to the display
+name, so a `ja` name has kana or kanji and a `ko` name Hangul. An `en`, `fr`,
+`de` or `es` name has Latin letters only, which drops a name in another
+script tagged so by mistake; a romanization in Latin letters cannot be told
+from a French or German name this way, and is mostly the display name anyway.
+
+**Chinese.** GeoNames tags 1.07 million names plain `zh`, in either script
+(马萨纳 and 萊塞斯卡爾德 in the same country), and a few thousand `zh-Hant`,
+`zh-HK`, `zh-Hans`, `zh-CN`, `zh-SG`, `zh-TW`, `zh-MO` and `zh-MY`, not always
+rightly (a `zh-TW` 阿拉伯联合酋长国 is Simplified). So the characters decide
+(`policy.zh_script`): `pipeline/zh_script.txt` lists the 2,347 characters
+that only Simplified Chinese uses and the 5,224 that only Traditional does,
+from Unihan's kTraditionalVariant and kSimplifiedVariant (`pipeline/zh_script.py`
+writes it; a character that is its own variant, like 后, counts for
+neither). A name with only simplified-only characters is `zh-Hans`, with only
+traditional-only ones `zh-Hant`, and with neither (北京, 巴黎, 台北) both, since
+it is written the same. A name with both kinds goes by its tag's script or
+region (CN, SG, MY Simplified; TW, HK, MO Traditional), else by the majority.
+`zh-Latn-pinyin`, `yue` and `wuu` are not Chinese labels. Within a rank, a
+name in the very script comes before one written the same in both. The API
+maps `zh-CN` and `zh-SG` to `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` to
+`zh-Hant`, and plain `zh` to `zh-Hans`, the script most readers use.
 
 In v2, 112,897 of the 12.85 million places have a `ja` name (0.9%), and 3,169
 of the 6,277 populated places of 100,000 people or more (50%); 653,702 have

@@ -16,7 +16,7 @@ data is built from the recipes in `sources/`, `indexes/` and `pipeline/`
 
 A page for trying the API: a search box that calls `/v1/autocomplete` as you
 type, with keyboard navigation, the `countries` and `limit` parameters, `lang`
-(the browser's language, or ja or en chosen), each result's name with the
+(the browser's language, or one chosen), each result's name with the
 display name below it when they differ, its `match`, source id and
 coordinates, and per request the range reads,
 the `Server-Timing` chunk hits and misses and server time, and the round trip
@@ -41,7 +41,7 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 | `q` | Required. At most 100 characters. Normalized by the index's own tokenizer |
 | `countries` | Optional. ISO 3166-1 alpha-2 codes, comma separated, at most 50. Only the segments whose region includes one of them are opened, plus any with no region (MANIFEST.md §7). Without it, the planet answers, when the manifest lists one ([below](#queries-about-no-place)) |
 | `limit` | Optional. 1 to 50, default 10 |
-| `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`); its primary subtag is the language to show names in. Without it, the first language of `Accept-Language` that the files have names in (`ja`, `en`), else none |
+| `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`, `zh-TW`): the language to show names in, `ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`. Its primary subtag, except for Chinese: `zh-Hans`/`zh-Hant` by script, else `zh-CN` and `zh-SG` are `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` `zh-Hant`, and plain `zh` is `zh-Hans`. Without it, the first language of `Accept-Language` that is one of these, else none |
 | `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
 
 ```json
@@ -73,7 +73,8 @@ response echoes it) when the place has one, and its display name otherwise.
 `name_default` is always the display name, mostly English or romanized, and
 `name_lang` the language `name` is in, or `null` when `name` is the display
 name because the place has no name in that language, or no language was
-asked for. Names are in the files from v2 on, in `ja` and `en`
+asked for. Names are in the files from v2 on, in `ja` and `en`, and from v3
+in `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` and `es` too
 ([docs/datasets.md](docs/datasets.md#labels)); with v0 and v1 files, `name`
 is always the display name. A response without `lang=` varies by
 `Accept-Language`.

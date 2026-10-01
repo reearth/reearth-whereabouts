@@ -25,7 +25,8 @@ const LIMIT_DEFAULT = 10;
 const LIMIT_MAX = 50;
 const COUNTRIES_MAX = 50;
 // Languages the files carry names in (pipeline/policy.py LABEL_LANGS).
-export const LANGS = ["ja", "en"];
+export const LANGS = ["ja", "en", "ko", "zh-Hans", "zh-Hant", "fr", "de", "es"];
+const HANT_REGIONS = ["TW", "HK", "MO"];
 const BCP47 = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
 
 export const CORS = {
@@ -119,14 +120,29 @@ export function parseAutocomplete(params) {
   if (params.get("lang")?.trim()) {
     const raw = params.get("lang").trim();
     if (!BCP47.test(raw)) return { error: "lang must be a BCP 47 language tag, such as ja or en-GB" };
-    lang = raw.split("-")[0].toLowerCase();
+    lang = langOf(raw);
   }
 
   return { q, limit, countries, lang, file: params.get("file") || null };
 }
 
+/** The language a BCP 47 tag asks names in: its primary subtag, lowercased,
+ * except for Chinese, which the files have in two scripts: `zh-Hans` and
+ * `zh-Hant` by the script subtag, else by region (CN, SG and MY write
+ * Simplified, TW, HK and MO Traditional), and plain `zh` is `zh-Hans`, the
+ * script most readers of Chinese use. */
+export function langOf(tag) {
+  const [primary, ...rest] = tag.trim().split("-");
+  const base = primary.toLowerCase();
+  if (base !== "zh") return base;
+  const script = rest.find((p) => /^[A-Za-z]{4}$/.test(p))?.toLowerCase();
+  if (script === "hans" || script === "hant") return script === "hans" ? "zh-Hans" : "zh-Hant";
+  const region = rest.find((p) => /^[A-Za-z]{2}$/.test(p))?.toUpperCase();
+  return HANT_REGIONS.includes(region) ? "zh-Hant" : "zh-Hans";
+}
+
 /** The language to show names in when lang= is not given: the first entry of
- * Accept-Language, by weight, whose primary subtag the files have names in;
+ * Accept-Language, by weight, whose language (langOf) the files have names in;
  * or null, for the display name. */
 export function acceptLanguage(header) {
   const entries = (header ?? "")
@@ -134,9 +150,10 @@ export function acceptLanguage(header) {
     .map((part, i) => {
       const [tag, ...params] = part.trim().split(";");
       const q = params.map((p) => /^\s*q=([\d.]+)\s*$/.exec(p)).find(Boolean);
-      return { lang: tag.trim().split("-")[0].toLowerCase(), q: q ? Number(q[1]) : 1, i };
+      const t = tag.trim();
+      return { lang: t && t !== "*" ? langOf(t) : null, q: q ? Number(q[1]) : 1, i };
     })
-    .filter((e) => e.lang && e.lang !== "*" && e.q > 0)
+    .filter((e) => e.lang && e.q > 0)
     .sort((a, b) => b.q - a.q || a.i - b.i);
   return entries.find((e) => LANGS.includes(e.lang))?.lang ?? null;
 }

@@ -20,6 +20,7 @@ Mount Everest, which is "Berg Everest" in Afrikaans.
 """
 
 import math
+import pathlib
 import unicodedata
 
 # Characters that would break the corpus line (tab, newline) or the name-list
@@ -108,38 +109,120 @@ def other_rank(main_rank):
 
 # The languages a place's name is given in, beside its display name, for a
 # reader to show instead (the payload's labels column; docs/datasets.md).
-LABEL_LANGS = ("ja", "en")
+LABEL_LANGS = ("ja", "en", "ko", "zh-Hans", "zh-Hant", "fr", "de", "es")
+
+# Regions whose Chinese is written in one script, for a name that mixes both.
+_HANS_REGIONS = {"CN", "SG", "MY"}
+_HANT_REGIONS = {"TW", "HK", "MO"}
 
 
-def label(record, lang):
-    """The name to show a place by in `lang`, or None: among its current names
-    tagged exactly `lang` (not `ja-Latn` and the like), leaving out readings,
-    transliterations and abbreviations, the preferred one first, then a short
-    one, then the first. Short wins the tie because GeoNames' short name is
-    the one in everyday use: "Tokyo" beside "Tokyo Metropolis"."""
-    best = None
-    for i, n in enumerate(record["names"]):
-        if n.get("lang") != lang or not current(n):
-            continue
-        if n.get("reading") or n.get("transliterated") or n.get("abbreviation"):
-            continue
-        s = clean(n["name"])
-        if not s or not _in_script(s, lang):
-            continue
-        key = (not n.get("preferred"), not n.get("short"), i)
-        if best is None or key < best[0]:
-            best = (key, s)
-    return best[1] if best else None
+def _tag(lang):
+    """(language, script, region) of a BCP 47 tag, as GeoNames writes them:
+    `zh`, `zh-Hant`, `zh-TW`, `de-CH`, `zh-Latn-pinyin`."""
+    parts = lang.split("-")
+    script = region = None
+    for p in parts[1:]:
+        if len(p) == 4 and p.isalpha():
+            script = p.title()
+        elif (len(p) == 2 and p.isalpha()) or (len(p) == 3 and p.isdigit()):
+            region = p.upper()
+    return parts[0].lower(), script, region
+
+
+def _load_zh():
+    sets = {}
+    with open(pathlib.Path(__file__).resolve().parent / "zh_script.txt", encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#") and "\t" in line:
+                key, chars = line.rstrip("\n").split("\t")
+                sets[key] = frozenset(chars)
+    return sets["hans"], sets["hant"]
+
+
+_HANS, _HANT = _load_zh()
+
+
+def _han(c):
+    return "\u3400" <= c <= "\u4dbf" or "\u4e00" <= c <= "\u9fff" or "\uf900" <= c <= "\ufaff"
+
+
+def zh_script(name, hint=None):
+    """"Hans", "Hant", "both" or None for a Chinese name, by its characters
+    (pipeline/zh_script.txt): only simplified-only characters is Hans, only
+    traditional-only ones Hant, neither (北京, 巴黎) both, since it is written
+    the same in either. A name with both kinds goes by `hint`, the script its
+    tag gives (zh-Hans, zh-CN, ...), else by the majority; a tie is None, as
+    is a name with no Han character."""
+    if not any(_han(c) for c in name):
+        return None
+    s = sum(c in _HANS for c in name)
+    t = sum(c in _HANT for c in name)
+    if not s and not t:
+        return "both"
+    if not t:
+        return "Hans"
+    if not s:
+        return "Hant"
+    return hint or ("Hans" if s > t else "Hant" if t > s else None)
 
 
 def _in_script(s, lang):
     """Whether a name tagged `lang` is written in that language's script.
-    GeoNames tags some romanizations `ja` ("Tōkyō Kokusai Kūkō" for Haneda),
-    which show nothing the display name does not; a `ja` label has kana or
-    kanji."""
+    GeoNames tags some romanizations `ja` ("Tōkyō Kokusai Kūkō" for Haneda) or
+    `ko`, which show nothing the display name does not: a `ja` label has kana
+    or kanji, a `ko` one Hangul. A `fr`, `de` or `es` label has Latin letters
+    only, so a name in another script tagged so by mistake is not one; a
+    romanization in Latin letters cannot be told from a French name, and is
+    mostly the display name anyway."""
     if lang == "ja":
-        return any("぀" <= c <= "ヿ" or "㐀" <= c <= "鿿" or "豈" <= c <= "﫿" for c in s)
+        return any("\u3040" <= c <= "\u30ff" or _han(c) for c in s)
+    if lang == "ko":
+        return any("\uac00" <= c <= "\ud7a3" or "\u1100" <= c <= "\u11ff" or "\u3130" <= c <= "\u318f" for c in s)
+    if lang in ("fr", "de", "es", "en"):
+        return all(not c.isalpha() or unicodedata.name(c, "").startswith("LATIN") for c in s)
     return True
+
+
+def label(record, lang):
+    """The name to show a place by in `lang`, or None: among its current names
+    in that language, leaving out readings, transliterations and
+    abbreviations, the preferred one first, then a short one, then one tagged
+    with no region (`de` before `de-CH`), then the first. Short wins the tie
+    because GeoNames' short name is the one in everyday use: "Tokyo" beside
+    "Tokyo Metropolis".
+
+    For `zh-Hans` and `zh-Hant` the names are those tagged `zh` with any
+    script or region but Latin, in that script by zh_script, or written the
+    same in both; within a rank, one in that very script before one in both."""
+    want, want_script, _ = _tag(lang)
+    best = None
+    for i, n in enumerate(record["names"]):
+        if not n.get("lang") or not current(n):
+            continue
+        if n.get("reading") or n.get("transliterated") or n.get("abbreviation"):
+            continue
+        base, script, region = _tag(n["lang"])
+        if base != want:
+            continue
+        s = clean(n["name"])
+        if not s:
+            continue
+        either = False
+        if want == "zh":
+            if script == "Latn":
+                continue
+            hint = script if script in ("Hans", "Hant") else (
+                "Hans" if region in _HANS_REGIONS else "Hant" if region in _HANT_REGIONS else None)
+            found = zh_script(s, hint)
+            if found not in (want_script, "both"):
+                continue
+            either = found == "both"
+        elif script or not _in_script(s, want):
+            continue
+        key = (not n.get("preferred"), not n.get("short"), either, region is not None, i)
+        if best is None or key < best[0]:
+            best = (key, s)
+    return best[1] if best else None
 
 
 def labels(record):

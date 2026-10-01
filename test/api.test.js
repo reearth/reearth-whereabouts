@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import worker, { acceptLanguage } from "../src/index.js";
+import worker, { acceptLanguage, langOf } from "../src/index.js";
 import { parsePlace, resolveKey } from "../src/dataset.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
@@ -297,10 +297,32 @@ describe("/v1/autocomplete", () => {
     expect(same.results[0]).toMatchObject({ name: "Tokyo Tower", name_default: "Tokyo Tower", name_lang: "en" });
   });
 
+  it("has names in Korean, Chinese by script, French, German and Spanish", async () => {
+    const q = "/v1/autocomplete?q=tokyo%20to&countries=JP&lang=";
+    const names = {};
+    for (const lang of ["ko", "zh-CN", "zh", "fr", "de", "es"]) {
+      const body = await (await call(q + lang)).json();
+      names[lang] = [body.lang, body.results[0].name, body.results[0].name_lang];
+    }
+    expect(names).toEqual({
+      ko: ["ko", "도쿄 타워", "ko"],
+      "zh-CN": ["zh-Hans", "东京铁塔", "zh-Hans"],
+      zh: ["zh-Hans", "东京铁塔", "zh-Hans"],
+      fr: ["fr", "Tour de Tokyo", "fr"],
+      de: ["de", "Tokyo Tower", "de"],
+      es: ["es", "Torre de Tokio", "es"],
+    });
+  });
+
   it("falls back to the display name", async () => {
     // A language the files have no names in.
-    const fr = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=fr")).json();
-    expect(fr.results[0]).toMatchObject({ name: "Tokyo Tower", name_default: "Tokyo Tower", name_lang: null });
+    const it_ = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=it")).json();
+    expect(it_.results[0]).toMatchObject({ name: "Tokyo Tower", name_default: "Tokyo Tower", name_lang: null });
+    // A language the files have, but this place has no name in: Tokyo Tower
+    // is 东京铁塔 in Simplified Chinese and has no Traditional name.
+    const hant = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=zh-TW")).json();
+    expect(hant.lang).toBe("zh-Hant");
+    expect(hant.results[0]).toMatchObject({ name: "Tokyo Tower", name_lang: null });
     // west.mokuji has v0's payload, which has no names in any language.
     const v0 = await (await call("/v1/autocomplete?q=lo&countries=GB&lang=ja")).json();
     expect(v0.results[0]).toMatchObject({ name: "London", name_default: "London", name_lang: null });
@@ -311,7 +333,7 @@ describe("/v1/autocomplete", () => {
 
   it("takes the language from Accept-Language when lang= is absent", async () => {
     const q = `/v1/autocomplete?q=${encodeURIComponent("東京タ")}&countries=JP`;
-    const header = await call(q, { headers: { "Accept-Language": "fr-FR, ja;q=0.8, en;q=0.5" } });
+    const header = await call(q, { headers: { "Accept-Language": "it-IT, ja;q=0.8, en;q=0.5" } });
     expect(header.headers.get("Vary")).toBe("Accept-Language");
     expect((await header.json()).results[0]).toMatchObject({ name: "東京タワー", name_lang: "ja" });
     const given = await (await call(`${q}&lang=en`, { headers: { "Accept-Language": "ja" } })).json();
@@ -401,12 +423,21 @@ describe("helpers", () => {
     expect(parsePlace(`${v2}\tja:東京タワー\tJP`, { code: true })).toMatchObject({ country: "JP", labels: { ja: "東京タワー" } });
   });
 
+  it("reads Chinese by script, then region, and plain zh as Simplified", () => {
+    expect(["zh-Hans", "zh-Hant", "zh-CN", "zh-SG", "zh-TW", "zh-HK", "zh-MO", "zh", "zh-Hant-CN", "ZH-hans-tw"].map(langOf)).toEqual([
+      "zh-Hans", "zh-Hant", "zh-Hans", "zh-Hans", "zh-Hant", "zh-Hant", "zh-Hant", "zh-Hans", "zh-Hant", "zh-Hans",
+    ]);
+    expect(["ja-JP", "en-GB", "FR", "ko-KR"].map(langOf)).toEqual(["ja", "en", "fr", "ko"]);
+  });
+
   it("picks the first supported language from Accept-Language, by weight", () => {
     expect(acceptLanguage("ja-JP,ja;q=0.9,en-US;q=0.8")).toBe("ja");
-    expect(acceptLanguage("fr, en;q=0.8")).toBe("en");
+    expect(acceptLanguage("it, en;q=0.8")).toBe("en");
+    expect(acceptLanguage("zh-TW, zh;q=0.8, en;q=0.5")).toBe("zh-Hant");
+    expect(acceptLanguage("it, fr-CA;q=0.7")).toBe("fr");
     expect(acceptLanguage("en;q=0.5, ja;q=0.9")).toBe("ja");
     expect(acceptLanguage("ja;q=0, en")).toBe("en");
-    expect(acceptLanguage("fr, *")).toBeNull();
+    expect(acceptLanguage("it, *")).toBeNull();
     expect(acceptLanguage(null)).toBeNull();
   });
 
