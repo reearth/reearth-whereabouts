@@ -229,17 +229,11 @@ def labels(record):
     """The labels column: `lang:name` for every LABEL_LANGS language the place
     has a name in, U+001F separated, and `lang:` alone when that name is the
     display name, so a reader knows the display name is right in `lang`
-    without it being written twice. When the zh-Hans and zh-Hant names are the
-    same (北京, 巴黎: written alike in both scripts), they are one pair, `zh:`,
-    in zh-Hans's place; files before v4 never have a `zh` pair."""
+    without it being written twice."""
     display = clean(record["name"])
-    found = {lang: label(record, lang) for lang in LABEL_LANGS}
-    same_zh = found["zh-Hans"] is not None and found["zh-Hans"] == found["zh-Hant"]
     out = []
     for lang in LABEL_LANGS:
-        s = found[lang]
-        if s is None or (same_zh and lang == "zh-Hant"):
-            continue
-        key = "zh" if same_zh and lang == "zh-Hans" else lang
-        out.append(f"{key}:" + ("" if s == display else s))
+        s = label(record, lang)
+        if s is not None:
+            out.append(f"{lang}:" + ("" if s == display else s))
     return "\x1f".join(out)

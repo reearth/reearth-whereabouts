@@ -439,24 +439,6 @@ name in the very script comes before one written the same in both. The API
 maps `zh-CN` and `zh-SG` to `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` to
 `zh-Hant`, and plain `zh` to `zh-Hans`, the script most readers use.
 
-**One pair for both scripts (v4 on).** Most Chinese place names are written
-the same in both scripts, and v3 wrote them twice (`zh-Hans:北京` U+001F
-`zh-Hant:北京`), which was most of what labels added to AS. From v4 a place
-whose zh-Hans and zh-Hant names are the same has one pair, `zh:北京`, where
-the zh-Hans pair would be, and a reader takes it as the name in both. Files
-before v4 never have a `zh` pair, so they read as they did: a place with a
-zh-Hans pair and no zh-Hant one still has no Traditional name, rather than
-the reader guessing that the Simplified one would do, which would take the
-character table to the reader. A reader from before v4 ignores the unknown
-`zh` key and shows the display name for Chinese, nothing worse.
-
-The same could be done for other languages whose names agree, writing a name
-equal to an earlier language's as a reference to it (`fr=en`), but over the
-whole of v3 that would save 0.1 MB of uncompressed payload (`de=en` 32 KB,
-`fr=en` 31 KB, `es=en` 19 KB, `de=fr` 11 KB, `es=fr` 8 KB, the rest less),
-against 72 MB of labels, so it is not done. A name equal to the display name
-is already written as `lang:` alone.
-
 In v2, 112,897 of the 12.85 million places have a `ja` name (0.9%), and 3,169
 of the 6,277 populated places of 100,000 people or more (50%); 653,702 have
 an `en` name. The column adds 12.2 MB, 2.3%, to the seven shards (AS 218.2

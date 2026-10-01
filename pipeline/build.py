@@ -175,11 +175,7 @@ def main():
             rank = policy.rank(record)
             labels = policy.labels(record)
             for part in labels.split("\x1f") if labels else ():
-                lang = part.split(":", 1)[0]
-                for one in (("zh-Hans", "zh-Hant") if lang == "zh" else (lang,)):
-                    counts[f"places with a {one} label"] += 1
-                if lang == "zh":
-                    counts["zh-Hans and zh-Hant labels written once"] += 1
+                counts[f"places with a {part.split(':', 1)[0]} label"] += 1
 
             def doc(names, rank):
                 return "\t".join([

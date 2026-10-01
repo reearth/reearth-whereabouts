@@ -85,21 +85,12 @@ export function parsePlace(payload, { code = false } = {}) {
 }
 
 /** `ja:東京タワー\x1fen:` as { ja: "東京タワー", en: "" }; "" means the
- * display name is the name in that language. `zh:北京` (v4 on) is the name
- * in both zh-Hans and zh-Hant, written once because it is the same. */
+ * display name is the name in that language. */
 function parseLabels(column) {
   const out = {};
   for (const part of (column ?? "").split("\x1f")) {
     const at = part.indexOf(":");
-    if (at <= 0) continue;
-    const lang = part.slice(0, at);
-    const name = part.slice(at + 1);
-    if (lang === "zh") {
-      out["zh-Hans"] ??= name;
-      out["zh-Hant"] ??= name;
-    } else {
-      out[lang] = name;
-    }
+    if (at > 0) out[part.slice(0, at)] = part.slice(at + 1);
   }
   return out;
 }
