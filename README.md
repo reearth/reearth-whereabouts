@@ -12,6 +12,18 @@ data is built from the recipes in `sources/`, `indexes/` and `pipeline/`
 
 ## Endpoints
 
+### `GET /`
+
+A page for trying the API: a search box that calls `/v1/autocomplete` as you
+type, with keyboard navigation, the `countries` and `limit` parameters, each
+result's `match`, source id and coordinates, and per request the range reads,
+the `Server-Timing` chunk hits and misses and server time, and the round trip
+the browser saw, so edge cache hits and misses show. Results are drawn on a map
+(MapLibre GL JS from unpkg, OpenFreeMap basemap); the page works without it.
+It shows the response's `attribution`, which CC BY requires. The page is one
+HTML string in `src/page.js`, served with `Cache-Control: max-age=300` and a
+Content-Security-Policy that allows its inline script by hash.
+
 ### `GET /v1/autocomplete?q=&countries=&limit=`
 
 Completes what has been typed, over the collection `PLACES_MANIFEST` names.

@@ -2,6 +2,7 @@
 //
 // Both reading paths go through the same chunk cache (read.js):
 //
+//   GET /                     a page for trying the API in a browser (page.js)
 //   GET /files/<key>          the file itself, with Range support; what a
 //                             browser running mokuji.js reads directly
 //   GET /v1/autocomplete      the mokuji reader run inside the Worker, over
@@ -15,6 +16,7 @@
 import { complete, credits, DatasetError, fileDataset, manifestDataset } from "./dataset.js";
 import { recordDemand } from "./demand.js";
 import { als, head, IMMUTABLE, newStats, parseRange, readRange, serverTiming } from "./read.js";
+import { page } from "./page.js";
 import { warm } from "./warm.js";
 
 // Long enough for any name worth completing; longer is not a prefix anyone typed.
@@ -177,6 +179,7 @@ async function route(request, env) {
     return files(request, env, key);
   }
   if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
+  if (url.pathname === "/") return page(request);
   return json({ error: "not found" }, 404);
 }
 

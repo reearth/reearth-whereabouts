@@ -93,6 +93,28 @@ describe("/files", () => {
   });
 });
 
+describe("/", () => {
+  it("serves the search page, with the inline script allowed by its hash", async () => {
+    const res = await call("/");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300");
+    const html = await res.text();
+    expect(html).toContain("/v1/autocomplete");
+    const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(script));
+    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    expect(res.headers.get("Content-Security-Policy")).toContain(`'sha256-${hash}'`);
+  });
+
+  it("answers HEAD without a body", async () => {
+    const res = await call("/", { method: "HEAD" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(await res.text()).toBe("");
+  });
+});
+
 describe("CORS", () => {
   it("answers a preflight", async () => {
     const res = await call("/files/fixtures/blob.bin", { method: "OPTIONS" });
