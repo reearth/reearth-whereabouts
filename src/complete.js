@@ -50,11 +50,20 @@ export const EXACT_ASCII_MIN = 4;
  * the place has, from v2 the prior pipeline/policy.py computes. Builds from
  * pipeline/ (v1 on) add the record id, `geonames:<id>`, as a sixth column;
  * v0's files, from the mokuji demo, have five, and their places have no
- * source. A code file adds the country as a seventh, since it has no region
- * to filter by.
+ * source. From v2 a seventh column holds labels, the place's name in some
+ * languages: `ja:東京タワー` and `en:` (meaning the display name), U+001F
+ * separated, or nothing. A code file adds the country as the last column,
+ * since it has no region to filter by: the seventh in v1, the eighth once
+ * labels are there.
+ *
+ * So the layout is told by the column count, and, for the seventh column,
+ * by whether the file is a code file (`code`): v0 has 5, v1 6 (code file 7),
+ * v2 7 (code file 8). Builds of v2 before labels have v1's layout.
  */
-export function parsePlace(payload) {
-  const [name, lon, lat, population, rank, source, country] = payload.split("\t");
+export function parsePlace(payload, { code = false } = {}) {
+  const cols = payload.split("\t");
+  const [name, lon, lat, population, rank, source] = cols;
+  const labelsAt = code ? (cols.length >= 8 ? 6 : -1) : 6;
   const place = {
     name,
     lon: Number(lon),
@@ -62,9 +71,30 @@ export function parsePlace(payload) {
     population: Number(population),
     rank: Number(rank),
     source: source || null,
+    labels: parseLabels(labelsAt >= 0 ? cols[labelsAt] : undefined),
   };
-  if (country !== undefined) place.country = country || null;
+  if (code && cols.length >= 7) place.country = cols[cols.length - 1] || null;
   return place;
+}
+
+/** `ja:東京タワー\x1fen:` as { ja: "東京タワー", en: "" }; "" means the
+ * display name is the name in that language. */
+function parseLabels(column) {
+  const out = {};
+  for (const part of (column ?? "").split("\x1f")) {
+    const at = part.indexOf(":");
+    if (at > 0) out[part.slice(0, at)] = part.slice(at + 1);
+  }
+  return out;
+}
+
+/** A place's name in `lang` (a primary subtag) and the language it is in:
+ * its label in `lang` if it has one, else the display name, whose language
+ * is not recorded (`lang: null`). */
+export function displayName(place, lang) {
+  const label = lang ? place.labels?.[lang] : undefined;
+  if (label === undefined) return { name: place.name, lang: null };
+  return { name: label || place.name, lang };
 }
 
 /** Documents of one segment whose term is exactly `normalized`, live ones,
@@ -108,7 +138,7 @@ async function codePlace(codes, q, countries) {
   const [postings] = await index.postingsSpan([entry]);
   const payloads = await index.payloadSpan(postings.docs);
   const found = payloads
-    .map((p) => ({ ...parsePlace(p), segment: path, match: "code" }))
+    .map((p) => ({ ...parsePlace(p, { code: true }), segment: path, match: "code" }))
     .find((p) => !countries || countries.includes(p.country));
   if (!found) return null;
   const { country, ...place } = found;

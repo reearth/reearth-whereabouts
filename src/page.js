@@ -132,6 +132,7 @@ ul.results { list-style: none; margin: 0; padding: 4px 0; flex: 1 0 auto; }
 .results li[aria-selected="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
 .results .top { display: flex; align-items: baseline; gap: 8px; }
 .results .name { font-weight: 600; overflow-wrap: anywhere; }
+.results .default { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .results .meta { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 10px; }
 .results .empty { color: var(--muted); cursor: default; font-size: 14px; }
 .results .empty:hover { background: none; }
@@ -191,7 +192,7 @@ const SCRIPT = String.raw`
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var input = $("q"), countriesInput = $("countries"), limitSelect = $("limit");
+  var input = $("q"), countriesInput = $("countries"), limitSelect = $("limit"), langSelect = $("lang");
   var list = $("results"), statsBox = $("stats"), logBody = $("logbody"), attribution = $("attribution");
   var DEBOUNCE_MS = 120, LOG_MAX = 12;
 
@@ -209,6 +210,7 @@ const SCRIPT = String.raw`
   if (params.get("q")) input.value = params.get("q");
   if (params.get("countries")) countriesInput.value = params.get("countries");
   if (params.get("limit")) limitSelect.value = params.get("limit");
+  if (params.get("lang") === "ja" || params.get("lang") === "en") langSelect.value = params.get("lang");
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -223,6 +225,9 @@ const SCRIPT = String.raw`
     var c = countriesInput.value.replace(/[\s;]+/g, ",").replace(/,+/g, ",").replace(/^,|,$/g, "").toUpperCase();
     if (c) p.set("countries", c);
     if (limitSelect.value !== "10") p.set("limit", limitSelect.value);
+    // Auto is the browser's language; the API shows names in it when it has them.
+    p.set("lang", langSelect.value || navigator.language || "");
+    if (!p.get("lang")) p.delete("lang");
     return "/v1/autocomplete?" + p.toString();
   }
 
@@ -363,6 +368,7 @@ const SCRIPT = String.raw`
       top.appendChild(el("span", "name", p.name));
       if (p.match) top.appendChild(el("span", "badge " + p.match, p.match));
       li.appendChild(top);
+      if (p.name_default && p.name_default !== p.name) li.appendChild(el("div", "default", p.name_default));
       var meta = el("div", "meta");
       if (p.source) meta.appendChild(el("span", "mono", p.source));
       meta.appendChild(el("span", "mono", fmt(p.lat) + ", " + fmt(p.lon)));
@@ -411,6 +417,7 @@ const SCRIPT = String.raw`
   input.addEventListener("input", schedule);
   countriesInput.addEventListener("input", schedule);
   limitSelect.addEventListener("change", schedule);
+  langSelect.addEventListener("change", schedule);
   $("form").addEventListener("submit", function (e) { e.preventDefault(); });
 
   // Map. Optional: the page stays whole if MapLibre, WebGL or the style fails.
@@ -534,6 +541,7 @@ const HTML = `<!doctype html>
       <div class="opts">
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
+        <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">ja</option><option value="en">en</option></select></label>
         <span id="countries-help">ISO 3166-1 codes, comma separated</span>
       </div>
     </form>

@@ -259,20 +259,22 @@ from four characters; always first changed 848 of 2,776 benchmark top results,
 this way 20) is in the README, under `/v1/autocomplete`. The corpus line is:
 
 ```
-names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ rank ⇥ id
+names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ rank ⇥ id ⇥ labels
 ```
 
 Everything after the first tab is the payload. v0's payload had the first
-five columns only; the Worker tells the two apart by the column count. In v0
-and v1 the rank column is the names count.
+five columns only, v1's six (no labels); the Worker tells them apart by the
+column count, and a code file, which adds the country last, by being a code
+file: 5 columns is v0, 6 v1, 7 v2, and a code file has 7 in v1 and 8 in v2.
+In v0 and v1 the rank column is the names count.
 
 Measured on an M-series Mac with 16 GB, from the downloads v0 was built from:
 `normalize` takes 4 minutes and 160 MB (plus up to 1 GB for the `sort` it
 starts), and writes 562 MB. `build.py` took 2 minutes for v1 and 4 for v2,
 most of it reading the records, and peaks at 3 to 4.6 GB (the largest `mokuji
 build`, two running at once). v1's seven shards are 453 MB, 7% more than v0's
-424 MB, mostly for the id column; v2's are 531 MB, for the documents of other
-names.
+424 MB, mostly for the id column; v2's are 544 MB, for the documents of other
+names (531 MB) and labels (12 MB, 2.3%).
 
 ### Ranking
 
@@ -344,6 +346,34 @@ bias: it picks Tokyo International Airport for `toky`, Prague's airport for
 `prag`, Caltech for `cali`, where v2 picks Tokyo, Prague and Cali; v2 picks
 Geneva over its airport, Milan over its cathedral, Libreville over the
 Library of Congress.
+
+### Labels
+
+A place matches through any of its names, but the payload had one name to
+show, the display name, mostly English or romanized: `東京タ` listed "Tokyo
+Tower". From v2 the payload's last column holds the place's name in each of
+`policy.LABEL_LANGS`, `ja` and `en` for now, as `lang:name` pairs separated
+by U+001F (`ja:東京タワー` U+001F `en:`), and the API shows the one asked for
+(README, `lang=`). `lang:` with nothing after it means the display name is
+that name, so it is not written twice. A place with no name in a language
+has no pair for it, and the reader shows the display name.
+
+Which name (`policy.label`): among current names (never colloquial or
+historic) tagged exactly that language, leaving out readings,
+transliterations and abbreviations, the preferred one first, then a short
+one, then the first. A short name breaks the tie rather than being left out,
+since GeoNames' short name is the one in everyday use ("Tokyo" beside "Tokyo
+Metropolis"). A `ja` name must have kana or kanji: GeoNames tags some
+romanizations `ja` ("Tōkyō Kokusai Kūkō" for Haneda), which add nothing to
+the display name. GeoNames' preferred name is sometimes the formal one: Tokyo
+is 東京都, Kyoto 京都市.
+
+In v2, 112,897 of the 12.85 million places have a `ja` name (0.9%), and 3,169
+of the 6,277 populated places of 100,000 people or more (50%); 653,702 have
+an `en` name. The column adds 12.2 MB, 2.3%, to the seven shards (AS 218.2
+MB, +2.5%; EU 135.4, +2.1%; NA 108.8, +2.3%; AF 45.4, +1.8%; SA 23.3, +2.2%;
+OC 11.5, +2.6%; AN 1.1, +5.6%), 19% to JP (8.8 MB) and to the code file (505
+KB), where Japanese names are common.
 
 ## What a build publishes
 

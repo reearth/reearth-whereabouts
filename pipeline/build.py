@@ -16,13 +16,15 @@ Reads, for every source the definition names, work/<source>/records.ndjson.gz
 The corpus line is the one v0 used plus the record id at the end, which is
 what the API returns as `source`:
 
-    names (U+001F separated)  display  lon  lat  population  rank  id
+    names (U+001F separated)  display  lon  lat  population  rank  id  labels
 
 Everything after the first tab is the payload. Readers that split it and take
 the first five columns, as v0's do, keep working. A place with names besides
 its main ones has a second line, with those names and a lower rank
 (policy.py); the payload is otherwise the same, so a reader that ranks by the
-sixth column and lists a place once by its id needs nothing else.
+sixth column and lists a place once by its id needs nothing else. `labels`
+(v2 on) is the place's name in each of policy.LABEL_LANGS, `ja:東京タワー`
+and `en:` (the display name), U+001F separated, or empty.
 """
 
 import argparse
@@ -136,6 +138,9 @@ def main():
                 counts["dropped: no country" if not country else "dropped: country in no continent"] += 1
                 continue
             rank = policy.rank(record)
+            labels = policy.labels(record)
+            for part in labels.split("\x1f") if labels else ():
+                counts[f"places with a {part.split(':', 1)[0]} label"] += 1
 
             def doc(names, rank):
                 return "\t".join([
@@ -146,6 +151,7 @@ def main():
                     str(record.get("importance", {}).get("population", 0)),
                     str(rank),
                     record["id"],
+                    labels,
                 ]) + "\n"
 
             # A place's main names, and its other names at a share of its

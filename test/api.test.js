@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import worker from "../src/index.js";
+import worker, { acceptLanguage } from "../src/index.js";
 import { parsePlace, resolveKey } from "../src/dataset.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
@@ -247,6 +247,42 @@ describe("/v1/autocomplete", () => {
     expect(body.dataset.name).toBe("file:fixtures/east.mokuji");
   });
 
+  it("shows a place by its name in the language asked for", async () => {
+    const ja = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タ")}&countries=JP&lang=ja`)).json();
+    expect(ja.lang).toBe("ja");
+    expect(ja.results[0]).toMatchObject({ name: "東京タワー", name_default: "Tokyo Tower", name_lang: "ja" });
+    // A region subtag is dropped; en-GB asks for en.
+    const en = await (await call("/v1/autocomplete?q=kyu&countries=JP&lang=en-GB")).json();
+    expect(en.results[0]).toMatchObject({ name: "Kyūshū", name_default: "Kyushu", name_lang: "en" });
+    // "en:" alone says the display name is the English name.
+    const same = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=en")).json();
+    expect(same.results[0]).toMatchObject({ name: "Tokyo Tower", name_default: "Tokyo Tower", name_lang: "en" });
+  });
+
+  it("falls back to the display name", async () => {
+    // A language the files have no names in.
+    const fr = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=fr")).json();
+    expect(fr.results[0]).toMatchObject({ name: "Tokyo Tower", name_default: "Tokyo Tower", name_lang: null });
+    // west.mokuji has v0's payload, which has no names in any language.
+    const v0 = await (await call("/v1/autocomplete?q=lo&countries=GB&lang=ja")).json();
+    expect(v0.results[0]).toMatchObject({ name: "London", name_default: "London", name_lang: null });
+    // Nor does the code file, in v1's layout.
+    const code = await (await call("/v1/autocomplete?q=HND&lang=ja")).json();
+    expect(code.results[0]).toMatchObject({ match: "code", name_default: "Tokyo International Airport", name_lang: null });
+  });
+
+  it("takes the language from Accept-Language when lang= is absent", async () => {
+    const q = `/v1/autocomplete?q=${encodeURIComponent("東京タ")}&countries=JP`;
+    const header = await call(q, { headers: { "Accept-Language": "fr-FR, ja;q=0.8, en;q=0.5" } });
+    expect(header.headers.get("Vary")).toBe("Accept-Language");
+    expect((await header.json()).results[0]).toMatchObject({ name: "東京タワー", name_lang: "ja" });
+    const given = await (await call(`${q}&lang=en`, { headers: { "Accept-Language": "ja" } })).json();
+    expect(given.results[0]).toMatchObject({ name: "Tokyo Tower", name_lang: "en" });
+    const none = await (await call(q)).json();
+    expect(none.lang).toBeNull();
+    expect(none.results[0]).toMatchObject({ name: "Tokyo Tower", name_lang: null });
+  });
+
   it("rejects bad input", async () => {
     for (const qs of [
       "",
@@ -258,6 +294,8 @@ describe("/v1/autocomplete", () => {
       "q=a&limit=x",
       "q=a&countries=JPN",
       "q=a&countries=J1",
+      "q=a&lang=1x",
+      "q=a&lang=ja_JP",
     ]) {
       expect((await call(`/v1/autocomplete?${qs}`)).status, qs).toBe(400);
     }
@@ -311,9 +349,27 @@ describe("/v1/_warm", () => {
 describe("helpers", () => {
   it("reads v0's five-column payload and the pipeline's six", () => {
     expect(parsePlace("Tokyo Tower\t139.74541\t35.65861\t0\t60")).toEqual({
-      name: "Tokyo Tower", lon: 139.74541, lat: 35.65861, population: 0, rank: 60, source: null,
+      name: "Tokyo Tower", lon: 139.74541, lat: 35.65861, population: 0, rank: 60, source: null, labels: {},
     });
     expect(parsePlace("Tokyo Tower\t139.74541\t35.65861\t0\t48\tgeonames:1850144").source).toBe("geonames:1850144");
+  });
+
+  it("reads labels from v2 payloads, by column count, in shards and code files", () => {
+    const v2 = "Tokyo Tower\t139.74541\t35.65861\t0\t60\tgeonames:8030107";
+    expect(parsePlace(`${v2}\tja:東京タワー\x1fen:`).labels).toEqual({ ja: "東京タワー", en: "" });
+    expect(parsePlace(`${v2}\t`).labels).toEqual({});
+    // A code file before labels: the seventh column is the country.
+    expect(parsePlace(`${v2}\tJP`, { code: true })).toMatchObject({ country: "JP", labels: {} });
+    expect(parsePlace(`${v2}\tja:東京タワー\tJP`, { code: true })).toMatchObject({ country: "JP", labels: { ja: "東京タワー" } });
+  });
+
+  it("picks the first supported language from Accept-Language, by weight", () => {
+    expect(acceptLanguage("ja-JP,ja;q=0.9,en-US;q=0.8")).toBe("ja");
+    expect(acceptLanguage("fr, en;q=0.8")).toBe("en");
+    expect(acceptLanguage("en;q=0.5, ja;q=0.9")).toBe("ja");
+    expect(acceptLanguage("ja;q=0, en")).toBe("en");
+    expect(acceptLanguage("fr, *")).toBeNull();
+    expect(acceptLanguage(null)).toBeNull();
   });
 
   it("resolves segment paths against the manifest key and stays in the bucket", () => {

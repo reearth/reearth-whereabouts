@@ -13,7 +13,7 @@
 // at 755f7ff (reearth/mokuji#7), kept verbatim. It is vendored rather than a
 // git dependency because the mokuji repository is private for now.
 
-import { complete, credits, DatasetError, fileDataset, manifestDataset } from "./dataset.js";
+import { complete, credits, DatasetError, displayName, fileDataset, manifestDataset } from "./dataset.js";
 import { recordDemand } from "./demand.js";
 import { als, head, IMMUTABLE, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { page } from "./page.js";
@@ -24,6 +24,9 @@ const Q_MAX = 100;
 const LIMIT_DEFAULT = 10;
 const LIMIT_MAX = 50;
 const COUNTRIES_MAX = 50;
+// Languages the files carry names in (pipeline/policy.py LABEL_LANGS).
+export const LANGS = ["ja", "en"];
+const BCP47 = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
 
 export const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -112,7 +115,30 @@ export function parseAutocomplete(params) {
     if (countries.length === 0) countries = null;
   }
 
-  return { q, limit, countries, file: params.get("file") || null };
+  let lang = null;
+  if (params.get("lang")?.trim()) {
+    const raw = params.get("lang").trim();
+    if (!BCP47.test(raw)) return { error: "lang must be a BCP 47 language tag, such as ja or en-GB" };
+    lang = raw.split("-")[0].toLowerCase();
+  }
+
+  return { q, limit, countries, lang, file: params.get("file") || null };
+}
+
+/** The language to show names in when lang= is not given: the first entry of
+ * Accept-Language, by weight, whose primary subtag the files have names in;
+ * or null, for the display name. */
+export function acceptLanguage(header) {
+  const entries = (header ?? "")
+    .split(",")
+    .map((part, i) => {
+      const [tag, ...params] = part.trim().split(";");
+      const q = params.map((p) => /^\s*q=([\d.]+)\s*$/.exec(p)).find(Boolean);
+      return { lang: tag.trim().split("-")[0].toLowerCase(), q: q ? Number(q[1]) : 1, i };
+    })
+    .filter((e) => e.lang && e.lang !== "*" && e.q > 0)
+    .sort((a, b) => b.q - a.q || a.i - b.i);
+  return entries.find((e) => LANGS.includes(e.lang))?.lang ?? null;
 }
 
 async function autocomplete(request, url, env) {
@@ -120,6 +146,7 @@ async function autocomplete(request, url, env) {
   const input = parseAutocomplete(url.searchParams);
   if (input.error) return json({ error: input.error }, 400);
   const { q, limit, countries, file } = input;
+  const lang = input.lang ?? acceptLanguage(request.headers.get("Accept-Language"));
 
   let dataset;
   if (file) {
@@ -148,21 +175,33 @@ async function autocomplete(request, url, env) {
     {
       q,
       normalized: r.normalized,
-      results: r.places.map((p) => ({
-        source: p.source,
-        name: p.name,
-        lat: p.lat,
-        lon: p.lon,
-        population: p.population,
-        match: p.match,
-        segment: p.segment,
-      })),
+      // `name` in the language asked for, when the place has a name in it;
+      // `name_default` is the display name either way.
+      results: r.places.map((p) => {
+        const shown = displayName(p, lang);
+        return {
+          source: p.source,
+          name: shown.name,
+          name_default: p.name,
+          name_lang: shown.lang,
+          lat: p.lat,
+          lon: p.lon,
+          population: p.population,
+          match: p.match,
+          segment: p.segment,
+        };
+      }),
+      lang,
       ...credits(dataset),
       dataset: { name: dataset.name, version: dataset.version, segments },
       cost: { range_reads: stats.reads },
     },
     200,
-    { "Cache-Control": "no-store", "Server-Timing": serverTiming(stats) }
+    {
+      "Cache-Control": "no-store",
+      "Server-Timing": serverTiming(stats),
+      ...(input.lang ? {} : { Vary: "Accept-Language" }),
+    }
   );
 }
 

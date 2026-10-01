@@ -15,8 +15,10 @@ data is built from the recipes in `sources/`, `indexes/` and `pipeline/`
 ### `GET /`
 
 A page for trying the API: a search box that calls `/v1/autocomplete` as you
-type, with keyboard navigation, the `countries` and `limit` parameters, each
-result's `match`, source id and coordinates, and per request the range reads,
+type, with keyboard navigation, the `countries` and `limit` parameters, `lang`
+(the browser's language, or ja or en chosen), each result's name with the
+display name below it when they differ, its `match`, source id and
+coordinates, and per request the range reads,
 the `Server-Timing` chunk hits and misses and server time, and the round trip
 the browser saw, so edge cache hits and misses show. Results are drawn on a map
 (MapLibre GL JS from unpkg, OpenFreeMap basemap); the page works without it.
@@ -24,7 +26,7 @@ It shows the response's `attribution`, which CC BY requires. The page is one
 HTML string in `src/page.js`, served with `Cache-Control: max-age=300` and a
 Content-Security-Policy that allows its inline script by hash.
 
-### `GET /v1/autocomplete?q=&countries=&limit=`
+### `GET /v1/autocomplete?q=&countries=&limit=&lang=`
 
 Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 
@@ -33,19 +35,19 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 | `q` | Required. At most 100 characters. Normalized by the index's own tokenizer |
 | `countries` | Optional. ISO 3166-1 alpha-2 codes, comma separated, at most 50. Only the segments whose region includes one of them are opened, plus any with no region (MANIFEST.md §7) |
 | `limit` | Optional. 1 to 50, default 10 |
+| `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`); its primary subtag is the language to show names in. Without it, the first language of `Accept-Language` that the files have names in (`ja`, `en`), else none |
 | `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
 
 ```json
 {
-  "q": "tokyo",
-  "normalized": "tokyo",
+  "q": "東京タ",
+  "normalized": "東京タ",
   "results": [
-    { "source": "geonames:1850146", "name": "Tōkyō", "lat": 35.68113,
-      "lon": 139.76706, "population": 0, "match": "exact", "segment": "AS.mokuji" },
-    { "source": "geonames:6300412", "name": "Tokyo International Airport",
-      "lat": 35.55226, "lon": 139.77969, "population": 0, "match": "prefix",
-      "segment": "AS.mokuji" }
+    { "source": "geonames:8030107", "name": "東京タワー", "name_default": "Tokyo Tower",
+      "name_lang": "ja", "lat": 35.65861, "lon": 139.74541, "population": 0,
+      "match": "prefix", "segment": "AS.mokuji" }
   ],
+  "lang": "ja",
   "attribution": ["GeoNames (geonames.org), CC BY 4.0"],
   "license": ["CC-BY-4.0"],
   "dataset": { "name": "v0/manifest.json", "version": "8", "segments": ["AS.mokuji"] },
@@ -57,6 +59,16 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 entry per distinct value among the segments that were opened. `cost.range_reads`
 is how many range reads the reader made for this request, including the ones
 that opened a segment if this request was the first to open it.
+
+`name` is the place's name in the language asked for (`lang`, as the
+response echoes it) when the place has one, and its display name otherwise.
+`name_default` is always the display name, mostly English or romanized, and
+`name_lang` the language `name` is in, or `null` when `name` is the display
+name because the place has no name in that language, or no language was
+asked for. Names are in the files from v2 on, in `ja` and `en`
+([docs/datasets.md](docs/datasets.md#labels)); with v0 and v1 files, `name`
+is always the display name. A response without `lang=` varies by
+`Accept-Language`.
 
 `match` says how a result was found: `exact`, `prefix` or `code`.
 
@@ -136,8 +148,9 @@ others are the place whose name starts with the query replacing one found
 through another language (`ist` Easter Island to Istanbul, `gen` Geneva
 airport to Geneva, `kuala lum` the airport to Kuala Lumpur).
 
-v2's seven shards are 531 MB, 17% more than v1's 453 MB, for 4.17 million
-documents of other names. Over the latency set, range reads per query go
+v2's seven shards are 544 MB, 20% more than v1's 453 MB: 4.17 million
+documents of other names (531 MB without the names in `ja` and `en`, which
+add 2.3%). Over the latency set, range reads per query go
 from 37.0 to 40.8 at the mean (p50 25 to 27, p99 100 to 108), chunks
 fetched on a miss from 1.71 to 1.96, and round trips stay at 3.21.
 

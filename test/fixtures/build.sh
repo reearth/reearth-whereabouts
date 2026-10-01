@@ -6,8 +6,9 @@
 # east.tsv has the payload pipeline/build.py writes, with the record id as a
 # sixth column; west.tsv has v0's five. The Worker reads both. In east.tsv,
 # Tokyo Tower is two documents, as v2 builds write a place: "Tokyo Tower" at
-# its rank, and its other names at a quarter of it, last. iata.tsv is a
-# code file as pipeline/build.py writes it (codes-iata), listed under the
+# its rank, and its other names at a quarter of it, last; every line has v2's
+# labels column, from the records (docs/datasets.md, "Labels"). iata.tsv is a
+# code file as pipeline/build.py wrote it for v1 (codes-iata, no labels), listed under the
 # manifest's places_codes rather than as a segment.
 set -eu
 cd "$(dirname "$0")"

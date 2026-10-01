@@ -9,7 +9,7 @@
 import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
 import { head, readRange, remember } from "./read.js";
 
-export { complete, parsePlace } from "./complete.js";
+export { complete, displayName, parsePlace } from "./complete.js";
 
 const MANIFEST_TTL_MS = 60_000;
 

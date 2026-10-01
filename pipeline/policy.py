@@ -104,3 +104,53 @@ def rank(record):
 
 def other_rank(main_rank):
     return int(main_rank * OTHER_SHARE)
+
+
+# The languages a place's name is given in, beside its display name, for a
+# reader to show instead (the payload's labels column; docs/datasets.md).
+LABEL_LANGS = ("ja", "en")
+
+
+def label(record, lang):
+    """The name to show a place by in `lang`, or None: among its current names
+    tagged exactly `lang` (not `ja-Latn` and the like), leaving out readings,
+    transliterations and abbreviations, the preferred one first, then a short
+    one, then the first. Short wins the tie because GeoNames' short name is
+    the one in everyday use: "Tokyo" beside "Tokyo Metropolis"."""
+    best = None
+    for i, n in enumerate(record["names"]):
+        if n.get("lang") != lang or not current(n):
+            continue
+        if n.get("reading") or n.get("transliterated") or n.get("abbreviation"):
+            continue
+        s = clean(n["name"])
+        if not s or not _in_script(s, lang):
+            continue
+        key = (not n.get("preferred"), not n.get("short"), i)
+        if best is None or key < best[0]:
+            best = (key, s)
+    return best[1] if best else None
+
+
+def _in_script(s, lang):
+    """Whether a name tagged `lang` is written in that language's script.
+    GeoNames tags some romanizations `ja` ("Tōkyō Kokusai Kūkō" for Haneda),
+    which show nothing the display name does not; a `ja` label has kana or
+    kanji."""
+    if lang == "ja":
+        return any("぀" <= c <= "ヿ" or "㐀" <= c <= "鿿" or "豈" <= c <= "﫿" for c in s)
+    return True
+
+
+def labels(record):
+    """The labels column: `lang:name` for every LABEL_LANGS language the place
+    has a name in, U+001F separated, and `lang:` alone when that name is the
+    display name, so a reader knows the display name is right in `lang`
+    without it being written twice."""
+    display = clean(record["name"])
+    out = []
+    for lang in LABEL_LANGS:
+        s = label(record, lang)
+        if s is not None:
+            out.append(f"{lang}:" + ("" if s == display else s))
+    return "\x1f".join(out)
