@@ -446,6 +446,27 @@ MB, +2.5%; EU 135.4, +2.1%; NA 108.8, +2.3%; AF 45.4, +1.8%; SA 23.3, +2.2%;
 OC 11.5, +2.6%; AN 1.1, +5.6%), 19% to JP (8.8 MB) and to the code file (505
 KB), where Japanese names are common.
 
+In v3 (built from 05b938a), of the 12.85 million places and of the 6,277
+populated places of 100,000 people or more:
+
+| | places | of the cities |
+|---|---|---|
+| `zh-Hans` | 872,805 | 2,641 (42%) |
+| `en` | 653,406 | 3,774 (60%) |
+| `es` | 627,705 | 2,373 (38%) |
+| `zh-Hant` | 564,647 | 2,548 (41%) |
+| `fr` | 145,231 | 2,705 (43%) |
+| `de` | 136,771 | 2,918 (46%) |
+| `ko` | 132,731 | 2,620 (42%) |
+| `ja` | 112,898 | 3,169 (50%) |
+
+The six new languages add 21.0 MB, 3.9%, to the seven shards against v2
+(565 MB): AS 236.0 MB, +8.2%, most of it Chinese names of Chinese places,
+written once for each script even when they are the same; EU 137.0, +1.2%;
+NA 109.9, +1.1%; SA 23.4, +0.7%; AF 45.5, +0.3%; OC 11.5, +0.5%; AN 1.1,
++4.4%. JP is 8.9 MB (+0.4%), the code file 653 KB (+29%), the planet 572 MB
+(546 MiB, 4% more than v2's 525 MiB).
+
 ## What a build publishes
 
 Each build is immutable and lives under its own prefix in the `reearth-places`

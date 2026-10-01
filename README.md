@@ -159,7 +159,7 @@ airport to Geneva, `kuala lum` the airport to Kuala Lumpur).
 
 v2's seven shards are 544 MB, 20% more than v1's 453 MB: 4.17 million
 documents of other names (531 MB without the names in `ja` and `en`, which
-add 2.3%). Over the latency set, range reads per query go
+add 2.3%; v3's six more languages add 3.9%, to 565 MB). Over the latency set, range reads per query go
 from 37.0 to 40.8 at the mean (p50 25 to 27, p99 100 to 108), chunks
 fetched on a miss from 1.71 to 1.96, and round trips stay at 3.21.
 
