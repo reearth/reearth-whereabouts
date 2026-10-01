@@ -103,6 +103,22 @@ async function chunk(env, key, meta, i) {
 export async function readRange(env, key, meta, start, end) {
   end = Math.min(end, meta.size - 1);
   if (start > end) return new Uint8Array(0);
+  // The same range twice in one request is read once: an exact lookup and a
+  // prefix walk start at the same dictionary block, and exact and prefix
+  // hits often share a payload block.
+  const store = als.getStore();
+  const seen = (store.ranges ??= new Map());
+  const id = `${key}@${meta.etag}:${start}-${end}`;
+  let p = seen.get(id);
+  if (!p) {
+    p = assemble(env, key, meta, start, end);
+    seen.set(id, p);
+    p.catch(() => seen.delete(id));
+  }
+  return p;
+}
+
+async function assemble(env, key, meta, start, end) {
   const first = Math.floor(start / CHUNK);
   const last = Math.floor(end / CHUNK);
   const parts = await Promise.all(

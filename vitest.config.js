@@ -19,6 +19,7 @@ export default defineConfig({
           FIXTURE_EAST: `${fixtures}east.mokuji`,
           FIXTURE_WEST: `${fixtures}west.mokuji`,
           FIXTURE_IATA: `${fixtures}iata.mokuji`,
+          FIXTURE_PLANET: `${fixtures}planet.mokuji`,
         },
         bindings: { PLACES_MANIFEST: "fixtures/manifest.json", WARM_SECRET: "test-secret" },
       },

@@ -12,7 +12,7 @@ import { open, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.js";
-import { parsePlace } from "../src/complete.js";
+import { parsePlace, planetFrom } from "../src/complete.js";
 import { MokujiCollection, MokujiIndex } from "../src/vendor/mokuji/index.js";
 
 const main = import.meta.url === `file://${process.argv[1]}`;
@@ -57,10 +57,13 @@ export async function load(manifestPath, opener = openFile) {
   for (const [scheme, c] of Object.entries(manifest.places_codes ?? {})) {
     codes[scheme] = { index: await opener(at(c.path)), path: c.path };
   }
+  const p = manifest.places_planet;
+  const planet = p ? planetFrom(p, await opener(at(p.path)), manifest.segments) : null;
   return {
     segments: manifest.segments.map((s) => s.path),
     sharded: manifest.segments.some((s) => s.region),
     codes,
+    planet,
     collection: new MokujiCollection(manifest, segments),
   };
 }

@@ -15,6 +15,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/east.mokuji", env.FIXTURE_EAST);
   await env.reearth_places.put("fixtures/west.mokuji", env.FIXTURE_WEST);
   await env.reearth_places.put("fixtures/iata.mokuji", env.FIXTURE_IATA);
+  await env.reearth_places.put("fixtures/planet.mokuji", env.FIXTURE_PLANET);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -163,6 +164,33 @@ describe("/v1/autocomplete", () => {
     expect(body.results).toHaveLength(5);
     // west.mokuji has v0's payload, which carries no id.
     expect(body.results[0].source).toBeNull();
+  });
+
+  it("answers a query about no place from the planet, as the shards would", async () => {
+    // countries=GB,JP opens both shards and never the planet. It also keeps
+    // airports elsewhere out of code matches, so no query here is a code.
+    for (const q of ["lo", "l", "mo", "Moscow", "red", "b", "tokyo", "tok", "Tokyo Tower", "東京", "とうきょう", "zzz"]) {
+      for (const limit of [1, 3, 10]) {
+        const qs = `q=${encodeURIComponent(q)}&limit=${limit}`;
+        const fromPlanet = await (await call(`/v1/autocomplete?${qs}`)).json();
+        const fromShards = await (await call(`/v1/autocomplete?${qs}&countries=GB,JP`)).json();
+        expect(fromPlanet.results, qs).toEqual(fromShards.results);
+        expect(fromPlanet.dataset.planet).toBe("planet.mokuji");
+        expect(fromShards.dataset.planet).toBeUndefined();
+      }
+    }
+  });
+
+  it("reads less from the planet", async () => {
+    const reads = {};
+    for (const q of ["lo", "tokyo", "zzz"]) {
+      for (const [how, extra] of [["planet", ""], ["shards", "&countries=GB,JP"]]) {
+        await call(`/v1/autocomplete?q=${q}&limit=3${extra}`); // opened and cached
+        const body = await (await call(`/v1/autocomplete?q=${q}&limit=3${extra}`)).json();
+        reads[how] = (reads[how] ?? 0) + body.cost.range_reads;
+      }
+    }
+    expect(reads.planet).toBeLessThan(reads.shards);
   });
 
   it("puts a place with exactly the name typed above longer names", async () => {

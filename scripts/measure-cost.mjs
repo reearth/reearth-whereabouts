@@ -5,11 +5,16 @@
 // had to wait for one another.
 //
 //   node scripts/measure-cost.mjs <manifest.json> <queries> [--legacy] [--limit 10]
+//                                 [--no-planet] [--no-memo]
 //
 // Two passes over the queries in one process: the first opens every file and
 // starts with an empty chunk cache, the second finds both warm. Round trips
-// are measured by making every read take DELAY ms and timing the query.
+// are measured by making every read take DELAY ms and timing the query, so
+// run one measurement at a time: a busy CPU counts as round trips.
 // --legacy answers as /v1/autocomplete did before exact and code matches.
+// --no-planet leaves the manifest's planet unread and asks every shard, as
+// before there was one; --no-memo reads a range again when one query asks
+// for it twice, as read.js did before it remembered ranges per request.
 
 import { open, readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
@@ -21,13 +26,15 @@ const CHUNK = 64 * 1024;
 const DELAY = 20;
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { legacy: { type: "boolean", default: false }, limit: { type: "string", default: "10" } },
+  options: { legacy: { type: "boolean", default: false }, "no-memo": { type: "boolean", default: false },
+    "no-planet": { type: "boolean", default: false }, limit: { type: "string", default: "10" } },
 });
 const [manifestPath, queriesPath] = positionals;
 const limit = Number(values.limit);
 
 const cache = new Map(); // `${path}:${chunk}` -> Promise
 const counts = { reads: 0, misses: 0 };
+let memo = new Map(); // ranges read in the current query
 const handles = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -46,22 +53,29 @@ async function opener(path) {
     }
     return cache.get(k);
   };
+  const read = async (offset, length) => {
+    counts.reads += 1;
+    const first = Math.floor(offset / CHUNK);
+    const last = Math.floor((offset + length - 1) / CHUNK);
+    const parts = await Promise.all(Array.from({ length: last - first + 1 }, (_, j) => chunk(first + j)));
+    await sleep(DELAY);
+    const out = new Uint8Array(length);
+    let at = 0;
+    for (const [j, part] of parts.entries()) {
+      const from = j === 0 ? offset - first * CHUNK : 0;
+      const piece = part.subarray(from, Math.min(part.length, from + length - at));
+      out.set(piece, at);
+      at += piece.length;
+    }
+    return out;
+  };
+  // As read.js does: the same range twice in one query is read once.
   return MokujiIndex.open({
-    read: async (offset, length) => {
-      counts.reads += 1;
-      const first = Math.floor(offset / CHUNK);
-      const last = Math.floor((offset + length - 1) / CHUNK);
-      const parts = await Promise.all(Array.from({ length: last - first + 1 }, (_, j) => chunk(first + j)));
-      await sleep(DELAY);
-      const out = new Uint8Array(length);
-      let at = 0;
-      for (const [j, part] of parts.entries()) {
-        const from = j === 0 ? offset - first * CHUNK : 0;
-        const piece = part.subarray(from, Math.min(part.length, from + length - at));
-        out.set(piece, at);
-        at += piece.length;
-      }
-      return out;
+    read: (offset, length) => {
+      if (values["no-memo"]) return read(offset, length);
+      const k = `${path}:${offset}:${length}`;
+      if (!memo.has(k)) memo.set(k, read(offset, length));
+      return memo.get(k);
     },
   });
 }
@@ -80,9 +94,10 @@ for (const pass of ["first", "second"]) {
   const reads = [], misses = [], rounds = [];
   for (const q of queries) {
     const before = { ...counts };
+    memo = new Map();
     const t0 = performance.now();
     dataset ??= await load(manifestPath, opener);
-    await (values.legacy ? legacy(dataset, q, limit) : complete(dataset, q, limit));
+    await (values.legacy ? legacy(dataset, q, limit) : complete(dataset, q, limit, { planet: !values["no-planet"] }));
     // Reads that waited for one another add DELAY each; what is left over is
     // the CPU time of decoding, well under DELAY per query.
     rounds.push(Math.floor((performance.now() - t0) / DELAY));

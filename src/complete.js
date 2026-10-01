@@ -23,6 +23,8 @@
 // second at a quarter of the rank (pipeline/policy.py), so a place found
 // through a name in another language ranks lower than one found by the name
 // it is known by. Both can match; a place is listed once, at the better.
+// Without `countries`, the planet (the manifest's places_planet) stands in
+// for every shard, and the lookups read one file instead of seven.
 //
 // Cost: an exact lookup is one dictionary block, plus one postings read when
 // the term is there. On a prefix the completion table does not answer, the
@@ -32,7 +34,12 @@
 // at once, beside them, and only exact documents it did not cover cost a
 // payload read after.
 
+import { MokujiCollection } from "./vendor/mokuji/index.js";
+
 const CODE = /^[A-Za-z]{3}$/;
+// From v2 a place is its main names and its other names, two documents at
+// most (pipeline/policy.py, split_names).
+const DOCS_PER_PLACE = 2;
 // An exact match goes first when it has at least this share of the rank of
 // the best place the prefix alone found, and the query, if it is all ASCII,
 // has at least EXACT_ASCII_MIN characters. With both at 0 every exact match
@@ -145,6 +152,22 @@ async function codePlace(codes, q, countries) {
   return place;
 }
 
+/**
+ * The planet a manifest lists under places_planet, opened as `index`: a
+ * collection of one, and which shard each country's places are reported
+ * from, so that an answer from the planet names the same segments as one
+ * from the shards.
+ */
+export function planetFrom(entry, index, segments) {
+  const segmentFor = new Map();
+  for (const s of segments) for (const c of s.region?.countries ?? []) segmentFor.set(c, s.path);
+  return {
+    path: entry.path,
+    segmentFor,
+    collection: new MokujiCollection({ segments: [{ path: entry.path }] }, [index]),
+  };
+}
+
 const key = (h) => `${h.segment}:${h.doc}`;
 
 /** The first `limit` places for what was typed. */
@@ -153,37 +176,48 @@ export async function complete(dataset, q, limit, {
   exactRatio = EXACT_RATIO,
   exactAsciiMin = EXACT_ASCII_MIN,
   codes: useCodes = true,
+  planet: usePlanet = true,
 } = {}) {
   const { collection } = dataset;
   const code = useCodes ? codePlace(dataset.codes, q.trim(), countries) : Promise.resolve(null);
   if (collection.segments.length === 0) {
     const found = await code;
-    return { normalized: null, fromTable: true, places: found ? [found] : [] };
+    return { normalized: null, fromTable: true, planet: false, places: found ? [found] : [] };
   }
 
   const normalized = collection.normalize(q);
   const sharded = dataset.sharded && collection.segments.length > 1;
-  const exact = Promise.all(collection.segments.map((_, at) => exactIn(collection, at, normalized, limit)));
-  const prefix = prefixHits(collection, normalized, limit, sharded);
+  // A query about no place reads the planet, when there is one, instead of
+  // every shard: the shards' documents in one file, numbered as their
+  // answers are ranked against each other, so its first documents for a
+  // prefix are theirs. Each place carries its country, which names its shard.
+  const planet = usePlanet && sharded && !countries ? dataset.planet : null;
+  const from = planet ? planet.collection : collection;
+  const segmentOf = planet ? (h, country) => planet.segmentFor.get(country) ?? planet.path : (h) => dataset.segments[h.segment];
+  const exact = Promise.all(from.segments.map((_, at) => exactIn(from, at, normalized, limit)));
+  // A place is up to DOCS_PER_PLACE documents, and the first `limit` places
+  // are among the planet's first DOCS_PER_PLACE × limit documents. Seven
+  // shards' first `limit` each usually hold them too, but one shard's can be
+  // short of places when a place fills two of its slots.
+  const prefix = prefixHits(from, normalized, planet ? DOCS_PER_PLACE * limit : limit, sharded);
 
   // The prefix hits' payload starts as soon as they are known, beside the
   // exact lookups, which are often still reading.
-  const prefixPayloads = prefix.then(({ hits }) => collection.payloads(hits));
+  const prefixPayloads = prefix.then(({ hits }) => from.payloads(hits));
   const [{ hits, fromTable }, exactLists] = await Promise.all([prefix, exact]);
   const exactHits = exactLists.flatMap((docs, segment) => docs.map((doc) => ({ segment, doc })));
   const known = new Set(hits.map(key));
   const missing = exactHits.filter((h) => !known.has(key(h)));
-  const [payloads, missingPayloads] = await Promise.all([prefixPayloads, collection.payloads(missing)]);
+  const [payloads, missingPayloads] = await Promise.all([prefixPayloads, from.payloads(missing)]);
 
   const byKey = new Map();
   hits.forEach((h, i) => byKey.set(key(h), payloads[i]));
   missing.forEach((h, i) => byKey.set(key(h), missingPayloads[i]));
-  const place = (h, order, match) => ({
-    ...parsePlace(byKey.get(key(h))),
-    segment: dataset.segments[h.segment],
-    match,
-    order,
-  });
+  const place = (h, order, match) => {
+    // The planet's payload ends with the country, as a code file's does.
+    const { country, ...p } = parsePlace(byKey.get(key(h)), { code: Boolean(planet) });
+    return { ...p, segment: segmentOf(h, country), match, order };
+  };
 
   const isExact = new Set(exactHits.map(key));
   const rank = (a, b) => (sharded ? b.rank - a.rank : 0) || a.order - b.order;
@@ -227,5 +261,5 @@ export async function complete(dataset, q, limit, {
     .filter((p) => !same(p).some((k) => k && taken.has(k)))
     .map(({ order, ...rest }) => rest);
   if (airport) places.splice(places.length && places[0].rank >= airport.rank ? 1 : 0, 0, airport);
-  return { normalized, fromTable, places: places.slice(0, limit) };
+  return { normalized, fromTable, planet: Boolean(planet), places: places.slice(0, limit) };
 }

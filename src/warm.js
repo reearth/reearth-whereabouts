@@ -5,11 +5,13 @@
 // data center that ran it, and no other; see README.md.
 //
 //   POST /v1/_warm  { "structural": true, "cursor": 0, "budget": 100 }
-//     the resident set of every segment, then the payload blocks that every
-//     completion-table entry points at, `budget` blocks per call; the
-//     response's `next` is the cursor for the following call, null when done
+//     the resident set of every segment and of the planet, then the payload
+//     blocks that every completion-table entry points at, `budget` blocks per
+//     call; the response's `next` is the cursor for the following call, null
+//     when done
 //   POST /v1/_warm  { "prefixes": ["tok", "osa"], "limit": 20 }
-//     each prefix answered the way /v1/autocomplete answers it, over every
+//     each prefix answered the way /v1/autocomplete answers it with no
+//     countries= (from the planet, when there is one), and then over every
 //     segment, which covers any countries= filter too: a segment reads the
 //     same for a prefix whichever others were left out
 //
@@ -33,10 +35,17 @@ async function authorized(request, secret) {
   return got.length === want.length && crypto.subtle.timingSafeEqual(got, want);
 }
 
-/** Every payload block a completion entry points at, per segment, in order. */
-function structuralBlocks(collection) {
+/** The files a dataset reads: its segments, then its planet if it has one. */
+function filesOf(dataset) {
+  const files = dataset.collection.segments.map((index, i) => ({ index, key: dataset.keys[i] }));
+  if (dataset.planet) files.push({ index: dataset.planet.collection.segments[0], key: dataset.planet.key });
+  return files;
+}
+
+/** Every payload block a completion entry points at, per file, in order. */
+function structuralBlocks(files) {
   const out = [];
-  collection.segments.forEach((index, segment) => {
+  files.forEach(({ index }, segment) => {
     if (!index.completions || !index.payloadOffsets) return;
     const perBlock = new DataView(index.payloadOffsets.buffer, index.payloadOffsets.byteOffset).getUint32(4, true);
     const ordinals = new Set();
@@ -51,10 +60,9 @@ function structuralBlocks(collection) {
   return out;
 }
 
-async function warmResident(env, dataset) {
+async function warmResident(env, files) {
   await Promise.all(
-    dataset.collection.segments.map(async (index, i) => {
-      const key = dataset.keys[i];
+    files.map(async ({ index, key }) => {
       const meta = await head(env, key);
       let end = OPEN_PREFIX;
       for (const [id, s] of index.sections) if (RESIDENT.has(id)) end = Math.max(end, s.offset + s.length);
@@ -64,11 +72,12 @@ async function warmResident(env, dataset) {
 }
 
 async function warmStructural(env, dataset, cursor, budget) {
-  const blocks = structuralBlocks(dataset.collection);
-  if (cursor === 0) await warmResident(env, dataset);
+  const files = filesOf(dataset);
+  const blocks = structuralBlocks(files);
+  if (cursor === 0) await warmResident(env, files);
   const batch = blocks.slice(cursor, cursor + budget);
   await Promise.all(
-    dataset.collection.segments.map((index, segment) => {
+    files.map(({ index }, segment) => {
       const docs = batch.filter((b) => b.segment === segment).map((b) => b.doc);
       return docs.length ? index.payloadSpan(docs) : null;
     })
@@ -81,6 +90,9 @@ async function warmPrefixes(dataset, prefixes, limit) {
   let answered = 0;
   for (const p of prefixes) {
     await complete(dataset, p, limit);
+    // The shards too, which the planet answered for: a countries= filter
+    // reads them.
+    if (dataset.planet) await complete(dataset, p, limit, { planet: false });
     answered += 1;
   }
   return { prefixes: answered };

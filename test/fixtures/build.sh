@@ -9,7 +9,8 @@
 # its rank, and its other names at a quarter of it, last; every line has v2's
 # labels column, from the records (docs/datasets.md, "Labels"). iata.tsv is a
 # code file as pipeline/build.py wrote it for v1 (codes-iata, no labels), listed under the
-# manifest's places_codes rather than as a segment.
+# manifest's places_codes rather than as a segment. planet.tsv is a planet,
+# listed under places_planet.
 set -eu
 cd "$(dirname "$0")"
 MOKUJI=${MOKUJI:-mokuji}
@@ -24,10 +25,31 @@ done
 "$MOKUJI" build iata.tsv iata.mokuji --tokenizer name-list --no-doc-lengths \
   --docs-per-payload-block 16 \
   --license CC-BY-4.0 --attribution "GeoNames (geonames.org), CC BY 4.0"
+# planet.tsv: both shards' documents in one file, as pipeline/build.py
+# writes a planet: highest rank first, then shard order, then each shard's
+# own order, with the country as a last column. v0's payload (west) has no id
+# and no country, so its documents get an empty id and GB, a country of
+# west's region, which is all the Worker uses the country for.
 python3 - <<'PY'
-import hashlib, json, os
+docs = []
+for order, (shard, country) in enumerate([("east", "JP"), ("west", "GB")]):
+    for seq, line in enumerate(open(f"{shard}.tsv", encoding="utf-8")):
+        cols = line.rstrip("\n").split("\t")
+        if len(cols) == 6:
+            cols.append("")
+        docs.append(((-int(cols[5]), order, seq), "\t".join(cols + [country]) + "\n"))
+open("planet.tsv", "w", encoding="utf-8").writelines(l for _, l in sorted(docs))
+PY
+"$MOKUJI" build planet.tsv planet.mokuji --tokenizer name-list --no-doc-lengths \
+  --docs-per-payload-block 16 --completions 16,0,20 \
+  --license CC-BY-4.0 --attribution "GeoNames (geonames.org), CC BY 4.0"
+python3 - <<'PY'
+import hashlib, json
 m = json.load(open("manifest.json"))
-data = open("iata.mokuji", "rb").read()
-m["places_codes"] = {"iata": {"path": "iata.mokuji", "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(), "length": len(data)}}
+def entry(path):
+    data = open(path, "rb").read()
+    return {"path": path, "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(), "length": len(data)}
+m["places_codes"] = {"iata": entry("iata.mokuji")}
+m["places_planet"] = entry("planet.mokuji")
 open("manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY

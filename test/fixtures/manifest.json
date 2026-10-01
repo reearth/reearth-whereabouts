@@ -82,5 +82,10 @@
       "content_hash": "sha2-256:2921fbea10b7325f8d8774986f7170c1546eb7b8f8df346677a1e80f2d0254f2",
       "length": 859
     }
+  },
+  "places_planet": {
+    "path": "planet.mokuji",
+    "content_hash": "sha2-256:fc507d2776833cbc0cf422c77bd87ddbf3fc4bf003c9d876f46e338ea710dff4",
+    "length": 199787
   }
 }

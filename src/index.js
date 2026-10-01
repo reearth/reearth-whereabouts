@@ -193,7 +193,8 @@ async function autocomplete(request, url, env) {
       }),
       lang,
       ...credits(dataset),
-      dataset: { name: dataset.name, version: dataset.version, segments },
+      // `planet` when the planet answered for the segments.
+      dataset: { name: dataset.name, version: dataset.version, segments, ...(r.planet ? { planet: dataset.planet.path } : {}) },
       cost: { range_reads: stats.reads },
     },
     200,

@@ -8,6 +8,7 @@ Reads, for every source the definition names, work/<source>/records.ndjson.gz
 (normalize) and work/<source>/fetch.lock.json (fetch). Writes to --out:
 
     <shard>.mokuji      one per continent, numbered by rank, highest first
+    planet.mokuji       every shard's documents in one file, if asked for
     manifest.json       the collection, each shard with its countries
     sources.lock.json   every file read, the mokuji commit, counts
     attribution.json    credits of the sources used
@@ -94,6 +95,8 @@ def main():
     parser.add_argument("--work", default="work", help="where fetch and normalize wrote")
     parser.add_argument("--jobs", type=int, default=2, help="mokuji builds at once; the largest shard takes a few GB")
     parser.add_argument("--keep-tsv", action="store_true", help="keep the sorted corpora in <work>/build/<index>/")
+    parser.add_argument("--planet-only", action="store_true",
+                        help="build only the planet and the manifest, beside shard and code files already in --out from the same records")
     args = parser.parse_args()
 
     t0 = time.time()
@@ -118,11 +121,43 @@ def main():
     by_country = {c: name for name, codes in continents.items() if codes for c in codes}
     languages = shard.languages(work / "geonames" / "countryInfo.txt")
     names = list(continents) + extra
-    files = {n: open(tsv_dir / f"{n}.tsv", "w", encoding="utf-8") for n in names}
+    files = {} if args.planet_only else {n: open(tsv_dir / f"{n}.tsv", "w", encoding="utf-8") for n in names}
     categories = tuple(definition.get("categories", ()))
     # Code indexes (IATA): one small file per scheme, beside the shards.
     schemes = definition.get("codes", [])
     code_lines = {c: [] for c in schemes}
+    license = " AND ".join(sorted({s["license"] for s in sources}))
+    attribution = "; ".join(s["attribution"] for s in sources)
+    build = definition.get("build", {})
+
+    # The planet: every shard's documents in one file, for a query about no
+    # place in particular. Numbered as the Worker ranks the shards' answers
+    # against each other: highest rank first, then shard order, then file
+    # order, which is each shard's own order among equals. The payload is the
+    # shards' plus the country, as in a code file, to name the shard a result
+    # stands for. It is every record, so it is streamed: through sort, with
+    # the two key columns cut off on the way out, into mokuji build, which
+    # reads its input whole and needs no file of it.
+    planet = definition.get("planet", False)
+    if args.planet_only and not planet:
+        sys.exit("--planet-only needs \"planet\": true in the definition")
+    shard_order = {n: i for i, n in enumerate(names)}
+    if planet:
+        c_locale = {**os.environ, "LC_ALL": "C"}
+        planet_sort = subprocess.Popen(
+            ["sort", "-t", "\t", "-k1,1nr", "-k2,2n", "-s", "-S", "1G", "-T", str(tsv_dir), "--compress-program=gzip"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=c_locale, text=True, encoding="utf-8",
+        )
+        planet_cut = subprocess.Popen(["cut", "-f3-"], stdin=planet_sort.stdout, stdout=subprocess.PIPE, env=c_locale)
+        planet_sort.stdout.close()
+        planet_build = subprocess.Popen([
+            binary, "build", "/dev/stdin", str(out / "planet.mokuji"),
+            "--tokenizer", definition["tokenizer"], "--no-doc-lengths",
+            "--docs-per-payload-block", str(build.get("docs_per_payload_block", 256)),
+            "--completions", build.get("completions", "1024,16384,20"),
+            "--license", license, "--attribution", attribution,
+        ], stdin=planet_cut.stdout, stdout=subprocess.DEVNULL)
+        planet_cut.stdout.close()
 
     counts = Counter()
     docs = Counter()
@@ -158,9 +193,15 @@ def main():
             # rank, as two documents (policy.py).
             main, other = policy.split_names(record, languages.get(country))
             line = doc(main, rank)
-            text = line + (doc(other, policy.other_rank(rank)) if other else "")
-            files[target].write(text)
+            ranked = [(rank, line)] + ([(policy.other_rank(rank), doc(other, policy.other_rank(rank)))] if other else [])
+            text = "".join(l for _, l in ranked)
+            if files:
+                files[target].write(text)
             docs[target] += 1 + bool(other)
+            if planet:
+                for r, l in ranked:
+                    planet_sort.stdin.write(f"{r}\t{shard_order[target]}\t{l[:-1]}\t{country}\n")
+                docs["planet"] += len(ranked)
             if other:
                 counts["documents for other names"] += 1
             for scheme, lines in code_lines.items():
@@ -177,11 +218,18 @@ def main():
                     lines.append((key, "\x1f".join(values) + "\t" + payload + "\n"))
                     docs[f"codes-{scheme}"] += 1
             if country in extra:
-                files[country].write(text)
+                if files:
+                    files[country].write(text)
                 docs[country] += 1 + bool(other)
             counts["kept"] += 1
     for f in files.values():
         f.close()
+    if planet:
+        # Finished before the shards are built, so that the largest build of
+        # all does not run beside them.
+        planet_sort.stdin.close()
+        if planet_sort.wait() or planet_cut.wait() or planet_build.wait():
+            sys.exit("building the planet failed")
     t_read = time.time() - t0
     print(f"wrote corpora ({t_read:.0f} s): {dict(docs)}", file=sys.stderr)
 
@@ -191,10 +239,6 @@ def main():
         src, dst = tsv_dir / f"{name}.tsv", tsv_dir / f"{name}.sorted.tsv"
         run(["sort", "-t", "\t", "-k6,6nr", "-s", "-S", "1G", "-T", str(tsv_dir), "-o", str(dst), str(src)], env={**os.environ, "LC_ALL": "C"})
         src.unlink()
-
-    license = " AND ".join(sorted({s["license"] for s in sources}))
-    attribution = "; ".join(s["attribution"] for s in sources)
-    build = definition.get("build", {})
 
     def build_one(name):
         sort(name)
@@ -212,11 +256,12 @@ def main():
     # Largest first, so the long pole starts at once. A shard with no
     # documents is not built: mokuji refuses an empty corpus.
     for n in names:
-        if not docs[n]:
+        if not docs[n] and files:
             (tsv_dir / f"{n}.tsv").unlink()
     order = sorted((n for n in names if docs[n]), key=lambda n: -docs[n])
-    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        list(pool.map(build_one, order))
+    if not args.planet_only:
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            list(pool.map(build_one, order))
 
     def build_codes(scheme):
         # In code order: a code then mostly names one document, its own ID
@@ -234,8 +279,9 @@ def main():
         if not args.keep_tsv:
             dst.unlink()
 
-    for scheme in schemes:
-        build_codes(scheme)
+    if not args.planet_only:
+        for scheme in schemes:
+            build_codes(scheme)
     t_build = time.time() - t0 - t_read
 
     # Upload order matters (MANIFEST.md §6); writing order does not.
@@ -260,6 +306,16 @@ def main():
                 "length": (out / f"{scheme}.mokuji").stat().st_size,
             }
             for scheme in schemes
+        }
+        manifest.write_text(json.dumps(m, indent=2) + "\n")
+    if planet:
+        # Listed apart from the segments for the same reason: its documents
+        # are every shard's again.
+        m = json.loads(manifest.read_text())
+        m["places_planet"] = {
+            "path": "planet.mokuji",
+            "content_hash": f"sha2-256:{sha256(out / 'planet.mokuji')}",
+            "length": (out / "planet.mokuji").stat().st_size,
         }
         manifest.write_text(json.dumps(m, indent=2) + "\n")
 
@@ -298,6 +354,8 @@ def main():
         "segments": {n: {"documents": docs[n], "bytes": (out / f"{n}.mokuji").stat().st_size} for n in order},
         "codes": {c: {"documents": docs[f"codes-{c}"], "bytes": (out / f"{c}.mokuji").stat().st_size} for c in schemes},
     }
+    if planet:
+        lock["planet"] = {"documents": docs["planet"], "bytes": (out / "planet.mokuji").stat().st_size}
     (out / "sources.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
     (out / "attribution.json").write_text(json.dumps([
         {k: s[k] for k in ("id", "name", "producer", "website", "license", "license_url", "attribution")}

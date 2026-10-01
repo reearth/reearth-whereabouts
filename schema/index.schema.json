@@ -33,6 +33,10 @@
       "items": { "type": "string", "pattern": "^[A-Z]{2}$" },
       "description": "Countries also built as a file of their own, for measurement. Not in the manifest."
     },
+    "planet": {
+      "type": "boolean",
+      "description": "Also build every shard's documents as one file, numbered as the shards' answers are ranked against each other, for queries about no place in particular. Listed under places_planet in the manifest, not as a segment."
+    },
     "build": {
       "type": "object",
       "additionalProperties": false,

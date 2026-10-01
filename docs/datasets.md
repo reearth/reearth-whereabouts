@@ -175,6 +175,7 @@ An index definition names the sources it reads and how the output is built:
   "categories": ["P", "S", "T", "H", "L", "V"],
   "codes": ["iata"],
   "extra_shards": ["JP"],
+  "planet": true,
   "build": { "docs_per_payload_block": 256, "completions": "1024,16384,20" }
 }
 ```
@@ -192,8 +193,9 @@ hydrographic, area and vegetation features, and leaves out administrative
 areas (an address index covers them better), roads and undersea features.
 `codes` lists identifier schemes built as a code file (below); only `iata`
 for now. `extra_shards` are countries built as a file of their own, for
-measurement, and left out of the manifest. `build` holds the `mokuji build`
-parameters.
+measurement, and left out of the manifest. `planet` also builds every
+shard's documents as one file, for queries about no place in particular
+(below). `build` holds the `mokuji build` parameters.
 
 ### Code files
 
@@ -228,6 +230,45 @@ builds a small mokuji file of its own from the records' `codes.iata`:
 In v1 the file has 9,747 airports under 9,633 codes and is 410 KB. How the
 Worker places the one airport it shows is in the README.
 
+### The planet
+
+A query without `countries=` is about no place in particular. Asking all
+seven shards for it costs every shard's reads: a dictionary block each for the
+exact lookup and the prefix walk, and postings and payload wherever the
+prefix matches. MANIFEST.md §7.1 measured the alternative: a planet file
+published beside the shards answers such a query as one shard does. With
+`"planet": true` the pipeline builds one, `planet.mokuji`:
+
+- Every shard's documents, numbered as the Worker ranks the shards' answers
+  against each other: highest rank first, then shard order (the manifest's),
+  then file order, which is each shard's own order among equals. Its first
+  documents for a prefix are the merged first documents of the shards.
+- The payload is the shards' plus the country, as in a code file, so that a
+  result from the planet names the shard it is in.
+- Listed in the manifest under a key of its own, for the same reason as a
+  code file: its documents are the shards' again, and a collection is every
+  segment's documents.
+
+  ```json
+  "places_planet": { "path": "planet.mokuji", "content_hash": "sha2-256:…", "length": 550863318 }
+  ```
+
+- It is every record, so `build.py` does not write it out: the lines go
+  through `sort` into `mokuji build /dev/stdin`, which reads its input whole
+  anyway. The build records `/dev/stdin` as the input's name, with its hash.
+  `--planet-only` builds the planet and the manifest beside shard and code
+  files already in `--out`, from the same records.
+
+A smaller file was measured first: a head of the places with at least 4
+names in v1 (1,579,087 places, 125 MB), answering alone only when it could
+prove the shards' answer was the same (a full page of prefix matches, and no
+exact match outside it that could go first), and asking the shards
+otherwise. It answered 1,298 of the 2,776 partly typed names and 208 of the
+1,000 famous names typed whole: a long or whole name has few matches among
+the best-known places. The rest paid the head's reads and then every
+shard's, two round trips more, so latency got worse while reads fell less
+than the planet's (README, [Queries about no place](../README.md#queries-about-no-place)).
+
 ## The pipeline
 
 ```sh
@@ -243,7 +284,9 @@ python3 pipeline/build.py indexes/places-world.json --out build/v1
    from GitHub).
 2. Reads every record, keeps the categories asked for, and writes one corpus
    line per record into its shard: the continent of its country by
-   `countryInfo.txt`. A record with no country is in no shard.
+   `countryInfo.txt`. A record with no country is in no shard. With
+   `planet`, the same lines go to a `sort` that feeds the planet's `mokuji
+   build`, which is finished before the shards are built.
 3. Sorts each shard by the ranking prior, highest first, keeping file order
    among equals, and builds it with the `name-list` tokenizer. The numbering
    is the ranking: a completion list is the first documents of a prefix.
@@ -274,7 +317,10 @@ starts), and writes 562 MB. `build.py` took 2 minutes for v1 and 4 for v2,
 most of it reading the records, and peaks at 3 to 4.6 GB (the largest `mokuji
 build`, two running at once). v1's seven shards are 453 MB, 7% more than v0's
 424 MB, mostly for the id column; v2's are 544 MB, for the documents of other
-names (531 MB) and labels (12 MB, 2.3%).
+names (531 MB) and labels (12 MB, 2.3%). v2's planet is 551 MB more, 17.0
+million documents; `--planet-only` took 6.5 minutes, the planet's `mokuji
+build` peaks at 6.5 GB, and no corpus is written to disk, only `sort`'s
+compressed temporary files (310 MB for a v1 planet).
 
 ### Ranking
 
@@ -385,6 +431,7 @@ v<N>/
   manifest.json          mokuji collection manifest (MANIFEST.md)
   *.mokuji               index segments
   iata.mokuji            code file, listed under places_codes
+  planet.mokuji          every shard's documents, listed under places_planet
   sources.lock.json      what was read
   attribution.json       credits for the sources this build used
   sources/<id>.ndjson.gz normalized records, kept so the build can be reproduced

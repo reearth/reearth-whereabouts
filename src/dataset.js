@@ -8,6 +8,7 @@
 
 import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
 import { head, readRange, remember } from "./read.js";
+import { planetFrom } from "./complete.js";
 
 export { complete, displayName, parsePlace } from "./complete.js";
 
@@ -112,6 +113,8 @@ export async function manifestDataset(env, key, countries) {
       name: key,
       version: String(manifest.generation),
       codes: await openCodes(env, key, manifest),
+      // Only a query about no place reads the planet, and only it opens it.
+      planet: countries ? null : await openPlanet(env, key, manifest, tokenizer),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),
       // Shards are ranked against each other; a base and its deltas keep
@@ -137,6 +140,24 @@ async function openCodes(env, manifestKey, manifest) {
     out[scheme] = { index: found.index, path: c.path };
   }
   return out;
+}
+
+/** The planet the manifest lists under places_planet (pipeline/build.py),
+ * checked as a segment is, but kept out of the collection: its documents are
+ * every shard's again, and a collection is every segment's. */
+async function openPlanet(env, manifestKey, manifest, tokenizer) {
+  const p = manifest.places_planet;
+  if (!p) return null;
+  const key = resolveKey(manifestKey, p.path);
+  const found = await openIndex(env, key);
+  if (!found) throw new DatasetError(503, `planet ${key} is not in the bucket`);
+  if (found.meta.size !== p.length) {
+    throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${p.length} the manifest says`);
+  }
+  if (JSON.stringify(found.index.meta?.tokenizer) !== tokenizer) {
+    throw new DatasetError(503, `${p.path} was tokenized differently from the segments`);
+  }
+  return { ...planetFrom(p, found.index, manifest.segments), key };
 }
 
 /** One file as a collection of one, so both paths answer the same way. */

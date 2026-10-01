@@ -33,7 +33,7 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 | Parameter | |
 |---|---|
 | `q` | Required. At most 100 characters. Normalized by the index's own tokenizer |
-| `countries` | Optional. ISO 3166-1 alpha-2 codes, comma separated, at most 50. Only the segments whose region includes one of them are opened, plus any with no region (MANIFEST.md §7) |
+| `countries` | Optional. ISO 3166-1 alpha-2 codes, comma separated, at most 50. Only the segments whose region includes one of them are opened, plus any with no region (MANIFEST.md §7). Without it, the planet answers, when the manifest lists one ([below](#queries-about-no-place)) |
 | `limit` | Optional. 1 to 50, default 10 |
 | `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`); its primary subtag is the language to show names in. Without it, the first language of `Accept-Language` that the files have names in (`ja`, `en`), else none |
 | `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
@@ -58,7 +58,9 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 `attribution` and `license` come from the files themselves (SPEC.md §6), one
 entry per distinct value among the segments that were opened. `cost.range_reads`
 is how many range reads the reader made for this request, including the ones
-that opened a segment if this request was the first to open it.
+that opened a segment if this request was the first to open it. A range asked
+for twice in one request is read once. `dataset.planet` names the planet when
+it answered for the segments.
 
 `name` is the place's name in the language asked for (`lang`, as the
 response echoes it) when the place has one, and its display name otherwise.
@@ -174,6 +176,55 @@ needs the reader: `completeDocs` could return the entry equal to the prefix
 when its walk passes it, and a completions entry could record whether its
 prefix is itself a term.
 
+### Queries about no place
+
+Without `countries=`, every shard used to be asked, and each costs its own
+dictionary block for the exact lookup and the prefix, and postings and
+payload wherever the prefix matches. From v2 the build also publishes a
+planet (`planet.mokuji`, listed in the manifest under `places_planet`;
+[docs/datasets.md](docs/datasets.md#the-planet)): every shard's documents in
+one file, numbered as the shards' answers are ranked against each other, so
+its first documents for a prefix are theirs. Such a query reads the planet
+alone; a query with `countries=` reads the shards as before. Each document
+in the planet carries its country, so `segment` still names the shard a
+place is in. A place is up to two documents, so the planet is asked for
+twice `limit`, which always holds the first `limit` places.
+
+Over the latency set's 2,776 partly typed names and the 1,000 famous names
+typed whole, against v2's shards, measured as above (round trips first pass
+/ second pass; the round trips include CPU time on a loaded machine, and
+compare only with each other):
+
+| | range reads, mean / p50 / p99 | round trips, mean, p99 | chunks fetched, first pass |
+|---|---|---|---|
+| partly typed, seven shards | 40.8 / 27 / 108 | 3.70 / 3.70, 5 | 2.00 |
+| partly typed, seven shards, ranges read once | 34.4 / 20 / 103 | 3.65 / 3.63, 5 | 2.00 |
+| partly typed, planet | 14.8 / 14 / 34 | 3.06 / 3.05, 5 | 1.51 |
+| typed whole, seven shards | 28.8 / 22 / 92 | 3.68 / 3.42, 5 | 4.53 |
+| typed whole, seven shards, ranges read once | 21.2 / 14 / 85 | 3.64 / 3.28, 5 | 4.53 |
+| typed whole, planet | 11.8 / 8 / 31 | 3.11 / 3.06, 5 | 3.59 |
+
+"Ranges read once" is the Worker remembering, for the length of a request,
+the ranges it has read: an exact lookup and a prefix walk start at the same
+dictionary block, and exact and prefix hits share payload blocks. Asking for
+`limit` documents rather than twice as many would save four more reads, but
+the first ten documents name fewer than ten places for 488 of the partly
+typed names and 332 of the famous ones.
+
+The first result is the same as from the shards for all 2,776 and all 1,000.
+The whole list differs for 146 and 160. In 83 and 58 of them the shards gave
+fewer than ten places: each shard is asked for its first ten documents, and
+when a place fills two of a shard's ten, places of a lower rank from other
+shards take their place, or nobody does. In 140 and 141 the places only the
+planet lists rank higher than the ones only the shards list, and once the
+other way (`Saint-Étienne`, in its tenth place).
+
+A smaller file was measured first, on v1: the 1,579,087 places with at least
+4 names (125 MB), answering only when it could show that the shards would
+answer the same, and asking the shards otherwise. It answered 1,298 of the
+partly typed names and 208 of the famous ones; the others paid for both, and
+round trips rose from 3.2 to 4.7 and 5.6 at the mean.
+
 `source` is the record id, `<source id>:<upstream id>`, which files built by
 `pipeline/build.py` (v1 on) carry as the last payload column. v0's files do
 not, and their results have `source: null`.
@@ -246,14 +297,14 @@ After a new version is uploaded, its chunks are in no cache. `POST /v1/_warm`
 reads, inside the Worker, what queries will read, so the chunks land in the
 same cache the API reads from:
 
-- **Structural**: every segment's resident set, then the payload blocks every
-  completion-table entry points at. That covers every prefix in the table at
-  a limit up to what an entry lists (20 in these builds). The request pages
-  through the blocks, `budget` at a time.
+- **Structural**: every segment's resident set and the planet's, then the
+  payload blocks every completion-table entry points at. That covers every
+  prefix in the table at a limit up to what an entry lists (20 in these
+  builds). The request pages through the blocks, `budget` at a time.
 - **Demand**: the top prefixes from the query-demand dataset, each answered
-  as `/v1/autocomplete` answers it, over every segment. A segment reads the
-  same for a prefix whichever others a `countries=` filter left out, so this
-  covers filtered requests too.
+  as `/v1/autocomplete` answers it without `countries=` (from the planet), and
+  again over every segment. A segment reads the same for a prefix whichever
+  others a `countries=` filter left out, so this covers filtered requests too.
 
 ```sh
 WARM_SECRET=... node scripts/warm.mjs --structural
@@ -325,7 +376,8 @@ as of b061139. Its normalized records (`sources/geonames.ndjson.gz`, 562 MB) are
 not in the bucket yet: Wrangler uploads at most 300 MiB per object. The
 pipeline now builds v2 ([Ranking](#ranking)) from the same records; it goes
 under `v2/` the same way, and the Worker serves it once `PLACES_MANIFEST` is
-`v2/manifest.json`.
+`v2/manifest.json`. v2 adds `planet.mokuji`
+([Queries about no place](#queries-about-no-place)).
 
 `data/v0/manifest.json` is the manifest `mokuji manifest new` and
 `mokuji manifest region` wrote for the seven shards (mokuji repository,
@@ -334,7 +386,10 @@ own key, so `AS.mokuji` in `v0/manifest.json` is `v0/AS.mokuji`.
 
 Upload the segments first and the manifest last (MANIFEST.md §6): a manifest
 that names a missing segment fails every query that opens it. From v1 on the
-same holds for the code file the manifest lists under `places_codes`.
+same holds for the code file the manifest lists under `places_codes`, and
+from v2 for the planet under `places_planet`. The planet (`planet.mokuji`,
+525 MiB in v2) is more than Wrangler uploads, so it goes through R2's S3 API
+with a multipart upload (rclone, or `aws s3 cp` with R2's endpoint).
 
 ```sh
 for f in AF AN AS EU NA OC SA iata JP; do

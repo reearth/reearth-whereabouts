@@ -7,6 +7,7 @@
   "categories": ["P", "S", "T", "H", "L", "V"],
   "codes": ["iata"],
   "extra_shards": ["JP"],
+  "planet": true,
   "build": {
     "docs_per_payload_block": 256,
     "completions": "1024,16384,20"
