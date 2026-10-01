@@ -26,13 +26,15 @@ It shows the response's `attribution`, which CC BY requires. The page is one
 HTML string in `src/page.js`, served with `Cache-Control: private, max-age=300`
 and a Content-Security-Policy that allows its inline script by hash.
 
-The countries field starts as the visitor's country, which the Worker takes
-from `request.cf.country` and puts in a `<meta name="places-country">` tag;
-clearing it searches worldwide, and `countries=` in the page's address, even
-empty, overrides it. Only the page does this. The API never filters by the
-caller's country on its own.
+The page prefers the visitor's country: it sends `prefer=` with the country
+the Worker takes from `request.cf.country` and puts in a `<meta
+name="places-country">` tag, so places there rank higher and the rest still
+show. "Preferring JP · change" under the search box turns it off or picks
+another, and `prefer=` in the page's address, even empty, overrides it. The
+countries field is a filter and starts empty. Only the page does this; the
+API never biases or filters by the caller's country on its own.
 
-### `GET /v1/autocomplete?q=&countries=&limit=&lang=`
+### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=`
 
 Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 
@@ -40,6 +42,7 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 |---|---|
 | `q` | Required. At most 100 characters. Normalized by the index's own tokenizer |
 | `countries` | Optional. ISO 3166-1 alpha-2 codes, comma separated, at most 50. Only the segments whose region includes one of them are opened, plus any with no region (MANIFEST.md §7). Without it, the planet answers, when the manifest lists one ([below](#queries-about-no-place)) |
+| `prefer` | Optional. Up to 3 ISO 3166-1 alpha-2 codes, comma separated. Places in these countries rank higher; places elsewhere still appear. A bias, not a filter ([below](#preferring-countries)) |
 | `limit` | Optional. 1 to 50, default 10 |
 | `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`, `zh-TW`): the language to show names in, `ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`. Its primary subtag, except for Chinese: `zh-Hans`/`zh-Hant` by script, else `zh-CN` and `zh-SG` are `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` `zh-Hant`, and plain `zh` is `zh-Hans`. Without it, the first language of `Accept-Language` that is one of these, else none |
 | `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
@@ -54,6 +57,7 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
       "match": "prefix", "segment": "AS.mokuji" }
   ],
   "lang": "ja",
+  "prefer": [],
   "attribution": ["GeoNames (geonames.org), CC BY 4.0"],
   "license": ["CC-BY-4.0"],
   "dataset": { "name": "v0/manifest.json", "version": "8", "segments": ["AS.mokuji"] },
@@ -66,7 +70,8 @@ entry per distinct value among the segments that were opened. `cost.range_reads`
 is how many range reads the reader made for this request, including the ones
 that opened a segment if this request was the first to open it. A range asked
 for twice in one request is read once. `dataset.planet` names the planet when
-it answered for the segments.
+it answered for the segments. `prefer` lists the preferred countries the bias
+was applied for.
 
 `name` is the place's name in the language asked for (`lang`, as the
 response echoes it) when the place has one, and its display name otherwise.
@@ -182,6 +187,56 @@ and are none in the second either way. What would remove the extra reads
 needs the reader: `completeDocs` could return the entry equal to the prefix
 when its walk passes it, and a completions entry could record whether its
 prefix is itself a term.
+
+### Preferring countries
+
+`prefer=JP` ranks places in Japan higher without leaving anything out: a
+place there counts as three times its rank (`PREFER_BOOST` in
+`src/complete.js`), and the place that would come first without the
+preference stays among the first three (`PREFER_KEEP`). Exact matches and
+the airport a code names keep their rules, compared on the boosted rank.
+`パリ` preferring Japan is still Paris; `to` is Tokyo, its airport, then
+Tashkent; `par` preferring the US is Paris, France, then Paradise and Park
+Ridge.
+
+A preferred country's places may be none of the first the planet or the
+shards give, so each preferred country is also looked up in its country file
+(`countries/JP.mokuji`, listed under `places_countries`;
+[docs/datasets.md](docs/datasets.md#country-files)), at once with the main
+lookup, and the two lists are merged. A country file is also what tells which
+places are in that country: the shards' payload has no country. A manifest
+without country files therefore applies no bias, and the response's `prefer`
+is empty; nor does a country outside a `countries=` filter. Without `prefer=`
+there is no bias at all: the API does not guess the caller's country.
+
+Over the 2,776 partly typed names and the 1,000 famous names typed whole,
+preferring Japan changes the first result of 109 and 0, and preferring the
+US of 598 and 12 (`Athens` is an Athens in the US, then Athens, Greece; `ber`
+Berkeley before the Bering Strait; `san` San Francisco). Of the partly typed
+names, a boost of 5 changes the first result of 293 preferring Japan and 833
+preferring the US, and 10 of 574 and 965; at 10, before the place that comes
+first without a preference was kept, places in the US alone filled the first
+ten of 487. 3 brings the preferred country's places up without taking over
+the list.
+
+The preferred country's lookup runs at once with the main one, so it adds
+range reads and no round trips. On v3 with its country files, measured as
+above (round trips first pass / second pass; they include CPU time on a
+loaded machine, and the median was 3 in every row):
+
+| | no preference | `prefer=JP` | `prefer=US` |
+|---|---|---|---|
+| partly typed, planet: reads mean / p50 / p99 | 14.8 / 14 / 34 | 19.1 / 17 / 53 | 23.1 / 19 / 56 |
+| partly typed, planet: round trips | 3.05 / 3.46 | 3.45 / 3.19 | 3.37 / 3.13 |
+| partly typed, shards: reads | 34.4 / 20 / 103 | 38.8 / 22 / 119 | 42.8 / 25 / 125 |
+| partly typed, shards: round trips | 3.30 / 3.30 | 3.27 / 3.77 | 3.45 / 3.29 |
+| typed whole, planet: reads | 11.8 / 8 / 31 | 12.9 / 9 / 32 | 16.8 / 11 / 55 |
+| typed whole, planet: round trips | 3.04 / 3.02 | 3.09 / 3.09 | 3.11 / 3.05 |
+| typed whole, shards: reads | 21.2 / 14 / 85 | 22.3 / 15 / 86 | 26.2 / 17 / 107 |
+| typed whole, shards: round trips | 3.54 / 3.81 | 3.40 / 3.09 | 3.11 / 3.08 |
+
+The first time an isolate prefers a country, opening its file costs one more
+read and one more round trip.
 
 ### Queries about no place
 
@@ -375,6 +430,7 @@ v3/planet.mokuji           every shard in one file, for queries without countrie
 v3/AF.mokuji … SA.mokuji   seven continent shards, each with a region
 v3/iata.mokuji             airport codes, listed under places_codes
 v3/JP.mokuji               Japan alone, for measurement with file=
+v3/countries/XX.mokuji     one file per country, for prefer= (not yet built into v3)
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
@@ -394,7 +450,8 @@ bucket yet, nor is the planet (546 MiB in v3): Wrangler uploads at most
 
 Upload the segments first and the manifest last (MANIFEST.md §6): a manifest
 that names a missing segment fails every query that opens it. The same holds
-for the code file under `places_codes` and the planet under `places_planet`.
+for the code file under `places_codes`, the planet under `places_planet`
+and the country files under `places_countries`.
 
 ```sh
 V=v3

@@ -40,6 +40,11 @@ const CODE = /^[A-Za-z]{3}$/;
 // From v2 a place is its main names and its other names, two documents at
 // most (pipeline/policy.py, split_names).
 const DOCS_PER_PLACE = 2;
+// How many times higher a place in a preferred country (prefer=) ranks.
+export const PREFER_BOOST = 3;
+// The place that would come first without a preference stays among the
+// first this many with one.
+export const PREFER_KEEP = 3;
 // An exact match goes first when it has at least this share of the rank of
 // the best place the prefix alone found, and the query, if it is all ASCII,
 // has at least EXACT_ASCII_MIN characters. With both at 0 every exact match
@@ -147,32 +152,66 @@ async function codePlace(codes, q, countries) {
   const found = payloads
     .map((p) => ({ ...parsePlace(p, { code: true }), segment: path, match: "code" }))
     .find((p) => !countries || countries.includes(p.country));
-  if (!found) return null;
-  const { country, ...place } = found;
-  return place;
+  return found ?? null;
 }
 
-/**
- * The planet a manifest lists under places_planet, opened as `index`: a
- * collection of one, and which shard each country's places are reported
- * from, so that an answer from the planet names the same segments as one
- * from the shards.
- */
-export function planetFrom(entry, index, segments) {
-  const segmentFor = new Map();
-  for (const s of segments) for (const c of s.region?.countries ?? []) segmentFor.set(c, s.path);
-  return {
-    path: entry.path,
-    segmentFor,
-    collection: new MokujiCollection({ segments: [{ path: entry.path }] }, [index]),
-  };
+/** A file the manifest lists apart from its segments (the planet, a country
+ * file), opened as `index`, as a collection of one. */
+export function soloFrom(entry, index) {
+  return { path: entry.path, collection: new MokujiCollection({ segments: [{ path: entry.path }] }, [index]) };
+}
+
+/** Which segment each country's places are reported from, by the segments'
+ * regions, so that an answer from the planet or a country file names the
+ * same segments as one from the shards. */
+export function segmentsByCountry(segments) {
+  const out = new Map();
+  for (const s of segments) for (const c of s.region?.countries ?? []) out.set(c, s.path);
+  return out;
 }
 
 const key = (h) => `${h.segment}:${h.doc}`;
 
-/** The first `limit` places for what was typed. */
+/**
+ * The places one collection gives for a prefix: its first `need` documents,
+ * then the documents named exactly `normalized` that those did not reach, at
+ * most `exactNeed`, each made a place by `toPlace(payload, hit)`. `order`
+ * starts at `offset`, so that lists from several collections can be merged.
+ */
+async function lookups(from, normalized, need, exactNeed, sharded, toPlace, offset = 0) {
+  const exact = Promise.all(from.segments.map((_, at) => exactIn(from, at, normalized, exactNeed)));
+  const prefix = prefixHits(from, normalized, need, sharded);
+  // The prefix hits' payload starts as soon as they are known, beside the
+  // exact lookups, which are often still reading.
+  const prefixPayloads = prefix.then(({ hits }) => from.payloads(hits));
+  const [{ hits, fromTable }, exactLists] = await Promise.all([prefix, exact]);
+  const exactHits = exactLists.flatMap((docs, segment) => docs.map((doc) => ({ segment, doc })));
+  const known = new Set(hits.map(key));
+  const missing = exactHits.filter((h) => !known.has(key(h)));
+  const [payloads, missingPayloads] = await Promise.all([prefixPayloads, from.payloads(missing)]);
+  const isExact = new Set(exactHits.map(key));
+  const places = [
+    ...hits.map((h, i) => ({ ...toPlace(payloads[i], h), match: isExact.has(key(h)) ? "exact" : "prefix", order: offset + i })),
+    ...missing.map((h, i) => ({ ...toPlace(missingPayloads[i], h), match: "exact", order: offset + hits.length + i })),
+  ];
+  return { places, fromTable };
+}
+
+/**
+ * The first `limit` places for what was typed.
+ *
+ * `prefer` lists countries whose places rank `preferBoost` times higher than
+ * their own rank. Each is looked up in its country file (the manifest's
+ * places_countries) beside the planet or the shards, at once, so that its
+ * places are found even when none is among the first of the rest; places
+ * elsewhere still compete. Without country files nothing tells a place's
+ * country, so `prefer` is not applied; the answer's `prefer` lists the
+ * countries that were.
+ */
 export async function complete(dataset, q, limit, {
   countries = null,
+  prefer = null,
+  preferBoost = PREFER_BOOST,
   exactRatio = EXACT_RATIO,
   exactAsciiMin = EXACT_ASCII_MIN,
   codes: useCodes = true,
@@ -182,7 +221,8 @@ export async function complete(dataset, q, limit, {
   const code = useCodes ? codePlace(dataset.codes, q.trim(), countries) : Promise.resolve(null);
   if (collection.segments.length === 0) {
     const found = await code;
-    return { normalized: null, fromTable: true, planet: false, places: found ? [found] : [] };
+    const { country, ...airport } = found ?? {};
+    return { normalized: null, fromTable: true, planet: false, prefer: [], places: found ? [airport] : [] };
   }
 
   const normalized = collection.normalize(q);
@@ -193,44 +233,37 @@ export async function complete(dataset, q, limit, {
   // prefix are theirs. Each place carries its country, which names its shard.
   const planet = usePlanet && sharded && !countries ? dataset.planet : null;
   const from = planet ? planet.collection : collection;
-  const segmentOf = planet ? (h, country) => planet.segmentFor.get(country) ?? planet.path : (h) => dataset.segments[h.segment];
-  const exact = Promise.all(from.segments.map((_, at) => exactIn(from, at, normalized, limit)));
   // A place is up to DOCS_PER_PLACE documents, and the first `limit` places
   // are among the planet's first DOCS_PER_PLACE × limit documents. Seven
   // shards' first `limit` each usually hold them too, but one shard's can be
   // short of places when a place fills two of its slots.
-  const prefix = prefixHits(from, normalized, planet ? DOCS_PER_PLACE * limit : limit, sharded);
-
-  // The prefix hits' payload starts as soon as they are known, beside the
-  // exact lookups, which are often still reading.
-  const prefixPayloads = prefix.then(({ hits }) => from.payloads(hits));
-  const [{ hits, fromTable }, exactLists] = await Promise.all([prefix, exact]);
-  const exactHits = exactLists.flatMap((docs, segment) => docs.map((doc) => ({ segment, doc })));
-  const known = new Set(hits.map(key));
-  const missing = exactHits.filter((h) => !known.has(key(h)));
-  const [payloads, missingPayloads] = await Promise.all([prefixPayloads, from.payloads(missing)]);
-
-  const byKey = new Map();
-  hits.forEach((h, i) => byKey.set(key(h), payloads[i]));
-  missing.forEach((h, i) => byKey.set(key(h), missingPayloads[i]));
-  const place = (h, order, match) => {
+  const main = lookups(from, normalized, planet ? DOCS_PER_PLACE * limit : limit, limit, sharded, (payload, h) => {
     // The planet's payload ends with the country, as a code file's does.
-    const { country, ...p } = parsePlace(byKey.get(key(h)), { code: Boolean(planet) });
-    return { ...p, segment: segmentOf(h, country), match, order };
-  };
+    const p = parsePlace(payload, { code: Boolean(planet) });
+    return { ...p, segment: planet ? dataset.segmentFor.get(p.country) ?? planet.path : dataset.segments[h.segment] };
+  });
+  // The preferred countries that have a country file and, under a
+  // countries= filter, are within it. Their lookups run beside the main one.
+  const wanted = sharded && dataset.country
+    ? [...new Set(prefer ?? [])].filter((c) => dataset.segments.includes(dataset.segmentFor.get(c)))
+    : [];
+  const files = await Promise.all(wanted.map((c) => dataset.country(c)));
+  const homes = wanted.filter((_, i) => files[i]);
+  const homeLookups = homes.map((c, i) =>
+    lookups(files[wanted.indexOf(c)].collection, normalized, DOCS_PER_PLACE * limit, limit, true,
+      (payload) => ({ ...parsePlace(payload), country: c, segment: dataset.segmentFor.get(c) }),
+      (i + 1) * 1e6)
+  );
+  const [{ places: found, fromTable }, ...fromHomes] = await Promise.all([main, ...homeLookups]);
 
-  const isExact = new Set(exactHits.map(key));
-  const rank = (a, b) => (sharded ? b.rank - a.rank : 0) || a.order - b.order;
   // Every place, ranked as before: the prefix hits in their order, then the
   // exact documents the prefix lists did not reach. A place both of whose
   // documents were found is one place, at the better rank and order, exact
-  // if either was.
+  // if either was; so is a place found in its country file as well, whose
+  // country the file tells.
   const all = [];
   const bySource = new Map();
-  for (const p of [
-    ...hits.map((h, i) => place(h, i, isExact.has(key(h)) ? "exact" : "prefix")),
-    ...missing.map((h, i) => place(h, hits.length + i, "exact")),
-  ]) {
+  for (const p of [...found, ...fromHomes.flatMap((h) => h.places)]) {
     const seen = p.source && bySource.get(p.source);
     if (!seen) {
       if (p.source) bySource.set(p.source, p);
@@ -240,26 +273,46 @@ export async function complete(dataset, q, limit, {
     if (p.match === "exact") seen.match = "exact";
     seen.rank = Math.max(seen.rank, p.rank);
     seen.order = Math.min(seen.order, p.order);
+    seen.country ??= p.country;
   }
-  const best = Math.max(0, ...all.filter((p) => p.match === "prefix").map((p) => p.rank));
   const longEnough = !/^[\x00-\x7f]*$/.test(normalized) || normalized.length >= exactAsciiMin;
-  const promoted = (p) => p.match === "exact" && longEnough && p.rank >= exactRatio * best;
   // Among them, places shown under that very name first: Red Fort is also
   // called "Delhi", and Odesa's airport "Odesa", but Delhi and Odesa are
   // shown as that.
   const shownAs = (p) => collection.normalize(p.name) === normalized;
-  const exactPlaces = all.filter(promoted).sort((a, b) => shownAs(b) - shownAs(a) || rank(a, b));
-  // The rest, exact or not, compete on rank as they always did.
-  const prefixPlaces = all.filter((p) => !promoted(p)).sort(rank);
+  // The places in order, with places in preferred countries `boost` times
+  // their rank: qualifying exact matches first, then the rest by score.
+  const ranked = (boost) => {
+    const score = (p) => (homes.includes(p.country) ? boost : 1) * p.rank;
+    for (const p of all) p.score = score(p);
+    const byScore = (a, b) => (sharded ? b.score - a.score : 0) || a.order - b.order;
+    const best = Math.max(0, ...all.filter((p) => p.match === "prefix").map((p) => p.score));
+    const promoted = (p) => p.match === "exact" && longEnough && p.score >= exactRatio * best;
+    const exactPlaces = all.filter(promoted).sort((a, b) => shownAs(b) - shownAs(a) || byScore(a, b));
+    // The rest, exact or not, compete on rank as they always did.
+    const prefixPlaces = all.filter((p) => !promoted(p)).sort(byScore);
+    return { places: [...exactPlaces, ...prefixPlaces], score };
+  };
+  // With a preference, the place that would come first without one keeps a
+  // place among the first PREFER_KEEP: `par` preferring the US is Paris,
+  // France, then Paradise, California, whatever the boost.
+  const first = homes.length ? ranked(1).places[0] : null;
+  const { places: list, score } = ranked(homes.length ? preferBoost : 1);
+  const at = list.indexOf(first);
+  if (first && at >= PREFER_KEEP) list.splice(PREFER_KEEP - 1, 0, ...list.splice(at, 1));
 
   // The airport a code found is not listed twice. v0 payloads have no id,
   // so name and position stand in for one.
   const airport = await code;
   const same = (p) => [p.source, `${p.name}|${p.lon}|${p.lat}`];
   const taken = new Set(airport ? same(airport) : []);
-  const places = [...exactPlaces, ...prefixPlaces]
-    .filter((p) => !same(p).some((k) => k && taken.has(k)))
-    .map(({ order, ...rest }) => rest);
-  if (airport) places.splice(places.length && places[0].rank >= airport.rank ? 1 : 0, 0, airport);
-  return { normalized, fromTable, planet: Boolean(planet), places: places.slice(0, limit) };
+  const places = list.filter((p) => !same(p).some((k) => k && taken.has(k)));
+  if (airport) places.splice(places.length && score(places[0]) >= score(airport) ? 1 : 0, 0, airport);
+  return {
+    normalized,
+    fromTable,
+    planet: Boolean(planet),
+    prefer: homes,
+    places: places.slice(0, limit).map(({ order, score: _, ...rest }) => rest),
+  };
 }

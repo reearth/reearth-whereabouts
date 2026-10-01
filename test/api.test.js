@@ -16,6 +16,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/west.mokuji", env.FIXTURE_WEST);
   await env.reearth_places.put("fixtures/iata.mokuji", env.FIXTURE_IATA);
   await env.reearth_places.put("fixtures/planet.mokuji", env.FIXTURE_PLANET);
+  await env.reearth_places.put("fixtures/countries/JP.mokuji", env.FIXTURE_COUNTRY_JP);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -108,9 +109,12 @@ describe("/", () => {
     expect(res.headers.get("Content-Security-Policy")).toContain(`'sha256-${hash}'`);
   });
 
-  it("names the visitor's country as the default filter, and only a real one", async () => {
+  it("names the visitor's country to prefer, not to filter by, and only a real one", async () => {
     const jp = await (await call("/", { cf: { country: "JP" } })).text();
     expect(jp).toContain('<meta name="places-country" content="JP">');
+    const script = /<script>([\s\S]*)<\/script>/.exec(jp)[1];
+    expect(script).toContain('preferInput.value = params.has("prefer") ? params.get("prefer") : home;');
+    expect(script).not.toContain("countriesInput.value = home");
     for (const country of [undefined, "XX", "T1"]) {
       const html = await (await call("/", { cf: { country } })).text();
       expect(html).not.toContain("places-country\" content");
@@ -201,6 +205,44 @@ describe("/v1/autocomplete", () => {
       }
     }
     expect(reads.planet).toBeLessThan(reads.shards);
+  });
+
+  it("ranks places in a preferred country higher, and still lists the rest", async () => {
+    const plain = await (await call("/v1/autocomplete?q=lo&limit=5")).json();
+    const jp = await (await call("/v1/autocomplete?q=lo&limit=5&prefer=jp")).json();
+    expect(plain.results[0].name).toBe("London");
+    expect(jp.prefer).toEqual(["JP"]);
+    // Kinkaku-ji ranks 44 to London's 113: three times higher, it goes first.
+    expect(jp.results[0]).toMatchObject({ name: "Kinkaku-ji", segment: "east.mokuji" });
+    expect(jp.results.map((r) => r.name)).toContain("London");
+  });
+
+  it("finds a preferred country's places that the others do not reach", async () => {
+    // No Japanese place is among the first five for "b"; the country file has them.
+    const plain = await (await call("/v1/autocomplete?q=b&limit=5")).json();
+    expect(plain.results.every((r) => r.segment === "west.mokuji")).toBe(true);
+    const jp = await (await call("/v1/autocomplete?q=b&limit=5&prefer=JP")).json();
+    expect(jp.results[0]).toMatchObject({ name: "Tokyo International Airport", segment: "east.mokuji" });
+  });
+
+  it("prefers the same with the planet and with the shards", async () => {
+    for (const q of ["lo", "b", "na", "tokyo", "Tokyo Tower", "東京", "zzz"]) {
+      const fromPlanet = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}&prefer=JP`)).json();
+      const fromShards = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}&prefer=JP&countries=GB,JP`)).json();
+      expect(fromPlanet.results, q).toEqual(fromShards.results);
+    }
+  });
+
+  it("applies no bias without a country file, nor without prefer", async () => {
+    const plain = await (await call("/v1/autocomplete?q=lo&limit=5")).json();
+    const gb = await (await call("/v1/autocomplete?q=lo&limit=5&prefer=GB")).json();
+    expect(plain.prefer).toEqual([]);
+    expect(gb.prefer).toEqual([]);
+    expect(gb.results).toEqual(plain.results);
+    // A preferred country outside a countries= filter stays out.
+    const filtered = await (await call("/v1/autocomplete?q=lo&limit=5&countries=GB&prefer=JP")).json();
+    expect(filtered.prefer).toEqual([]);
+    expect(filtered.results.every((r) => r.segment === "west.mokuji")).toBe(true);
   });
 
   it("puts a place with exactly the name typed above longer names", async () => {
@@ -356,6 +398,8 @@ describe("/v1/autocomplete", () => {
       "q=a&countries=J1",
       "q=a&lang=1x",
       "q=a&lang=ja_JP",
+      "q=a&prefer=JPN",
+      "q=a&prefer=JP,US,GB,FR",
     ]) {
       expect((await call(`/v1/autocomplete?${qs}`)).status, qs).toBe(400);
     }

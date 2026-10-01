@@ -87,5 +87,12 @@
     "path": "planet.mokuji",
     "content_hash": "sha2-256:c432036094252a34818584ed284bd67e5923f3e2254b6e249ea17602bf3902da",
     "length": 204531
+  },
+  "places_countries": {
+    "JP": {
+      "path": "countries/JP.mokuji",
+      "content_hash": "sha2-256:5b8040a9560a519a89408a1850f5a0d10813e24a53d9dd84dd735a20b9332081",
+      "length": 61512
+    }
   }
 }

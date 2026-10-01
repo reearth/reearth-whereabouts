@@ -176,6 +176,7 @@ An index definition names the sources it reads and how the output is built:
   "codes": ["iata"],
   "extra_shards": ["JP"],
   "planet": true,
+  "country_files": true,
   "build": { "docs_per_payload_block": 256, "completions": "1024,16384,20" }
 }
 ```
@@ -194,8 +195,10 @@ areas (an address index covers them better), roads and undersea features.
 `codes` lists identifier schemes built as a code file (below); only `iata`
 for now. `extra_shards` are countries built as a file of their own, for
 measurement, and left out of the manifest. `planet` also builds every
-shard's documents as one file, for queries about no place in particular
-(below). `build` holds the `mokuji build` parameters.
+shard's documents as one file, for queries about no place in particular,
+and `country_files` each country's documents as a file of its own, for
+queries that prefer a country (below). `build` holds the `mokuji build`
+parameters.
 
 ### Code files
 
@@ -256,7 +259,7 @@ published beside the shards answers such a query as one shard does. With
 - It is every record, so `build.py` does not write it out: the lines go
   through `sort` into `mokuji build /dev/stdin`, which reads its input whole
   anyway. The build records `/dev/stdin` as the input's name, with its hash.
-  `--planet-only` builds the planet and the manifest beside shard and code
+  `--only planet` builds the planet and the manifest beside shard and code
   files already in `--out`, from the same records.
 
 A smaller file was measured first: a head of the places with at least 4
@@ -268,6 +271,39 @@ otherwise. It answered 1,298 of the 2,776 partly typed names and 208 of the
 the best-known places. The rest paid the head's reads and then every
 shard's, two round trips more, so latency got worse while reads fell less
 than the planet's (README, [Queries about no place](../README.md#queries-about-no-place)).
+
+### Country files
+
+`prefer=JP` ranks places in Japan higher (README, [Preferring
+countries](../README.md#preferring-countries)). That needs two things the
+shards and the planet do not give: Japan's best places for a prefix even
+when none is among the world's first, and which places are in Japan at all,
+since the shards' payload has no country. With `"country_files": true` the
+pipeline builds every country's documents as a file of its own,
+`countries/<code>.mokuji`, numbered by rank like a shard, with the shards'
+payload. The Worker reads the preferred countries' files beside the planet or
+the shards, at once.
+
+- One file per country with places, 251 for GeoNames, from 2 documents
+  (`AN`) to 2,471,559 (`US`). v3's total 532 MB, about what the shards
+  take: every document is in one country file. Japan's is 8.9 MB, the
+  United States' 76 MB.
+- Listed in the manifest under `places_countries`, keyed by code, apart from
+  the segments for the same reason as the planet:
+
+  ```json
+  "places_countries": { "JP": { "path": "countries/JP.mokuji", "content_hash": "sha2-256:…", "length": 8875149 } }
+  ```
+
+- A country file is opened when a query first prefers that country, so the
+  other 250 cost nothing until then.
+- `--only countries` builds them and the manifest beside the files already
+  in `--out`: 4 to 6 minutes for v2 and v3, peaking at 2 GB, with every
+  country's corpus on disk at once until it is sorted and built (about
+  2.5 GB).
+
+`extra_shards` still builds `JP.mokuji` at the top level, for measurement
+with `file=`; it is the same documents as `countries/JP.mokuji`.
 
 ## The pipeline
 
@@ -318,7 +354,7 @@ most of it reading the records, and peaks at 3 to 4.6 GB (the largest `mokuji
 build`, two running at once). v1's seven shards are 453 MB, 7% more than v0's
 424 MB, mostly for the id column; v2's are 544 MB, for the documents of other
 names (531 MB) and labels (12 MB, 2.3%). v2's planet is 551 MB more, 17.0
-million documents; `--planet-only` took 6.5 minutes, the planet's `mokuji
+million documents; `--only planet` took 6.5 minutes, the planet's `mokuji
 build` peaks at 6.5 GB, and no corpus is written to disk, only `sort`'s
 compressed temporary files (310 MB for a v1 planet).
 
@@ -478,6 +514,7 @@ v<N>/
   *.mokuji               index segments
   iata.mokuji            code file, listed under places_codes
   planet.mokuji          every shard's documents, listed under places_planet
+  countries/<code>.mokuji  one country's documents, listed under places_countries
   sources.lock.json      what was read
   attribution.json       credits for the sources this build used
   sources/<id>.ndjson.gz normalized records, kept so the build can be reproduced

@@ -8,7 +8,7 @@
 
 import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
 import { head, readRange, remember } from "./read.js";
-import { planetFrom } from "./complete.js";
+import { segmentsByCountry, soloFrom } from "./complete.js";
 
 export { complete, displayName, parsePlace } from "./complete.js";
 
@@ -114,7 +114,10 @@ export async function manifestDataset(env, key, countries) {
       version: String(manifest.generation),
       codes: await openCodes(env, key, manifest),
       // Only a query about no place reads the planet, and only it opens it.
-      planet: countries ? null : await openPlanet(env, key, manifest, tokenizer),
+      planet: countries || !manifest.places_planet ? null : await openSolo(env, key, manifest.places_planet, tokenizer),
+      // A country file is opened when a query first prefers that country.
+      country: manifest.places_countries ? countryFiles(env, key, manifest.places_countries, tokenizer) : null,
+      segmentFor: segmentsByCountry(manifest.segments),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),
       // Shards are ranked against each other; a base and its deltas keep
@@ -142,22 +145,31 @@ async function openCodes(env, manifestKey, manifest) {
   return out;
 }
 
-/** The planet the manifest lists under places_planet (pipeline/build.py),
- * checked as a segment is, but kept out of the collection: its documents are
- * every shard's again, and a collection is every segment's. */
-async function openPlanet(env, manifestKey, manifest, tokenizer) {
-  const p = manifest.places_planet;
-  if (!p) return null;
-  const key = resolveKey(manifestKey, p.path);
+/** A file the manifest lists apart from its segments (pipeline/build.py):
+ * the planet under places_planet, a country file under places_countries.
+ * Checked as a segment is, but kept out of the collection: its documents are
+ * the shards' again, and a collection is every segment's. */
+async function openSolo(env, manifestKey, entry, tokenizer) {
+  const key = resolveKey(manifestKey, entry.path);
   const found = await openIndex(env, key);
-  if (!found) throw new DatasetError(503, `planet ${key} is not in the bucket`);
-  if (found.meta.size !== p.length) {
-    throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${p.length} the manifest says`);
+  if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
+  if (found.meta.size !== entry.length) {
+    throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${entry.length} the manifest says`);
   }
   if (JSON.stringify(found.index.meta?.tokenizer) !== tokenizer) {
-    throw new DatasetError(503, `${p.path} was tokenized differently from the segments`);
+    throw new DatasetError(503, `${entry.path} was tokenized differently from the segments`);
   }
-  return { ...planetFrom(p, found.index, manifest.segments), key };
+  return { ...soloFrom(entry, found.index), key };
+}
+
+/** `country(code)`: the country file for an ISO code, opened once, or null
+ * when the manifest lists none for it. */
+function countryFiles(env, manifestKey, listed, tokenizer) {
+  const opened = new Map();
+  return (code) => {
+    const entry = Object.hasOwn(listed, code) ? listed[code] : null;
+    return entry ? remember(opened, code, () => openSolo(env, manifestKey, entry, tokenizer)) : Promise.resolve(null);
+  };
 }
 
 /** One file as a collection of one, so both paths answer the same way. */
@@ -170,6 +182,7 @@ export async function fileDataset(env, key) {
     segments: [key],
     keys: [key],
     sharded: false,
+    segmentFor: new Map(),
     collection: new MokujiCollection({ segments: [{ path: key }] }, [found.index]),
   };
 }

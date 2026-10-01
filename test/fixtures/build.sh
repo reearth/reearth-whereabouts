@@ -10,7 +10,8 @@
 # labels column, from the records (docs/datasets.md, "Labels"). iata.tsv is a
 # code file as pipeline/build.py wrote it for v1 (codes-iata, no labels), listed under the
 # manifest's places_codes rather than as a segment. planet.tsv is a planet,
-# listed under places_planet.
+# listed under places_planet, and countries/JP.tsv a country file, under
+# places_countries.
 set -eu
 cd "$(dirname "$0")"
 MOKUJI=${MOKUJI:-mokuji}
@@ -43,6 +44,18 @@ PY
 "$MOKUJI" build planet.tsv planet.mokuji --tokenizer name-list --no-doc-lengths \
   --docs-per-payload-block 16 --completions 16,0,20 \
   --license CC-BY-4.0 --attribution "GeoNames (geonames.org), CC BY 4.0"
+# countries/JP.tsv: Japan's documents alone, as pipeline/build.py writes a
+# country file: east's, highest rank first. west has no country column, so
+# no other country has a file.
+mkdir -p countries
+python3 - <<'PY'
+lines = open("east.tsv", encoding="utf-8").readlines()
+lines.sort(key=lambda l: -int(l.split("\t")[5]))
+open("countries/JP.tsv", "w", encoding="utf-8").writelines(lines)
+PY
+"$MOKUJI" build countries/JP.tsv countries/JP.mokuji --tokenizer name-list --no-doc-lengths \
+  --docs-per-payload-block 16 --completions 16,0,20 \
+  --license CC-BY-4.0 --attribution "GeoNames (geonames.org), CC BY 4.0"
 python3 - <<'PY'
 import hashlib, json
 m = json.load(open("manifest.json"))
@@ -51,5 +64,6 @@ def entry(path):
     return {"path": path, "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(), "length": len(data)}
 m["places_codes"] = {"iata": entry("iata.mokuji")}
 m["places_planet"] = entry("planet.mokuji")
+m["places_countries"] = {"JP": entry("countries/JP.mokuji")}
 open("manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY

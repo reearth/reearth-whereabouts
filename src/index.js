@@ -24,6 +24,8 @@ const Q_MAX = 100;
 const LIMIT_DEFAULT = 10;
 const LIMIT_MAX = 50;
 const COUNTRIES_MAX = 50;
+// Each preferred country is one more lookup, run beside the others.
+const PREFER_MAX = 3;
 // Languages the files carry names in (pipeline/policy.py LABEL_LANGS).
 export const LANGS = ["ja", "en", "ko", "zh-Hans", "zh-Hant", "fr", "de", "es"];
 const HANT_REGIONS = ["TW", "HK", "MO"];
@@ -123,7 +125,18 @@ export function parseAutocomplete(params) {
     lang = langOf(raw);
   }
 
-  return { q, limit, countries, lang, file: params.get("file") || null };
+  // A bias, not a filter: places in these countries rank higher, places
+  // elsewhere still appear. Never inferred from the request.
+  let prefer = null;
+  if (params.get("prefer")) {
+    prefer = [...new Set(params.get("prefer").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean))];
+    if (prefer.length > PREFER_MAX || !prefer.every((c) => /^[A-Z]{2}$/.test(c))) {
+      return { error: `prefer must be up to ${PREFER_MAX} ISO 3166-1 alpha-2 codes, comma separated` };
+    }
+    if (prefer.length === 0) prefer = null;
+  }
+
+  return { q, limit, countries, prefer, lang, file: params.get("file") || null };
 }
 
 /** The language a BCP 47 tag asks names in: its primary subtag, lowercased,
@@ -162,7 +175,7 @@ async function autocomplete(request, url, env) {
   const stats = als.getStore().stats;
   const input = parseAutocomplete(url.searchParams);
   if (input.error) return json({ error: input.error }, 400);
-  const { q, limit, countries, file } = input;
+  const { q, limit, countries, prefer, file } = input;
   const lang = input.lang ?? acceptLanguage(request.headers.get("Accept-Language"));
 
   let dataset;
@@ -175,7 +188,7 @@ async function autocomplete(request, url, env) {
     dataset = await manifestDataset(env, env.PLACES_MANIFEST, countries);
   }
 
-  const r = await complete(dataset, q, limit, { countries: file ? null : countries });
+  const r = await complete(dataset, q, limit, { countries: file ? null : countries, prefer: file ? null : prefer });
   const segments = dataset.segments;
   recordDemand(env, request, {
     dataset: dataset.name,
@@ -209,6 +222,8 @@ async function autocomplete(request, url, env) {
         };
       }),
       lang,
+      // The preferred countries the bias was applied for: those with a country file.
+      prefer: r.prefer,
       ...credits(dataset),
       // `planet` when the planet answered for the segments.
       dataset: { name: dataset.name, version: dataset.version, segments, ...(r.planet ? { planet: dataset.planet.path } : {}) },

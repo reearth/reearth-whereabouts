@@ -12,7 +12,7 @@ import { open, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.js";
-import { parsePlace, planetFrom } from "../src/complete.js";
+import { parsePlace, segmentsByCountry, soloFrom } from "../src/complete.js";
 import { MokujiCollection, MokujiIndex } from "../src/vendor/mokuji/index.js";
 
 const main = import.meta.url === `file://${process.argv[1]}`;
@@ -58,12 +58,23 @@ export async function load(manifestPath, opener = openFile) {
     codes[scheme] = { index: await opener(at(c.path)), path: c.path };
   }
   const p = manifest.places_planet;
-  const planet = p ? planetFrom(p, await opener(at(p.path)), manifest.segments) : null;
+  const planet = p ? soloFrom(p, await opener(at(p.path))) : null;
+  const listed = manifest.places_countries;
+  const opened = new Map();
+  const country = listed
+    ? (c) => {
+        if (!Object.hasOwn(listed, c)) return Promise.resolve(null);
+        if (!opened.has(c)) opened.set(c, opener(at(listed[c].path)).then((index) => soloFrom(listed[c], index)));
+        return opened.get(c);
+      }
+    : null;
   return {
     segments: manifest.segments.map((s) => s.path),
     sharded: manifest.segments.some((s) => s.region),
     codes,
     planet,
+    country,
+    segmentFor: segmentsByCountry(manifest.segments),
     collection: new MokujiCollection(manifest, segments),
   };
 }

@@ -119,6 +119,9 @@ header .links a:hover { text-decoration: underline; }
   color: var(--text);
 }
 .opts input { width: 9em; text-transform: uppercase; }
+.opts input#prefer { width: 6em; }
+.prefer { display: inline-flex; align-items: center; gap: 6px; }
+.linkish { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
 .opts input::placeholder { text-transform: none; }
 .stats { padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); min-height: 38px; }
 .stats .nums { display: flex; flex-wrap: wrap; gap: 2px 12px; }
@@ -193,6 +196,7 @@ const SCRIPT = String.raw`
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var input = $("q"), countriesInput = $("countries"), limitSelect = $("limit"), langSelect = $("lang");
+  var preferInput = $("prefer"), preferText = $("prefer-text"), preferChange = $("prefer-change");
   var list = $("results"), statsBox = $("stats"), logBody = $("logbody"), attribution = $("attribution");
   var DEBOUNCE_MS = 120, LOG_MAX = 12;
 
@@ -208,12 +212,14 @@ const SCRIPT = String.raw`
   // State from the address bar, so a search can be linked.
   var params = new URLSearchParams(location.search);
   if (params.get("q")) input.value = params.get("q");
-  // The visitor's own country is the default filter, from the Worker's view of
-  // the request. An explicit countries= in the address, even an empty one,
-  // wins, so a worldwide search can be linked too.
+  // The visitor's own country is preferred, not filtered by: its places rank
+  // higher and the rest still show. It comes from the Worker's view of the
+  // request. An explicit prefer= in the address, even an empty one, wins, so
+  // a search without the preference can be linked too. countries= is a
+  // filter, and only what the address or the visitor puts in it.
   var home = (document.querySelector('meta[name="places-country"]') || {}).content || "";
   if (params.has("countries")) countriesInput.value = params.get("countries");
-  else if (home) countriesInput.value = home;
+  preferInput.value = params.has("prefer") ? params.get("prefer") : home;
   if (params.get("limit")) limitSelect.value = params.get("limit");
   // A link may name one of the select's languages; anything else is Auto.
   for (var o = 0; o < langSelect.options.length; o++) {
@@ -227,11 +233,23 @@ const SCRIPT = String.raw`
     return e;
   }
 
+  function codes(value) {
+    return value.replace(/[\s;]+/g, ",").replace(/,+/g, ",").replace(/^,|,$/g, "").toUpperCase();
+  }
+
+  function showPrefer() {
+    var p = codes(preferInput.value);
+    preferText.textContent = p ? "Preferring " + p : "No country preferred";
+    preferChange.textContent = p ? "change" : "prefer one";
+  }
+
   function apiUrl() {
     var p = new URLSearchParams();
     p.set("q", input.value.trim());
-    var c = countriesInput.value.replace(/[\s;]+/g, ",").replace(/,+/g, ",").replace(/^,|,$/g, "").toUpperCase();
+    var c = codes(countriesInput.value);
     if (c) p.set("countries", c);
+    var pr = codes(preferInput.value);
+    if (pr) p.set("prefer", pr);
     if (limitSelect.value !== "10") p.set("limit", limitSelect.value);
     // Auto is the browser's language; the API shows names in it when it has them.
     p.set("lang", langSelect.value || navigator.language || "");
@@ -242,7 +260,7 @@ const SCRIPT = String.raw`
   function syncAddress() {
     var u = new URL(location.href);
     var a = new URL(apiUrl(), location.href);
-    if (!a.searchParams.has("countries") && home) a.searchParams.set("countries", "");
+    if (!a.searchParams.has("prefer") && home) a.searchParams.set("prefer", "");
     u.search = input.value.trim() ? a.search : "";
     history.replaceState(null, "", u);
   }
@@ -425,6 +443,12 @@ const SCRIPT = String.raw`
   });
   input.addEventListener("input", schedule);
   countriesInput.addEventListener("input", schedule);
+  preferInput.addEventListener("input", function () { showPrefer(); schedule(); });
+  preferChange.addEventListener("click", function () {
+    preferInput.hidden = !preferInput.hidden;
+    if (!preferInput.hidden) { preferInput.focus(); preferInput.select(); }
+  });
+  showPrefer();
   limitSelect.addEventListener("change", schedule);
   langSelect.addEventListener("change", schedule);
   $("form").addEventListener("submit", function (e) { e.preventDefault(); });
@@ -552,7 +576,9 @@ const HTML = `<!doctype html>
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
         <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">日本語</option><option value="en">English</option><option value="ko">한국어</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label>
-        <span id="countries-help">ISO 3166-1 codes, comma separated. Starts as your country; clear it to search worldwide</span>
+        <span class="prefer"><span id="prefer-text" aria-live="polite"></span> · <button type="button" class="linkish" id="prefer-change" aria-controls="prefer">change</button>
+          <input id="prefer" hidden placeholder="none" aria-label="Preferred countries" spellcheck="false" autocapitalize="characters"></span>
+        <span id="countries-help">Countries: ISO 3166-1 codes, comma separated, a filter. Preferred countries rank higher and the rest still show</span>
       </div>
     </form>
     <div class="stats" id="stats" aria-live="polite"></div>

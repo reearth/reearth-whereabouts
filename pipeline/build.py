@@ -95,9 +95,14 @@ def main():
     parser.add_argument("--work", default="work", help="where fetch and normalize wrote")
     parser.add_argument("--jobs", type=int, default=2, help="mokuji builds at once; the largest shard takes a few GB")
     parser.add_argument("--keep-tsv", action="store_true", help="keep the sorted corpora in <work>/build/<index>/")
-    parser.add_argument("--planet-only", action="store_true",
-                        help="build only the planet and the manifest, beside shard and code files already in --out from the same records")
+    parser.add_argument("--only", default="",
+                        help="planet and/or countries, comma separated: build only those and the manifest, "
+                             "beside the other files already in --out from the same records")
+    parser.add_argument("--planet-only", action="store_true", help="the same as --only planet")
     args = parser.parse_args()
+    only = {p for p in args.only.split(",") if p} | ({"planet"} if args.planet_only else set())
+    if only - {"planet", "countries"}:
+        sys.exit("--only takes planet and countries")
 
     t0 = time.time()
     definition = json.loads(pathlib.Path(args.definition).read_text())
@@ -121,7 +126,17 @@ def main():
     by_country = {c: name for name, codes in continents.items() if codes for c in codes}
     languages = shard.languages(work / "geonames" / "countryInfo.txt")
     names = list(continents) + extra
-    files = {} if args.planet_only else {n: open(tsv_dir / f"{n}.tsv", "w", encoding="utf-8") for n in names}
+    files = {} if only else {n: open(tsv_dir / f"{n}.tsv", "w", encoding="utf-8") for n in names}
+    # Country files: each country's documents alone, for a reader that ranks
+    # a country's places higher (prefer=) and has to find them even when
+    # none is among the planet's or the shards' first.
+    country_files = definition.get("country_files", False) and (not only or "countries" in only)
+    if "countries" in only and not definition.get("country_files"):
+        sys.exit("--only countries needs \"country_files\": true in the definition")
+    country_dir = tsv_dir / "countries"
+    if country_files:
+        country_dir.mkdir(exist_ok=True)
+    by_file = {}
     categories = tuple(definition.get("categories", ()))
     # Code indexes (IATA): one small file per scheme, beside the shards.
     schemes = definition.get("codes", [])
@@ -138,9 +153,9 @@ def main():
     # stands for. It is every record, so it is streamed: through sort, with
     # the two key columns cut off on the way out, into mokuji build, which
     # reads its input whole and needs no file of it.
-    planet = definition.get("planet", False)
-    if args.planet_only and not planet:
-        sys.exit("--planet-only needs \"planet\": true in the definition")
+    planet = definition.get("planet", False) and (not only or "planet" in only)
+    if "planet" in only and not definition.get("planet"):
+        sys.exit("--only planet needs \"planet\": true in the definition")
     shard_order = {n: i for i, n in enumerate(names)}
     if planet:
         c_locale = {**os.environ, "LC_ALL": "C"}
@@ -221,8 +236,13 @@ def main():
                 if files:
                     files[country].write(text)
                 docs[country] += 1 + bool(other)
+            if country_files:
+                if country not in by_file:
+                    by_file[country] = open(country_dir / f"{country}.tsv", "w", encoding="utf-8")
+                by_file[country].write(text)
+                docs[f"country-{country}"] += 1 + bool(other)
             counts["kept"] += 1
-    for f in files.values():
+    for f in [*files.values(), *by_file.values()]:
         f.close()
     if planet:
         # Finished before the shards are built, so that the largest build of
@@ -235,15 +255,16 @@ def main():
 
     # Highest rank first, file order among equals: the numbering is the
     # ranking a completion list is in (--order-by without a column).
-    def sort(name):
-        src, dst = tsv_dir / f"{name}.tsv", tsv_dir / f"{name}.sorted.tsv"
+    def sort(src):
+        dst = src.with_suffix(".sorted.tsv")
         run(["sort", "-t", "\t", "-k6,6nr", "-s", "-S", "1G", "-T", str(tsv_dir), "-o", str(dst), str(src)], env={**os.environ, "LC_ALL": "C"})
         src.unlink()
+        return dst
 
-    def build_one(name):
-        sort(name)
+    def build_one(src, dst):
+        sorted_tsv = sort(src)
         cmd = [
-            binary, "build", str(tsv_dir / f"{name}.sorted.tsv"), str(out / f"{name}.mokuji"),
+            binary, "build", str(sorted_tsv), str(dst),
             "--tokenizer", definition["tokenizer"], "--no-doc-lengths",
             "--docs-per-payload-block", str(build.get("docs_per_payload_block", 256)),
             "--completions", build.get("completions", "1024,16384,20"),
@@ -251,7 +272,7 @@ def main():
         ]
         run(cmd, stdout=subprocess.DEVNULL)
         if not args.keep_tsv:
-            (tsv_dir / f"{name}.sorted.tsv").unlink()
+            sorted_tsv.unlink()
 
     # Largest first, so the long pole starts at once. A shard with no
     # documents is not built: mokuji refuses an empty corpus.
@@ -259,9 +280,17 @@ def main():
         if not docs[n] and files:
             (tsv_dir / f"{n}.tsv").unlink()
     order = sorted((n for n in names if docs[n]), key=lambda n: -docs[n])
-    if not args.planet_only:
+    if not only:
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            list(pool.map(build_one, order))
+            list(pool.map(lambda n: build_one(tsv_dir / f"{n}.tsv", out / f"{n}.mokuji"), order))
+    countries_built = sorted(by_file)
+    if country_files:
+        (out / "countries").mkdir(exist_ok=True)
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            list(pool.map(
+                lambda c: build_one(country_dir / f"{c}.tsv", out / "countries" / f"{c}.mokuji"),
+                sorted(countries_built, key=lambda c: -docs[f"country-{c}"]),
+            ))
 
     def build_codes(scheme):
         # In code order: a code then mostly names one document, its own ID
@@ -279,7 +308,7 @@ def main():
         if not args.keep_tsv:
             dst.unlink()
 
-    if not args.planet_only:
+    if not only:
         for scheme in schemes:
             build_codes(scheme)
     t_build = time.time() - t0 - t_read
@@ -308,16 +337,20 @@ def main():
             for scheme in schemes
         }
         manifest.write_text(json.dumps(m, indent=2) + "\n")
-    if planet:
-        # Listed apart from the segments for the same reason: its documents
-        # are every shard's again.
-        m = json.loads(manifest.read_text())
-        m["places_planet"] = {
-            "path": "planet.mokuji",
-            "content_hash": f"sha2-256:{sha256(out / 'planet.mokuji')}",
-            "length": (out / "planet.mokuji").stat().st_size,
+    def listed(path):
+        return {"path": path, "content_hash": f"sha2-256:{sha256(out / path)}", "length": (out / path).stat().st_size}
+
+    # The planet and the country files are listed apart from the segments for
+    # the same reason: their documents are the shards' again. With --only,
+    # those built earlier into --out are listed too.
+    m = json.loads(manifest.read_text())
+    if definition.get("planet") and (out / "planet.mokuji").exists():
+        m["places_planet"] = listed("planet.mokuji")
+    if definition.get("country_files") and (out / "countries").is_dir():
+        m["places_countries"] = {
+            f.stem: listed(f"countries/{f.name}") for f in sorted((out / "countries").glob("*.mokuji"))
         }
-        manifest.write_text(json.dumps(m, indent=2) + "\n")
+    manifest.write_text(json.dumps(m, indent=2) + "\n")
 
     # The records themselves, beside the build (a hard link costs nothing).
     (out / "sources").mkdir(exist_ok=True)
@@ -354,8 +387,13 @@ def main():
         "segments": {n: {"documents": docs[n], "bytes": (out / f"{n}.mokuji").stat().st_size} for n in order},
         "codes": {c: {"documents": docs[f"codes-{c}"], "bytes": (out / f"{c}.mokuji").stat().st_size} for c in schemes},
     }
-    if planet:
-        lock["planet"] = {"documents": docs["planet"], "bytes": (out / "planet.mokuji").stat().st_size}
+    if "places_planet" in m:
+        lock["planet"] = {"bytes": m["places_planet"]["length"], **({"documents": docs["planet"]} if planet else {})}
+    if "places_countries" in m:
+        lock["countries"] = {
+            c: {"bytes": f["length"], **({"documents": docs[f"country-{c}"]} if country_files else {})}
+            for c, f in m["places_countries"].items()
+        }
     (out / "sources.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
     (out / "attribution.json").write_text(json.dumps([
         {k: s[k] for k in ("id", "name", "producer", "website", "license", "license_url", "attribution")}
