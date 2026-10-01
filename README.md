@@ -366,52 +366,52 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 
 ## Data
 
-The bucket holds immutable mokuji files and one manifest per dataset:
+The bucket holds immutable mokuji files and one manifest per dataset version:
 
 ```
-v1/manifest.json           the collection PLACES_MANIFEST names
-v1/AF.mokuji … SA.mokuji   seven continent shards, each with a region
-v1/iata.mokuji             airport codes, listed under places_codes
-v1/JP.mokuji               Japan alone, for measurement with file=
-v1/sources.lock.json       what the build read
-v1/attribution.json        credits for the sources the build used
-v0/…                       the previous version, built in the mokuji repository
+v3/manifest.shards.json    the collection PLACES_MANIFEST names today (v3 without the planet)
+v3/manifest.json           v3 with places_planet; uploaded with planet.mokuji
+v3/planet.mokuji           every shard in one file, for queries without countries= (not yet uploaded)
+v3/AF.mokuji … SA.mokuji   seven continent shards, each with a region
+v3/iata.mokuji             airport codes, listed under places_codes
+v3/JP.mokuji               Japan alone, for measurement with file=
+v3/sources.lock.json       what the build read
+v3/attribution.json        credits for the sources the build used
+v2/…                       the previous version, kept for rolling back
 ```
 
-v1 is the output of `pipeline/build.py indexes/places-world.json --out build/v1`
-as of b061139. Its normalized records (`sources/geonames.ndjson.gz`, 562 MB) are
-not in the bucket yet: Wrangler uploads at most 300 MiB per object. The
-pipeline now builds v2 ([Ranking](#ranking)) from the same records; it goes
-under `v2/` the same way, and the Worker serves it once `PLACES_MANIFEST` is
-`v2/manifest.json`. v2 adds `planet.mokuji`
-([Queries about no place](#queries-about-no-place)).
+Each version is the output of
+`pipeline/build.py indexes/places-world.json --out build/vN`, built from a
+committed tree; `sources.lock.json` records the commit. The bucket keeps the
+version being served and the one before it, so a deploy can roll back by
+pointing `PLACES_MANIFEST` at the older manifest. Older versions are deleted
+once nothing serves them (v0 and v1 were deleted on 2026-10-02).
 
-`data/v0/manifest.json` is the manifest `mokuji manifest new` and
-`mokuji manifest region` wrote for the seven shards (mokuji repository,
-`demo/web/README.md`, "Shards"). Segment paths resolve against the manifest's
-own key, so `AS.mokuji` in `v0/manifest.json` is `v0/AS.mokuji`.
+The normalized records (`sources/geonames.ndjson.gz`, 562 MB) are not in the
+bucket yet, nor is the planet (546 MiB in v3): Wrangler uploads at most
+300 MiB per object, so both go through R2's S3 API with a multipart upload
+(rclone, or `aws s3 cp` with R2's endpoint).
 
 Upload the segments first and the manifest last (MANIFEST.md §6): a manifest
-that names a missing segment fails every query that opens it. From v1 on the
-same holds for the code file the manifest lists under `places_codes`, and
-from v2 for the planet under `places_planet`. The planet (`planet.mokuji`,
-525 MiB in v2) is more than Wrangler uploads, so it goes through R2's S3 API
-with a multipart upload (rclone, or `aws s3 cp` with R2's endpoint).
+that names a missing segment fails every query that opens it. The same holds
+for the code file under `places_codes` and the planet under `places_planet`.
 
 ```sh
+V=v3
 for f in AF AN AS EU NA OC SA iata JP; do
-  pnpm exec wrangler r2 object put reearth-places/v1/$f.mokuji --file build/v1/$f.mokuji \
+  pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
     --content-type application/octet-stream --remote
 done
 for f in sources.lock.json attribution.json manifest.json; do   # manifest last
-  pnpm exec wrangler r2 object put reearth-places/v1/$f --file build/v1/$f \
+  pnpm exec wrangler r2 object put reearth-places/$V/$f --file build/$V/$f \
     --content-type application/json --remote
 done
 ```
 
 A new version goes under new keys, with a new manifest; objects are never
-overwritten, since the chunk cache and the open segments assume they are
-not.
+overwritten, since the chunk cache, the open segments and browsers holding
+`/files` as immutable all assume they are not. A manifest that changes what a
+version lists (adding the planet, say) goes under a new name too.
 
 ## Deploying
 
