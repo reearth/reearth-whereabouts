@@ -314,6 +314,14 @@ describe("/v1/autocomplete", () => {
     });
   });
 
+  it("reads a Chinese name written once for both scripts", async () => {
+    // east.tsv has Kiyomizu-dera as v4 writes it: zh:清水寺, the same in both.
+    for (const lang of ["zh-Hans", "zh-Hant"]) {
+      const body = await (await call(`/v1/autocomplete?q=kiyomizu&countries=JP&lang=${lang}`)).json();
+      expect(body.results[0], lang).toMatchObject({ name: "清水寺", name_default: "Kiyomizu-dera", name_lang: lang });
+    }
+  });
+
   it("falls back to the display name", async () => {
     // A language the files have no names in.
     const it_ = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=it")).json();
@@ -421,6 +429,14 @@ describe("helpers", () => {
     // A code file before labels: the seventh column is the country.
     expect(parsePlace(`${v2}\tJP`, { code: true })).toMatchObject({ country: "JP", labels: {} });
     expect(parsePlace(`${v2}\tja:東京タワー\tJP`, { code: true })).toMatchObject({ country: "JP", labels: { ja: "東京タワー" } });
+  });
+
+  it("reads zh: as both scripts, and v3's separate pairs as before", () => {
+    const v3 = "Tokyo Tower\t139.74541\t35.65861\t0\t60\tgeonames:8030107";
+    expect(parsePlace(`${v3}\tzh:北京`).labels).toEqual({ "zh-Hans": "北京", "zh-Hant": "北京" });
+    expect(parsePlace(`${v3}\tzh-Hans:东京\x1fzh-Hant:東京`).labels).toEqual({ "zh-Hans": "东京", "zh-Hant": "東京" });
+    // A place with a Simplified name only has no Traditional one, in v3 and v4.
+    expect(parsePlace(`${v3}\tzh-Hans:东京铁塔`).labels).toEqual({ "zh-Hans": "东京铁塔" });
   });
 
   it("reads Chinese by script, then region, and plain zh as Simplified", () => {
