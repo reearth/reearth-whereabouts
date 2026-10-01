@@ -99,13 +99,23 @@ describe("/", () => {
     const res = await call("/");
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=300");
     const html = await res.text();
     expect(html).toContain("/v1/autocomplete");
     const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(script));
     const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
     expect(res.headers.get("Content-Security-Policy")).toContain(`'sha256-${hash}'`);
+  });
+
+  it("names the visitor's country as the default filter, and only a real one", async () => {
+    const jp = await (await call("/", { cf: { country: "JP" } })).text();
+    expect(jp).toContain('<meta name="places-country" content="JP">');
+    for (const country of [undefined, "XX", "T1"]) {
+      const html = await (await call("/", { cf: { country } })).text();
+      expect(html).not.toContain("places-country\" content");
+      expect(html).not.toContain("<!--COUNTRY-->");
+    }
   });
 
   it("answers HEAD without a body", async () => {

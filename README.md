@@ -23,8 +23,14 @@ the `Server-Timing` chunk hits and misses and server time, and the round trip
 the browser saw, so edge cache hits and misses show. Results are drawn on a map
 (MapLibre GL JS from unpkg, OpenFreeMap basemap); the page works without it.
 It shows the response's `attribution`, which CC BY requires. The page is one
-HTML string in `src/page.js`, served with `Cache-Control: max-age=300` and a
-Content-Security-Policy that allows its inline script by hash.
+HTML string in `src/page.js`, served with `Cache-Control: private, max-age=300`
+and a Content-Security-Policy that allows its inline script by hash.
+
+The countries field starts as the visitor's country, which the Worker takes
+from `request.cf.country` and puts in a `<meta name="places-country">` tag;
+clearing it searches worldwide, and `countries=` in the page's address, even
+empty, overrides it. Only the page does this. The API never filters by the
+caller's country on its own.
 
 ### `GET /v1/autocomplete?q=&countries=&limit=&lang=`
 

@@ -208,7 +208,12 @@ const SCRIPT = String.raw`
   // State from the address bar, so a search can be linked.
   var params = new URLSearchParams(location.search);
   if (params.get("q")) input.value = params.get("q");
-  if (params.get("countries")) countriesInput.value = params.get("countries");
+  // The visitor's own country is the default filter, from the Worker's view of
+  // the request. An explicit countries= in the address, even an empty one,
+  // wins, so a worldwide search can be linked too.
+  var home = (document.querySelector('meta[name="places-country"]') || {}).content || "";
+  if (params.has("countries")) countriesInput.value = params.get("countries");
+  else if (home) countriesInput.value = home;
   if (params.get("limit")) limitSelect.value = params.get("limit");
   if (params.get("lang") === "ja" || params.get("lang") === "en") langSelect.value = params.get("lang");
 
@@ -234,6 +239,7 @@ const SCRIPT = String.raw`
   function syncAddress() {
     var u = new URL(location.href);
     var a = new URL(apiUrl(), location.href);
+    if (!a.searchParams.has("countries") && home) a.searchParams.set("countries", "");
     u.search = input.value.trim() ? a.search : "";
     history.replaceState(null, "", u);
   }
@@ -514,6 +520,7 @@ const HTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!--COUNTRY-->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Re:Earth Places</title>
 <meta name="description" content="Place autocomplete from static mokuji files at the edge. Try the API.">
@@ -542,7 +549,7 @@ const HTML = `<!doctype html>
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
         <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">ja</option><option value="en">en</option></select></label>
-        <span id="countries-help">ISO 3166-1 codes, comma separated</span>
+        <span id="countries-help">ISO 3166-1 codes, comma separated. Starts as your country; clear it to search worldwide</span>
       </div>
     </form>
     <div class="stats" id="stats" aria-live="polite"></div>
@@ -597,10 +604,16 @@ async function contentSecurityPolicy() {
 export async function page(request) {
   const headers = {
     "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "public, max-age=300",
+    // private: the page names the visitor's country, so shared caches must not keep it.
+    "Cache-Control": "private, max-age=300",
     "Content-Security-Policy": await contentSecurityPolicy(),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };
-  return new Response(request.method === "HEAD" ? null : HTML, { headers });
+  // Two letters only: Cloudflare also reports XX (unknown) and T1 (Tor).
+  const country = request.cf?.country;
+  const meta = /^[A-Z]{2}$/.test(country ?? "") && country !== "XX" && country !== "T1"
+    ? `<meta name="places-country" content="${country}">`
+    : "";
+  return new Response(request.method === "HEAD" ? null : HTML.replace("<!--COUNTRY-->", meta), { headers });
 }
