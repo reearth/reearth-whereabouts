@@ -425,6 +425,7 @@ describe("/v1/autocomplete?types=poi", () => {
     expect(body.types).toEqual(["poi"]);
     expect(body.results[0]).toMatchObject({
       type: "poi",
+      experimental: true,
       name: "東京タワー",
       category: "observatory",
       city: "港区",
@@ -495,6 +496,9 @@ describe("/v1/autocomplete?types=poi", () => {
     const firstPoi = kinds.findIndex((k) => k.startsWith("poi"));
     expect(kinds.slice(0, firstPoi).every((k) => k === "place:exact")).toBe(true);
     expect(body.results[0]).toMatchObject({ type: "place", name: "東京タワー", source: "geonames:8030107" });
+    // Only POIs are experimental.
+    expect(body.results.filter((r) => r.type === "place").some((r) => "experimental" in r)).toBe(false);
+    expect(body.results.filter((r) => r.type === "poi").every((r) => r.experimental === true)).toBe(true);
     expect(body.results.find((r) => r.type === "poi")).toMatchObject({ name: "東京タワー", category: "observatory" });
     expect(body.attribution).toContain("GeoNames (geonames.org), CC BY 4.0");
     expect(body.attribution).toContain("Overture Maps Foundation, overturemaps.org");

@@ -173,6 +173,9 @@ export function parseAutocomplete(params) {
 }
 
 export const TYPES = ["place", "poi"];
+// Every POI result says it is experimental while POIs are (README, "POIs
+// (experimental)"); false once their data and fields are kept stable.
+export const POI_EXPERIMENTAL = true;
 
 /** The language a BCP 47 tag asks names in: its primary subtag, lowercased,
  * except for Chinese, which the files have in two scripts: `zh-Hans` and
@@ -333,6 +336,9 @@ async function autocomplete(request, url, env) {
   }));
   const poiResults = (poi?.places ?? []).map((p) => ({
     type: "poi",
+    // POIs are an experiment (README, "POIs (experimental)"): their data,
+    // ranking and fields may change or go without notice.
+    experimental: POI_EXPERIMENTAL,
     ...shown(p),
     category: p.category ?? null,
     city: p.city ?? null,

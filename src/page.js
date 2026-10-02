@@ -399,8 +399,7 @@ const SCRIPT = String.raw`
       li.setAttribute("aria-selected", "false");
       var top = el("div", "top");
       top.appendChild(el("span", "name", p.name));
-      if (p.match) top.appendChild(el("span", "badge " + p.match, p.match));
-      li.appendChild(top);
+      if (p.match) top.appendChild(el("span", "badge " + p.match, p.match));      li.appendChild(top);
       if (p.name_default && p.name_default !== p.name) li.appendChild(el("div", "default", p.name_default));
       var meta = el("div", "meta");
       if (p.source) meta.appendChild(el("span", "mono", p.source));
@@ -582,7 +581,7 @@ const HTML = `<!doctype html>
         spellcheck="false" autocapitalize="off" enterkeyhint="search">
       <div class="opts">
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
-        <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (Japan)</option><option value="place,poi">Both</option></select></label>
+        <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (beta, Japan)</option><option value="place,poi">Both (POIs beta)</option></select></label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
         <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">日本語</option><option value="en">English</option><option value="ko">한국어</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label>
         <span class="prefer"><span id="prefer-text" aria-live="polite"></span> · <button type="button" class="linkish" id="prefer-change" aria-controls="prefer">change</button>
