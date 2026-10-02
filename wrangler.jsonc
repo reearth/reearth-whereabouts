@@ -17,7 +17,7 @@
     // The POI collection /v1/autocomplete?types=poi answers from
     // (pipeline/pois.py). Until it is uploaded, types=poi answers 503 and
     // place names are unaffected.
-    "POIS_MANIFEST": "pois-v3/manifest.json"
+    "POIS_MANIFEST": "pois-v4/manifest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset
   // on the first write; the trailing number is the schema version.
