@@ -3,7 +3,8 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.js";
 import { forgetIsolate, parsePlace, resolveKey } from "../src/dataset.js";
-import { expandId } from "../src/complete.js";
+import { expandId, nearKeys } from "../src/complete.js";
+import { cellsAround, encode } from "../src/geohash.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
 
@@ -20,6 +21,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/countries/JP.mokuji", env.FIXTURE_COUNTRY_JP);
   await env.reearth_places.put("fixtures/pois/manifest.json", env.FIXTURE_POIS_MANIFEST);
   await env.reearth_places.put("fixtures/pois/JP.mokuji", env.FIXTURE_POIS_JP);
+  await env.reearth_places.put("fixtures/pois/JP.near.mokuji", env.FIXTURE_POIS_JP_NEAR);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -408,6 +410,12 @@ describe("/v1/autocomplete", () => {
       "q=a&prefer=JP,US,GB,FR",
       "q=a&types=shop",
       "q=a&types=,",
+      "q=a&near=91,0",
+      "q=a&near=35.6,181",
+      "q=a&near=35.6",
+      "q=a&near=35.6,139.7,1",
+      "q=a&near=x,y",
+      "q=a&near=1e1,2",
     ]) {
       expect((await call(`/v1/autocomplete?${qs}`)).status, qs).toBe(400);
     }
@@ -504,6 +512,54 @@ describe("/v1/autocomplete?types=poi", () => {
     expect(body.attribution).toContain("Overture Maps Foundation, overturemaps.org");
     expect(body.dataset.name).toBe("fixtures/manifest.json");
     expect(body.pois_dataset.name).toBe("fixtures/pois/manifest.json");
+  });
+
+  // Ikebukuro: the fixture's マクドナルド in 豊島区 is 1.6 km away; without a
+  // point, the best-ranked of those named so is in Yokosuka.
+  const IKEBUKURO = "35.7295,139.7109";
+
+  it("ranks POIs near a point first, and says how far each is", async () => {
+    const anywhere = await (await poi("マクドナルド")).json();
+    expect(anywhere.results[0]).toMatchObject({ name: "マクドナルド", city: "横須賀市" });
+    expect(anywhere.results[0]).not.toHaveProperty("distance_m");
+    expect(anywhere).not.toHaveProperty("near");
+    const res = await poi("マクドナルド", `&near=${IKEBUKURO}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.results[0]).toMatchObject({ name: "マクドナルド", city: "豊島区" });
+    expect(body.results[0].distance_m).toBeGreaterThan(1500);
+    expect(body.results[0].distance_m).toBeLessThan(1700);
+    const d = body.results.map((r) => r.distance_m);
+    expect(d.every((x) => Number.isInteger(x))).toBe(true);
+    // The rest by rank and distance: 葛飾区 (13 km) before Yokosuka and Kurashiki.
+    expect(body.results[1].city).toBe("葛飾区");
+    // The point as quantized: the centre of its geohash cell of 7 characters.
+    expect(body.near.lat).toBeCloseTo(35.7295, 3);
+    expect(body.near.lon).toBeCloseTo(139.7109, 3);
+  });
+
+  it("still gives a famous place from far away", async () => {
+    const body = await (await poi("東京タワ", "&near=34.6664,135.5010")).json();
+    expect(body.results[0]).toMatchObject({ name: "東京タワー", category: "observatory" });
+    expect(body.results[0].distance_m).toBeGreaterThan(390000);
+  });
+
+  it("gives place names their distance, ranked as before", async () => {
+    const plain = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}`, NO_CACHE)).json();
+    const near = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}&near=${IKEBUKURO}`, NO_CACHE)).json();
+    expect(near.results.map((r) => r.source)).toEqual(plain.results.map((r) => r.source));
+    expect(near.results.every((r) => Number.isInteger(r.distance_m))).toBe(true);
+  });
+
+  it("keys near answers by the point's cell in the answer cache", async () => {
+    const q = `/v1/autocomplete?q=${encodeURIComponent("マクド")}&types=poi&lang=ja`;
+    expect(timing(await call(`${q}&near=${IKEBUKURO}`), "answer")).toBe("miss");
+    // A few metres off, in the same cell: the same answer.
+    const same = await call(`${q}&near=35.72952,139.71092`);
+    expect(timing(same, "answer")).toBe("hit");
+    expect((await same.json()).results[0].city).toBe("豊島区");
+    expect(timing(await call(`${q}&near=34.6664,135.5010`), "answer")).toBe("miss");
+    expect(timing(await call(q), "answer")).toBe("miss");
   });
 
   it("keeps POI answers apart in the answer cache", async () => {
@@ -641,6 +697,22 @@ describe("/v1/_warm", () => {
 });
 
 describe("helpers", () => {
+  it("names a point's geohash cell and the cells around it", () => {
+    // Tokyo Station, as pipeline/geohash.py and every geohash library put it.
+    expect(encode(35.681236, 139.767125, 7)).toBe("xn76urx");
+    expect(encode(35.681236, 139.767125, 5)).toBe("xn76u");
+    const around = cellsAround(35.681236, 139.767125, 6);
+    expect(around).toHaveLength(9);
+    expect(around[0]).toBe("xn76ur");
+    expect(new Set(around).size).toBe(9);
+    expect(around.every((c) => c.length === 6 && c.startsWith("xn7"))).toBe(true);
+    // Its quarter of the cell: its own and the three beside that quarter.
+    const quarter = cellsAround(35.681236, 139.767125, 6, 2);
+    expect(quarter).toHaveLength(4);
+    expect(quarter.every((c) => around.includes(c))).toBe(true);
+    expect(nearKeys("セブン", { lat: 35.681236, lon: 139.767125 }, [5])).toContain("xn76u:セブン");
+  });
+
   it("reads v0's five-column payload and the pipeline's six", () => {
     expect(parsePlace("Tokyo Tower\t139.74541\t35.65861\t0\t60")).toEqual({
       name: "Tokyo Tower", lon: 139.74541, lat: 35.65861, population: 0, rank: 60, source: null, labels: {},

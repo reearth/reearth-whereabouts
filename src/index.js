@@ -26,6 +26,7 @@ import {
 } from "./dataset.js";
 import { POI_EXACT_RATIO } from "./complete.js";
 import { recordDemand } from "./demand.js";
+import { cellSize, metres } from "./geohash.js";
 import { als, head, IMMUTABLE, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { page } from "./page.js";
 import { warm } from "./warm.js";
@@ -169,7 +170,39 @@ export function parseAutocomplete(params) {
     types = TYPES.filter((t) => asked.has(t));
   }
 
-  return { q, limit, countries, prefer, lang, types, file: params.get("file") || null };
+  // A point to complete POIs near (README, "Near a point"): what is close
+  // ranks higher, and every result says how far it is. Taken as the centre
+  // of its geohash cell of NEAR_QUANTUM characters (about 150 m by 150 m),
+  // so that the answer cache keys a cell, not a point.
+  let near = null;
+  const rawNear = params.get("near");
+  if (rawNear?.trim()) {
+    const m = /^\s*([-+]?\d{1,3}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$/.exec(rawNear);
+    const lat = m ? Number(m[1]) : NaN;
+    const lon = m ? Number(m[2]) : NaN;
+    if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) {
+      return { error: "near must be lat,lon in decimal degrees, latitude from -90 to 90 and longitude from -180 to 180" };
+    }
+    near = quantize(lat, lon);
+  }
+
+  return { q, limit, countries, prefer, lang, types, near, file: params.get("file") || null };
+}
+
+// The geohash precision a near= point is rounded to: a cell of about 153 m
+// by 153 m at the equator, 125 m wide in Tokyo. Inside the cells of 5 and 6
+// characters the near index is keyed at, so the cells looked up are the
+// point's own; distances are off by at most half a cell's diagonal.
+export const NEAR_QUANTUM = 7;
+
+/** The centre of the NEAR_QUANTUM cell a point is in, to 6 decimals. */
+export function quantize(lat, lon) {
+  const [h, w] = cellSize(NEAR_QUANTUM);
+  const round = (x) => Math.round(x * 1e6) / 1e6;
+  return {
+    lat: round(Math.min(90, (Math.floor((lat + 90) / h) + 0.5) * h - 90)),
+    lon: round(((Math.floor((lon + 180) / w) + 0.5) * w + 360) % 360 - 180),
+  };
 }
 
 export const TYPES = ["place", "poi"];
@@ -216,10 +249,12 @@ export function acceptLanguage(header) {
  * known only once a file is open, and a hit must not need one. The answer
  * echoes `q` anyway.
  */
-function answerKey(manifests, { q, limit, countries, prefer, types }, lang) {
+function answerKey(manifests, { q, limit, countries, prefer, types, near }, lang) {
   const params = new URLSearchParams({ q, limit: String(limit) });
   if (countries) params.set("countries", countries.join(","));
   if (prefer) params.set("prefer", prefer.join(","));
+  // The point as quantized, so one key serves its whole cell.
+  if (near) params.set("near", `${near.lat},${near.lon}`);
   if (lang) params.set("lang", lang);
   // Place names alone keep the key they had before there were POIs.
   if (types.join(",") !== "place") params.set("types", types.join(","));
@@ -274,7 +309,7 @@ async function autocomplete(request, url, env) {
   const stats = als.getStore().stats;
   const input = parseAutocomplete(url.searchParams);
   if (input.error) return json({ error: input.error }, 400);
-  const { q, limit, countries, prefer, types, file } = input;
+  const { q, limit, countries, prefer, types, near, file } = input;
   const lang = input.lang ?? acceptLanguage(request.headers.get("Accept-Language"));
   const wantPlaces = Boolean(file) || types.includes("place");
   const wantPois = !file && types.includes("poi");
@@ -306,7 +341,10 @@ async function autocomplete(request, url, env) {
   // preference between countries does not apply to POIs.
   const [r, poi] = await Promise.all([
     dataset ? complete(dataset, q, limit, { countries: file ? null : countries, prefer: file ? null : prefer }) : null,
-    poiDataset ? complete(poiDataset, q, limit, { countries, exactRatio: POI_EXACT_RATIO }) : null,
+    // Near a point, POIs rank by rank and distance, from the near index
+    // around it and the nationwide candidates (src/complete.js). Place names
+    // only say how far they are.
+    poiDataset ? complete(poiDataset, q, limit, { countries, exactRatio: POI_EXACT_RATIO, near }) : null,
   ]);
   const first = r ?? poi;
   const normalized = r?.normalized ?? poi?.normalized ?? null;
@@ -325,7 +363,10 @@ async function autocomplete(request, url, env) {
   // `name_default` is the display name either way.
   const shown = (p) => {
     const s = displayName(p, lang);
-    return { source: p.source, name: s.name, name_default: p.name, name_lang: s.lang, lat: p.lat, lon: p.lon };
+    return {
+      source: p.source, name: s.name, name_default: p.name, name_lang: s.lang, lat: p.lat, lon: p.lon,
+      ...(near ? { distance_m: Math.round(metres(near.lat, near.lon, p.lat, p.lon)) } : {}),
+    };
   };
   const placeResults = (r?.places ?? []).map((p) => ({
     ...(wantPois ? { type: "place" } : {}),
@@ -360,6 +401,8 @@ async function autocomplete(request, url, env) {
       results,
       lang,
       ...(wantPois ? { types } : {}),
+      // The point distances are from: near= as quantized.
+      ...(near ? { near } : {}),
       // The preferred countries the bias was applied for: those with a country file.
       prefer: r?.prefer ?? [],
       attribution: [...new Set([...placeCredits.attribution, ...poiCreditsOf.attribution])],

@@ -181,6 +181,8 @@ export async function manifestDataset(env, key, countries) {
       planet,
       // A country file is opened when a query first prefers that country.
       country: manifest.places_countries ? countryFiles(env, key, manifest.places_countries, tokenizer) : null,
+      // A POI near file is opened when a query first asks near a point.
+      near: manifest.pois_near ? nearFiles(env, key, manifest.pois_near, tokenizer) : null,
       segmentFor: segmentsByCountry(manifest.segments),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),
@@ -238,6 +240,28 @@ function countryFiles(env, manifestKey, listed, tokenizer) {
     const entry = Object.hasOwn(listed, code) ? listed[code] : null;
     return entry ? remember(opened, code, () => openSolo(env, manifestKey, entry, tokenizer)) : Promise.resolve(null);
   };
+}
+
+/** `near(code)`: a country's POI near file (pipeline/pois.py, "near"),
+ * opened once, or null when the manifest lists none for it. */
+function nearFiles(env, manifestKey, listed, tokenizer) {
+  const opened = new Map();
+  return (code) => {
+    const entry = Object.hasOwn(listed, code) ? listed[code] : null;
+    return entry ? remember(opened, code, () => openSolo(env, manifestKey, entry, tokenizer).then((f) => nearFile(f, code))) : Promise.resolve(null);
+  };
+}
+
+/** A near file as complete() reads it: the precisions its terms are keyed
+ * at and the separator between cell and name, from its own metadata, as the
+ * reverse-geocoding demo of mokuji records its precisions. */
+export function nearFile(file, country) {
+  const attrs = file.collection.segments[0].meta?.attrs ?? {};
+  const precisions = String(attrs.near_precisions ?? "").split(",").filter(Boolean).map(Number);
+  if (!precisions.length || precisions.some((p) => !Number.isInteger(p) || p < 1 || p > 12)) {
+    throw new DatasetError(503, `${file.path} does not say which geohash precisions it is keyed at`);
+  }
+  return { ...file, country, precisions, separator: attrs.near_separator || ":" };
 }
 
 /** One file as a collection of one, so both paths answer the same way. */

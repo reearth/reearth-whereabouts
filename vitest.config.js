@@ -23,6 +23,7 @@ export default defineConfig({
           FIXTURE_COUNTRY_JP: `${fixtures}countries/JP.mokuji`,
           FIXTURE_POIS_MANIFEST: `${fixtures}pois/manifest.json`,
           FIXTURE_POIS_JP: `${fixtures}pois/JP.mokuji`,
+          FIXTURE_POIS_JP_NEAR: `${fixtures}pois/JP.near.mokuji`,
         },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",

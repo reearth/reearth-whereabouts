@@ -11,7 +11,7 @@
 import { open, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { complete } from "../src/dataset.js";
+import { complete, nearFile } from "../src/dataset.js";
 import { parsePlace, segmentsByCountry, soloFrom } from "../src/complete.js";
 import { MokujiCollection, MokujiIndex } from "../src/vendor/mokuji/index.js";
 
@@ -68,12 +68,24 @@ export async function load(manifestPath, opener = openFile) {
         return opened.get(c);
       }
     : null;
+  const nearListed = manifest.pois_near;
+  const nearOpened = new Map();
+  const near = nearListed
+    ? (c) => {
+        if (!Object.hasOwn(nearListed, c)) return Promise.resolve(null);
+        if (!nearOpened.has(c)) {
+          nearOpened.set(c, opener(at(nearListed[c].path)).then((index) => nearFile(soloFrom(nearListed[c], index), c)));
+        }
+        return nearOpened.get(c);
+      }
+    : null;
   return {
     segments: manifest.segments.map((s) => s.path),
     sharded: manifest.segments.some((s) => s.region),
     codes,
     planet,
     country,
+    near,
     segmentFor: segmentsByCountry(manifest.segments),
     collection: new MokujiCollection(manifest, segments),
   };

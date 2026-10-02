@@ -61,6 +61,10 @@ PY
 # with the per-dataset credits in the file's metadata, and its own manifest
 # with JP as its region (POIS_MANIFEST). Ids are compact, as from pois-v2
 # ("compact_ids"), with the prefix they leave out in the metadata.
+# pois/JP.near.mokuji is the near index pois.py writes with "near":
+# {"precisions": [5, 6]}: the same records, each name keyed by its cells
+# (pois.near_key), numbered by the coarser cell, then rank; listed under the
+# POI manifest's pois_near.
 python3 - "$MOKUJI" <<'PY'
 import json, subprocess, sys
 source = json.load(open("../../sources/overture-places/source.json"))
@@ -80,8 +84,31 @@ subprocess.run([sys.argv[1], "build", "pois/JP.tsv", "pois/JP.mokuji", "--tokeni
     "--license", " AND ".join(sorted({d["license"] for d in codes.values()})),
     "--attribution", "; ".join(dict.fromkeys(d["attribution"] for d in codes.values())), *meta],
     check=True, stdout=subprocess.DEVNULL)
+sys.path.insert(0, "../../pipeline")
+import geohash, pois
+near = []
+for seq, line in enumerate(open("pois/JP.tsv", encoding="utf-8")):
+    cols = line.rstrip("\n").split("\t")
+    cells = [geohash.encode(float(cols[3]), float(cols[2]), p) for p in (5, 6)]
+    keys = list(dict.fromkeys(k for c in cells for n in cols[0].split("\x1f") if (k := pois.near_key(c, n))))
+    near.append(((cells[0], -int(cols[5]), seq), "\x1f".join(keys) + "\t" + "\t".join(cols[1:]) + "\n"))
+open("pois/JP.near.tsv", "w", encoding="utf-8").writelines(l for _, l in sorted(near))
+subprocess.run([sys.argv[1], "build", "pois/JP.near.tsv", "pois/JP.near.mokuji", "--tokenizer", "name-list", "--no-doc-lengths",
+    "--docs-per-payload-block", "16", "--completions", "16,0,20",
+    "--license", " AND ".join(sorted({d["license"] for d in codes.values()})),
+    "--attribution", "; ".join(dict.fromkeys(d["attribution"] for d in codes.values())), *meta,
+    "--meta", "near_precisions=5,6", "--meta", "near_separator=:"],
+    check=True, stdout=subprocess.DEVNULL)
 PY
 (cd pois && rm -f manifest.json && "$MOKUJI" manifest new manifest.json JP.mokuji && "$MOKUJI" manifest region manifest.json JP.mokuji JP)
+python3 - <<'PY'
+import hashlib, json
+m = json.load(open("pois/manifest.json"))
+data = open("pois/JP.near.mokuji", "rb").read()
+m["pois_near"] = {"JP": {"path": "JP.near.mokuji", "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(),
+                         "length": len(data), "precisions": [5, 6]}}
+open("pois/manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
+PY
 python3 - <<'PY'
 import hashlib, json
 m = json.load(open("manifest.json"))

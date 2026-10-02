@@ -12,5 +12,16 @@
         ]
       }
     }
-  ]
+  ],
+  "pois_near": {
+    "JP": {
+      "path": "JP.near.mokuji",
+      "content_hash": "sha2-256:1e0beb7172413fb18c8bdbc21be1ac1dc51ea8e495f3ebf1354a90befb2d48a8",
+      "length": 7185,
+      "precisions": [
+        5,
+        6
+      ]
+    }
+  }
 }

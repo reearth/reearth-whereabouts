@@ -15,7 +15,11 @@ by build.py's place-name path. It reads the same intermediate records, but:
 - the payload adds category, city and the record's attribution codes, which
   say which of the source's datasets a result came from, so that a response
   carries the credits of the records it returns (docs/datasets.md, "POI
-  indexes").
+  indexes");
+- with `"near"`, a second file per country whose terms are a name keyed by
+  the geohash cell the POI is in, `xn76u:セブン-イレブン 渋谷店`, so that a
+  reader completes what was typed within the cells around a point (`near_key`,
+  docs/datasets.md, "The near index").
 
 The corpus line:
 
@@ -46,6 +50,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
+import geohash
 import policy
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -466,6 +471,32 @@ def fold(s):
     return "".join(s.split())
 
 
+# Unicode's White_Space, which name-list collapses (TOKENIZERS.md). Not
+# str.split(): Python also splits on U+001C to U+001F, which are not.
+_WHITE_SPACE = re.compile("[\t\n\x0b\x0c\r \x85\xa0  -     　]+")
+# Between the cell and the name in a near term. ASCII, so that NFKC and
+# lowercasing leave it and the cell alone, and not a space, which the
+# tokenizer would fold with a space the name starts with.
+NEAR_SEPARATOR = ":"
+
+
+def name_list(name):
+    """A name as the name-list tokenizer normalizes it (TOKENIZERS.md):
+    NFKC, the default lowercase mapping, White_Space runs as one space,
+    stripped. What src/vendor/mokuji's nameList does to a query."""
+    return _WHITE_SPACE.sub(" ", unicodedata.normalize("NFKC", name).lower()).strip(" ")
+
+
+def near_key(cell, name):
+    """A near index's term for a name in a cell: `xn76u:セブン-イレブン 渋谷店`.
+    The name is normalized first, so that the tokenizer, which normalizes the
+    whole term again, finds nothing to change, and the Worker builds the same
+    key from a query as `<cell>:` + the query normalized (src/near.js). None
+    for a name that normalizes to nothing."""
+    key = name_list(name)
+    return f"{cell}{NEAR_SEPARATOR}{key}" if key else None
+
+
 def dedupe_key(record):
     """Same name, folded, in the same cell of 0.001° (about 110 m by 90 m in
     Japan). Two records of one place across a cell boundary are not caught."""
@@ -576,6 +607,15 @@ def build(definition, args, binary, mokuji_info, sources):
 
     files = {}
     docs = Counter()
+    # The near index: the same documents, each name keyed by the cell of
+    # every precision asked for, numbered by the coarsest cell, then rank.
+    # Within a term (one cell's names) documents stay in rank order, so a
+    # completion list is still a prefix's best; and the documents of a cell
+    # are neighbours, so the payload of one cell's results shares blocks.
+    near = definition.get("near")
+    precisions = sorted(near["precisions"]) if near else []
+    near_files = {}
+    near_terms = Counter()
     for seq, record in enumerate(read_records(records_path)):
         counts["records"] += 1
         if not kept(record):
@@ -611,6 +651,19 @@ def build(definition, args, binary, mokuji_info, sources):
             files[country].write(doc(other, policy.other_rank(r)))
             docs[country] += 1
             counts["documents for other names"] += 1
+        if precisions:
+            if country not in near_files:
+                near_files[country] = open(tsv_dir / f"{country}.near.tsv", "w", encoding="utf-8")
+            cells = [geohash.encode(record["lat"], record["lon"], p) for p in precisions]
+            for names, nr in ((main, r), (other, policy.other_rank(r))):
+                keys = list(dict.fromkeys(k for c in cells for n in names if (k := near_key(c, n))))
+                if not keys:
+                    continue
+                # Sort keys first (the coarsest cell, the rank), cut off
+                # before mokuji build reads the line.
+                near_files[country].write(f"{cells[0]}\t{nr}\t{doc(keys, nr)}")
+                docs[f"near-{country}"] += 1
+                near_terms[country] += len(keys)
         counts["kept"] += 1
         counts[f"tier: {tier_bonus(record, code, chains, copy)[1] or 'shop or other'}"] += 1
         for c in code:
@@ -620,7 +673,7 @@ def build(definition, args, binary, mokuji_info, sources):
                 counts[f"places with a {part.split(':', 1)[0]} label"] += 1
         if city(record):
             counts["with a city"] += 1
-    for f in files.values():
+    for f in [*files.values(), *near_files.values()]:
         f.close()
     t_read = time.time() - t0
     print(f"wrote corpora ({t_read:.0f} s): {dict(docs)}", file=sys.stderr)
@@ -659,6 +712,34 @@ def build(definition, args, binary, mokuji_info, sources):
         ], stdout=subprocess.DEVNULL)
         if not args.keep_tsv:
             dst.unlink()
+    t_main = time.time() - t0 - t_read
+
+    for country in sorted(near_files):
+        # By the coarsest cell, then rank, highest first; input order among
+        # equals, which is the main file's order. The sort keys are cut off
+        # on the way into mokuji build.
+        src = tsv_dir / f"{country}.near.tsv"
+        dst = src.with_suffix(".sorted.tsv")
+        c_locale = {**os.environ, "LC_ALL": "C"}
+        run(["sort", "-t", "\t", "-k1,1", "-k2,2nr", "-s", "-S", "1G", "-T", str(tsv_dir), "-o", str(dst), str(src)],
+            env=c_locale)
+        src.unlink()
+        with open(dst, "rb") as f:
+            cut = subprocess.Popen(["cut", "-f3-"], stdin=f, stdout=subprocess.PIPE, env=c_locale)
+            proc = subprocess.Popen([
+                binary, "build", "/dev/stdin", str(out / f"{country}.near.mokuji"),
+                "--tokenizer", definition["tokenizer"], "--no-doc-lengths",
+                "--docs-per-payload-block", str(near.get("docs_per_payload_block", 256)),
+                "--completions", near.get("completions", "1024,16384,20"),
+                "--license", license, "--attribution", attribution, *meta,
+                "--meta", f"near_precisions={','.join(map(str, precisions))}",
+                "--meta", f"near_separator={NEAR_SEPARATOR}",
+            ], stdin=cut.stdout, stdout=subprocess.DEVNULL)
+            cut.stdout.close()
+            if proc.wait() or cut.wait():
+                sys.exit(f"building {country}.near.mokuji failed")
+        if not args.keep_tsv:
+            dst.unlink()
     t_build = time.time() - t0 - t_read
 
     manifest = out / "manifest.json"
@@ -668,6 +749,17 @@ def build(definition, args, binary, mokuji_info, sources):
     run([binary, "manifest", "new", "manifest.json", *[f"{c}.mokuji" for c in countries]], cwd=out, stdout=subprocess.DEVNULL)
     for c in countries:
         run([binary, "manifest", "region", "manifest.json", f"{c}.mokuji", c], cwd=out, stdout=subprocess.DEVNULL)
+    if near_files:
+        # Listed apart from the segments, by country, as a places manifest
+        # lists its country files: their documents are the segments' again,
+        # and a reader completing a prefix must not see `xn76u:…` terms.
+        m = json.loads(manifest.read_text())
+        m["pois_near"] = {
+            c: {"path": f"{c}.near.mokuji", "content_hash": f"sha2-256:{sha256(out / f'{c}.near.mokuji')}",
+                "length": (out / f"{c}.near.mokuji").stat().st_size, "precisions": precisions}
+            for c in sorted(near_files)
+        }
+        manifest.write_text(json.dumps(m, indent=2) + "\n")
 
     (out / "sources").mkdir(exist_ok=True)
     dst = out / "sources" / f"{source['id']}.ndjson.gz"
@@ -697,14 +789,19 @@ def build(definition, args, binary, mokuji_info, sources):
         "counts": dict(counts),
         "segments": {c: {"documents": docs[c], "bytes": (out / f"{c}.mokuji").stat().st_size} for c in countries},
     }
+    if near_files:
+        lock["near"] = {c: {"precisions": precisions, "documents": docs[f"near-{c}"], "terms": near_terms[c],
+                            "bytes": (out / f"{c}.near.mokuji").stat().st_size} for c in sorted(near_files)}
     (out / "sources.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
     (out / "attribution.json").write_text(json.dumps([
         {**{k: source[k] for k in ("id", "name", "producer", "website", "license", "license_url", "attribution")},
          "datasets": [{k: d[k] for k in ("dataset", "code", "license", "attribution") if k in d} for d in used]}
     ], indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({
-        "seconds": {"corpora": round(t_read), "sort_and_build": round(t_build), "total": round(time.time() - t0)},
+        "seconds": {"corpora": round(t_read), "sort_and_build": round(t_build), "near": round(t_build - t_main),
+                    "total": round(time.time() - t0)},
         "peak_rss_mb": {"self": round(self_mb), "children": round(peak_mb)},
         "counts": dict(counts),
         "segments": lock["segments"],
+        "near": lock.get("near"),
     }, indent=2, ensure_ascii=False), file=sys.stderr)

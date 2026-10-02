@@ -119,6 +119,7 @@ header .links a:hover { text-decoration: underline; }
   color: var(--text);
 }
 .opts input { width: 9em; text-transform: uppercase; }
+.opts input[type="checkbox"] { width: auto; margin: 0; }
 .opts input#prefer { width: 6em; }
 .prefer { display: inline-flex; align-items: center; gap: 6px; }
 .linkish { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
@@ -161,6 +162,21 @@ details.log summary { cursor: pointer; }
 .credits p { margin: 2px 0; }
 .mapwrap { grid-area: map; position: relative; min-height: 0; }
 #map { position: absolute; inset: 0; }
+/* Where near= points: the map's centre, while "Near map center" is on. */
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  pointer-events: none;
+  border: 2px solid #e8590c;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+.crosshair[hidden] { display: none; }
+.results .dist { font-variant-numeric: tabular-nums; color: var(--text); }
 .mapnote {
   position: absolute;
   inset: 0;
@@ -197,6 +213,7 @@ const SCRIPT = String.raw`
   var $ = function (id) { return document.getElementById(id); };
   var input = $("q"), countriesInput = $("countries"), limitSelect = $("limit"), langSelect = $("lang"), typesSelect = $("types");
   var preferInput = $("prefer"), preferText = $("prefer-text"), preferChange = $("prefer-change");
+  var nearBox = $("near"), crosshair = $("crosshair");
   var list = $("results"), statsBox = $("stats"), logBody = $("logbody"), attribution = $("attribution");
   var DEBOUNCE_MS = 120, LOG_MAX = 12;
 
@@ -221,6 +238,13 @@ const SCRIPT = String.raw`
   if (params.has("countries")) countriesInput.value = params.get("countries");
   preferInput.value = params.has("prefer") ? params.get("prefer") : home;
   if (params.get("limit")) limitSelect.value = params.get("limit");
+  // near= in the address: POIs near that point, which the map centres on.
+  var nearStart = null;
+  var nm = /^\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*$/.exec(params.get("near") || "");
+  if (nm && Math.abs(nm[1]) <= 90 && Math.abs(nm[2]) <= 180) {
+    nearStart = [Number(nm[2]), Number(nm[1])];
+    nearBox.checked = true;
+  }
   for (var t = 0; t < typesSelect.options.length; t++) {
     if (typesSelect.options[t].value === params.get("types")) typesSelect.value = params.get("types");
   }
@@ -255,10 +279,28 @@ const SCRIPT = String.raw`
     if (pr) p.set("prefer", pr);
     if (limitSelect.value !== "10") p.set("limit", limitSelect.value);
     if (typesSelect.value !== "place") p.set("types", typesSelect.value);
+    var c = nearCenter();
+    if (c) p.set("near", c[1].toFixed(5) + "," + c[0].toFixed(5));
     // Auto is the browser's language; the API shows names in it when it has them.
     p.set("lang", langSelect.value || navigator.language || "");
     if (!p.get("lang")) p.delete("lang");
     return "/v1/autocomplete?" + p.toString();
+  }
+
+  // The point near= sends: the map's centre while the option is on, or the
+  // address's near= until the map is up. [lon, lat], or null.
+  function nearCenter() {
+    if (!nearBox.checked) return null;
+    if (mapReady) {
+      var c = map.getCenter().wrap();
+      return [c.lng, c.lat];
+    }
+    return nearStart;
+  }
+
+  function fmtDistance(m) {
+    if (m < 1000) return m + " m";
+    return (m < 10000 ? (m / 1000).toFixed(1) : Math.round(m / 1000).toLocaleString("en")) + " km";
   }
 
   function syncAddress() {
@@ -402,6 +444,7 @@ const SCRIPT = String.raw`
       if (p.match) top.appendChild(el("span", "badge " + p.match, p.match));      li.appendChild(top);
       if (p.name_default && p.name_default !== p.name) li.appendChild(el("div", "default", p.name_default));
       var meta = el("div", "meta");
+      if (p.distance_m != null) meta.appendChild(el("span", "dist", fmtDistance(p.distance_m)));
       if (p.source) meta.appendChild(el("span", "mono", p.source));
       meta.appendChild(el("span", "mono", fmt(p.lat) + ", " + fmt(p.lon)));
       if (p.country) meta.appendChild(el("span", null, p.country));
@@ -458,6 +501,13 @@ const SCRIPT = String.raw`
   limitSelect.addEventListener("change", schedule);
   langSelect.addEventListener("change", schedule);
   typesSelect.addEventListener("change", schedule);
+  nearBox.addEventListener("change", function () {
+    crosshair.hidden = !nearBox.checked;
+    // Near ranks POIs; with Places alone it would only add distances.
+    if (nearBox.checked && typesSelect.value === "place") typesSelect.value = "poi";
+    schedule();
+  });
+  crosshair.hidden = !nearBox.checked;
   $("form").addEventListener("submit", function (e) { e.preventDefault(); });
 
   // Map. Optional: the page stays whole if MapLibre, WebGL or the style fails.
@@ -493,7 +543,9 @@ const SCRIPT = String.raw`
       else if (!map.getBounds().contains([p.lon, p.lat])) map.easeTo({ center: [p.lon, p.lat], duration: 300 });
       return;
     }
-    if (!fit || !results.length) return;
+    // Near the map's centre, the map stays where it was put: fitting it to
+    // the results would move the point the next keystroke is near.
+    if (!fit || !results.length || nearBox.checked) return;
     if (results.length === 1) {
       map.easeTo({ center: [results[0].lon, results[0].lat], zoom: 9, duration: 400 });
       return;
@@ -503,19 +555,28 @@ const SCRIPT = String.raw`
     map.fitBounds(b, { padding: 48, maxZoom: 11, duration: 400 });
   }
 
+  // Without a map there is no centre to be near, except one from the address.
+  function nearOff() {
+    if (nearStart) return;
+    nearBox.checked = false;
+    nearBox.disabled = true;
+    crosshair.hidden = true;
+  }
+
   function initMap() {
-    if (!window.maplibregl) { mapNote("The map could not be loaded. Search still works."); return; }
+    if (!window.maplibregl) { mapNote("The map could not be loaded. Search still works."); nearOff(); return; }
     try {
       map = new maplibregl.Map({
         container: "map",
         style: ${JSON.stringify(BASEMAP)},
-        center: [139.7, 35.68],
-        zoom: 2,
+        center: nearStart || [139.7, 35.68],
+        zoom: nearStart ? 13 : 2,
         attributionControl: { compact: false },
         cooperativeGestures: matchMedia("(max-width: 760px)").matches,
       });
     } catch (e) {
       mapNote("The map is unavailable here (" + (e.message || e) + "). Search still works.");
+      nearOff();
       return;
     }
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -537,6 +598,8 @@ const SCRIPT = String.raw`
       map.on("mouseenter", "places", function () { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", "places", function () { map.getCanvas().style.cursor = ""; });
       mapReady = true;
+      // Moved by hand, with the option on: ask again near the new centre.
+      map.on("moveend", function (e) { if (e.originalEvent && nearBox.checked && input.value.trim()) schedule(); });
       drawMap(true);
     });
   }
@@ -582,6 +645,7 @@ const HTML = `<!doctype html>
       <div class="opts">
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
         <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (beta, Japan)</option><option value="place,poi">Both (POIs beta)</option></select></label>
+        <label title="Rank POIs by distance from the centre of the map, and show how far each result is"><input type="checkbox" id="near"> Near map center</label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
         <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">日本語</option><option value="en">English</option><option value="ko">한국어</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label>
         <span class="prefer"><span id="prefer-text" aria-live="polite"></span> · <button type="button" class="linkish" id="prefer-change" aria-controls="prefer">change</button>
@@ -605,6 +669,7 @@ const HTML = `<!doctype html>
   </section>
   <div class="mapwrap">
     <div id="map" role="region" aria-label="Map of results"></div>
+    <div class="crosshair" id="crosshair" hidden></div>
     <div class="mapnote" id="mapnote" hidden></div>
   </div>
 </div>

@@ -35,6 +35,7 @@
 // payload read after.
 
 import { MokujiCollection } from "./vendor/mokuji/index.js";
+import { cellsAround, metres } from "./geohash.js";
 
 const CODE = /^[A-Za-z]{3}$/;
 // From v2 a place is its main names and its other names, two documents at
@@ -59,6 +60,60 @@ export const EXACT_ASCII_MIN = 4;
 // historic sites named so, at 0.66 of 新宿御苑前駅), and a POI's rank spans
 // less than a place's (pipeline/pois.py).
 export const POI_EXACT_RATIO = 0.8;
+
+// Near a point (near=, POIs only): a place's score is its rank times
+// nearWeight(distance): 1 / (1 + d / NEAR_SCALE_M) close by, and never less
+// than NEAR_FAR / (1 + d / NEAR_FAR_SCALE_M), which falls slowly. A chain
+// store 500 m away (1,240 × 0.67) outranks a station 3 km away (1,700 ×
+// 0.25); a famous place far away keeps a tenth of its rank, less a little
+// for every thousand kilometres (東京タワー from Osaka, 2,000 × 0.071), which
+// puts it above a shop of no account more than a few kilometres off, but
+// not above the shops round the corner; and a shop 15 km away still ranks
+// above the same chain's 600 km away (0.098 against 0.063).
+export const NEAR_SCALE_M = 1000;
+export const NEAR_FAR = 0.1;
+export const NEAR_FAR_SCALE_M = 1_000_000;
+// The near index is looked up, at every precision the file has
+// (pipeline/pois.py, "near"), in the point's cell and the three beside the
+// quarter of it the point is in (NEAR_RING 2; geohash.js cellsAround), each
+// for its first NEAR_PER_CELL documents. That reaches at least half a cell
+// in every direction, and found as much as the cell and all eight around it
+// (ring 3) over the test set of README "Near a point", in 8 lookups rather
+// than 18 and 43 range reads a keystroke rather than 71.
+export const NEAR_RING = 2;
+export const NEAR_PER_CELL = 10;
+
+/** How much of its rank a place keeps at `d` metres from the point. */
+export function nearWeight(d, scale = NEAR_SCALE_M, far = NEAR_FAR, farScale = NEAR_FAR_SCALE_M) {
+  return Math.max(1 / (1 + d / scale), far / (1 + d / farScale));
+}
+
+/** The terms of the near index to complete around a point: `<cell>:<prefix>`
+ * for every cell around it at each precision (pipeline/pois.py `near_key`).
+ * `normalized` is the query through the file's tokenizer, which leaves the
+ * cell and the separator as they are. */
+export function nearKeys(normalized, { lat, lon }, precisions, separator = ":", ring = NEAR_RING) {
+  return precisions.flatMap((p) => cellsAround(lat, lon, p, ring).map((cell) => `${cell}${separator}${normalized}`));
+}
+
+/** The places the near index has around a point for a prefix: every cell's
+ * first `perCell` documents, each document once, read at once. */
+async function nearLookups(file, normalized, point, { perCell, precisions, ring }, toPlace, offset) {
+  const { collection } = file;
+  const keys = nearKeys(normalized, point, precisions ?? file.precisions, file.separator, ring);
+  const lists = await Promise.all(keys.map((k) => collection.liveIn(0, k, perCell)));
+  const docs = [...new Set(lists.flatMap((l) => l.live))];
+  const hits = docs.map((doc) => ({ segment: 0, doc }));
+  const payloads = await collection.payloads(hits);
+  return hits.map((h, i) => {
+    const p = toPlace(payloads[i]);
+    // A near term is a whole name keyed by its cell, so the name tells
+    // whether it is the very one typed.
+    const names = [p.name, ...Object.values(p.labels ?? {})].filter(Boolean);
+    const exact = names.some((n) => collection.normalize(n) === normalized);
+    return { ...p, match: exact ? "exact" : "prefix", order: offset + i };
+  });
+}
 
 /**
  * The payload these files carry: display name, longitude, latitude,
@@ -262,6 +317,14 @@ export async function complete(dataset, q, limit, {
   exactAsciiMin = EXACT_ASCII_MIN,
   codes: useCodes = true,
   planet: usePlanet = true,
+  near = null,
+  nearIndex: useNearIndex = true,
+  nearScale = NEAR_SCALE_M,
+  nearFar = NEAR_FAR,
+  nearFarScale = NEAR_FAR_SCALE_M,
+  nearPerCell = NEAR_PER_CELL,
+  nearPrecisions = null,
+  nearRing = NEAR_RING,
 } = {}) {
   const { collection } = dataset;
   const code = useCodes ? codePlace(dataset.codes, q.trim(), countries) : Promise.resolve(null);
@@ -304,7 +367,24 @@ export async function complete(dataset, q, limit, {
       }),
       (i + 1) * 1e6)
   );
-  const [{ places: found, fromTable }, ...fromHomes] = await Promise.all([main, ...homeLookups]);
+  // Near a point, each near file of a country in the dataset (POIs:
+  // pipeline/pois.py, "near") is looked up around it, beside the rest. The
+  // main lookup still runs: a famous place far away can outrank what is near.
+  const nearCountries = near && useNearIndex && dataset.near
+    ? [...dataset.segmentFor].filter(([, path]) => dataset.segments.includes(path)).map(([c]) => c)
+    : [];
+  const nearFiles = (await Promise.all(nearCountries.map((c) => dataset.near(c)))).filter(Boolean);
+  const nearLists = nearFiles.map((file, i) =>
+    nearLookups(file, normalized, near, { perCell: nearPerCell, precisions: nearPrecisions, ring: nearRing },
+      (payload) => ({
+        ...parsePlace(payload, { idPrefix: idPrefixOf(file.collection.segments[0]) }),
+        segment: dataset.segmentFor.get(file.country),
+      }),
+      (homes.length + i + 1) * 1e6)
+  );
+  const [{ places: found, fromTable }, ...fromRest] = await Promise.all([main, ...homeLookups, ...nearLists]);
+  const fromHomes = fromRest.slice(0, homes.length);
+  const fromNear = fromRest.slice(homes.length);
 
   // Every place, ranked as before: the prefix hits in their order, then the
   // exact documents the prefix lists did not reach. A place both of whose
@@ -313,7 +393,7 @@ export async function complete(dataset, q, limit, {
   // country the file tells.
   const all = [];
   const bySource = new Map();
-  for (const p of [...found, ...fromHomes.flatMap((h) => h.places)]) {
+  for (const p of [...found, ...fromHomes.flatMap((h) => h.places), ...fromNear.flat()]) {
     const seen = p.source && bySource.get(p.source);
     if (!seen) {
       if (p.source) bySource.set(p.source, p);
@@ -332,10 +412,15 @@ export async function complete(dataset, q, limit, {
   const shownAs = (p) => collection.normalize(p.name) === normalized;
   // The places in order, with places in preferred countries `boost` times
   // their rank: qualifying exact matches first, then the rest by score.
+  // Near a point, every place is as far as it is, and keeps nearWeight of
+  // its rank for it.
+  if (near) for (const p of all) p.distance = metres(near.lat, near.lon, p.lat, p.lon);
   const ranked = (boost) => {
-    const score = (p) => (homes.includes(p.country) ? boost : 1) * p.rank;
+    const score = (p) => (homes.includes(p.country) ? boost : 1) * p.rank *
+      (near ? nearWeight(p.distance, nearScale, nearFar, nearFarScale) : 1);
     for (const p of all) p.score = score(p);
-    const byScore = (a, b) => (sharded ? b.score - a.score : 0) || a.order - b.order;
+    // Near a point, distance reorders even a single file's list.
+    const byScore = (a, b) => (sharded || near ? b.score - a.score : 0) || a.order - b.order;
     const best = Math.max(0, ...all.filter((p) => p.match === "prefix").map((p) => p.score));
     const promoted = (p) => p.match === "exact" && longEnough && p.score >= exactRatio * best;
     const exactPlaces = all.filter(promoted).sort((a, b) => shownAs(b) - shownAs(a) || byScore(a, b));
@@ -363,6 +448,6 @@ export async function complete(dataset, q, limit, {
     fromTable,
     planet: Boolean(planet),
     prefer: homes,
-    places: places.slice(0, limit).map(({ order, score: _, ...rest }) => rest),
+    places: places.slice(0, limit).map(({ order, score: _, distance: __, ...rest }) => rest),
   };
 }
