@@ -193,7 +193,7 @@ export function parseAutocomplete(params) {
 // by 153 m at the equator, 125 m wide in Tokyo. Inside the cells of 5 and 6
 // characters the near index is keyed at, so the cells looked up are the
 // point's own; distances are off by at most half a cell's diagonal.
-export const NEAR_QUANTUM = 7;
+const NEAR_QUANTUM = 7;
 
 /** The centre of the NEAR_QUANTUM cell a point is in, to 6 decimals. */
 export function quantize(lat, lon) {
@@ -208,7 +208,7 @@ export function quantize(lat, lon) {
 export const TYPES = ["place", "poi"];
 // Every POI result says it is experimental while POIs are (README, "POIs
 // (experimental)"); false once their data and fields are kept stable.
-export const POI_EXPERIMENTAL = true;
+const POI_EXPERIMENTAL = true;
 
 /** The language a BCP 47 tag asks names in: its primary subtag, lowercased,
  * except for Chinese, which the files have in two scripts: `zh-Hans` and
