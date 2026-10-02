@@ -2,7 +2,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf } from "../src/index.js";
-import { parsePlace, resolveKey } from "../src/dataset.js";
+import { forgetIsolate, parsePlace, resolveKey } from "../src/dataset.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
 
@@ -29,9 +29,11 @@ async function call(path, init) {
 }
 
 function timing(res, name) {
-  const m = new RegExp(`${name};desc="(\\d+)"`).exec(res.headers.get("Server-Timing"));
-  return m ? Number(m[1]) : null;
+  const m = new RegExp(`${name};desc="(\\w+)"`).exec(res.headers.get("Server-Timing"));
+  return m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : m[1]) : null;
 }
+
+const NO_CACHE = { headers: { "Cache-Control": "no-cache" } };
 
 describe("parseRange", () => {
   it("reads the three forms", () => {
@@ -200,7 +202,8 @@ describe("/v1/autocomplete", () => {
     for (const q of ["lo", "tokyo", "zzz"]) {
       for (const [how, extra] of [["planet", ""], ["shards", "&countries=GB,JP"]]) {
         await call(`/v1/autocomplete?q=${q}&limit=3${extra}`); // opened and cached
-        const body = await (await call(`/v1/autocomplete?q=${q}&limit=3${extra}`)).json();
+        // Past the answer cache, to count what the read path reads.
+        const body = await (await call(`/v1/autocomplete?q=${q}&limit=3${extra}`, NO_CACHE)).json();
         reads[how] = (reads[how] ?? 0) + body.cost.range_reads;
       }
     }
@@ -308,7 +311,7 @@ describe("/v1/autocomplete", () => {
 
   it("costs a payload read and a dictionary block, at once, for a table prefix", async () => {
     await call("/v1/autocomplete?q=lo&countries=GB");
-    const body = await (await call("/v1/autocomplete?q=lo&countries=GB&limit=2")).json();
+    const body = await (await call("/v1/autocomplete?q=lo&countries=GB&limit=2", NO_CACHE)).json();
     expect(body.results[0].name).toBe("London");
     // The payload block the table points at, and the dictionary block that
     // says no place is called exactly "lo", read side by side.
@@ -404,6 +407,83 @@ describe("/v1/autocomplete", () => {
       expect((await call(`/v1/autocomplete?${qs}`)).status, qs).toBe(400);
     }
     expect((await call("/v1/autocomplete?q=a&file=fixtures/nope.mokuji")).status).toBe(404);
+  });
+});
+
+describe("answer cache", () => {
+  // Demand points, from an env whose dataset only collects them.
+  async function counted(path, init) {
+    const points = [];
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(new Request(`https://places.test${path}`, init), {
+      ...env,
+      query_demand: { writeDataPoint: (p) => points.push(p) },
+    }, ctx);
+    await waitOnExecutionContext(ctx);
+    return { res, body: await res.json(), point: points[0] };
+  }
+
+  it("answers a repeated request from the edge cache, read nothing, and still counts it", async () => {
+    const path = "/v1/autocomplete?q=Kyo&limit=4&countries=JP,GB&prefer=JP&lang=ja";
+    const first = await counted(path);
+    expect(timing(first.res, "answer")).toBe("miss");
+    expect(first.body.cost.range_reads).toBeGreaterThan(0);
+    expect(first.point.blobs[5]).not.toBe("answer");
+
+    const again = await counted(path);
+    expect(timing(again.res, "answer")).toBe("hit");
+    expect(timing(again.res, "reads")).toBe(0);
+    expect(again.body.cost.range_reads).toBe(0);
+    expect(again.body.results).toEqual(first.body.results);
+    expect({ ...again.body, cost: null }).toEqual({ ...first.body, cost: null });
+    // Recorded as the request it answered, marked as answered from the cache.
+    expect(again.point.blobs.slice(0, 5)).toEqual(first.point.blobs.slice(0, 5));
+    expect(again.point.blobs[5]).toBe("answer");
+    expect(again.point.doubles[7]).toBe(first.point.doubles[7]);
+  });
+
+  it("lets browsers keep an answer for a while, by language when it came from Accept-Language", async () => {
+    const res = await call("/v1/autocomplete?q=osa", { headers: { "Accept-Language": "ja" } });
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(res.headers.get("Vary")).toBe("Accept-Language");
+    const given = await call("/v1/autocomplete?q=osa&lang=ja");
+    expect(given.headers.get("Vary")).toBeNull();
+  });
+
+  it("keys by the language resolved, so Accept-Language and lang= share an answer and others do not", async () => {
+    const q = `/v1/autocomplete?q=${encodeURIComponent("東京タワ")}&countries=JP`;
+    const ja = await call(q, { headers: { "Accept-Language": "ja-JP, en;q=0.5" } });
+    expect(timing(ja, "answer")).toBe("miss");
+    const sameLang = await call(`${q}&lang=ja`);
+    expect(timing(sameLang, "answer")).toBe("hit");
+    expect((await sameLang.json()).results[0].name).toBe("東京タワー");
+    const en = await call(q, { headers: { "Accept-Language": "en" } });
+    expect(timing(en, "answer")).toBe("miss");
+    expect((await en.json()).results[0].name).toBe("Tokyo Tower");
+  });
+
+  it("opens a dataset in a new isolate without asking R2 for anything but chunks", async () => {
+    await call("/v1/autocomplete?q=Shib&countries=JP,GB&prefer=JP", NO_CACHE);
+    forgetIsolate();
+    const res = await call("/v1/autocomplete?q=Shibu&countries=JP,GB&prefer=JP", NO_CACHE);
+    expect(res.status).toBe(200);
+    // Manifest and heads came from the edge cache; the open was this request's.
+    expect(res.headers.get("Server-Timing")).toMatch(/r2_meta;desc="0"/);
+    expect(res.headers.get("Server-Timing")).toMatch(/open;dur=\d+/);
+    expect(timing(res, "chunk_miss")).toBe(0);
+  });
+
+  it("is passed by no-cache, and not used for file=", async () => {
+    const path = "/v1/autocomplete?q=Narit&countries=JP";
+    await call(path);
+    const fresh = await call(path, NO_CACHE);
+    expect(timing(fresh, "answer")).toBe("miss");
+    expect((await fresh.json()).cost.range_reads).toBeGreaterThan(0);
+    const file = "/v1/autocomplete?q=Narit&file=fixtures/east.mokuji";
+    await call(file);
+    const again = await call(file);
+    expect(timing(again, "answer")).toBeNull();
+    expect(again.headers.get("Cache-Control")).toBe("no-store");
   });
 });
 

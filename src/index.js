@@ -13,9 +13,9 @@
 // at 755f7ff (reearth/mokuji#7), kept verbatim. It is vendored rather than a
 // git dependency because the mokuji repository is private for now.
 
-import { complete, credits, DatasetError, displayName, fileDataset, manifestDataset } from "./dataset.js";
+import { complete, credits, DatasetError, displayName, fileDataset, loadManifest, manifestDataset } from "./dataset.js";
 import { recordDemand } from "./demand.js";
-import { als, head, IMMUTABLE, newStats, parseRange, readRange, serverTiming } from "./read.js";
+import { als, head, IMMUTABLE, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { page } from "./page.js";
 import { warm } from "./warm.js";
 
@@ -30,6 +30,16 @@ const PREFER_MAX = 3;
 export const LANGS = ["ja", "en", "ko", "zh-Hans", "zh-Hant", "fr", "de", "es"];
 const HANT_REGIONS = ["TW", "HK", "MO"];
 const BCP47 = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
+// The answer cache (answerKey): how long the edge keeps an answer. Its key
+// names the manifest's ETag, so a new dataset is a new key and an answer
+// never outlives the data it was computed from; this only bounds how long
+// an answer nobody asks for again takes up space.
+const ANSWER_TTL_S = 7 * 86400;
+// How long a browser, or any cache between it and the edge, may reuse an
+// answer without asking: the bound on how stale an answer can be once the
+// manifest changes.
+const CLIENT_MAX_AGE_S = 300;
+const ANSWER_ORIGIN = "https://places.reearth.land/__answer/";
 
 export const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -171,6 +181,41 @@ export function acceptLanguage(header) {
   return entries.find((e) => LANGS.includes(e.lang))?.lang ?? null;
 }
 
+/**
+ * Where the edge keeps the answer to a request: the manifest by key and ETag,
+ * then every input the answer depends on, with the language resolved. `q` is
+ * as typed (trimmed), not normalized: the tokenizer that normalizes it is
+ * known only once a file is open, and a hit must not need one. The answer
+ * echoes `q` anyway.
+ */
+function answerKey(manifest, etag, { q, limit, countries, prefer }, lang) {
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  if (countries) params.set("countries", countries.join(","));
+  if (prefer) params.set("prefer", prefer.join(","));
+  if (lang) params.set("lang", lang);
+  return `${ANSWER_ORIGIN}${encodeURIComponent(manifest)}/${encodeURIComponent(etag)}?${params}`;
+}
+
+/** A request that asks not to be answered from a cache: `Cache-Control:
+ * no-cache` or `no-store`, as a browser sends on a hard reload and a
+ * measurement sends to see the read path. */
+function bypass(request) {
+  return /\bno-(cache|store)\b/i.test(request.headers.get("Cache-Control") ?? "");
+}
+
+function answer(body, input, stats) {
+  return new Response(body, {
+    headers: {
+      ...CORS,
+      "Content-Type": "application/json; charset=utf-8",
+      // A file= answer is a measurement, so nothing keeps it.
+      "Cache-Control": input.file ? "no-store" : `public, max-age=${CLIENT_MAX_AGE_S}`,
+      "Server-Timing": serverTiming(stats),
+      ...(input.lang ? {} : { Vary: "Accept-Language" }),
+    },
+  });
+}
+
 async function autocomplete(request, url, env) {
   const stats = als.getStore().stats;
   const input = parseAutocomplete(url.searchParams);
@@ -179,12 +224,19 @@ async function autocomplete(request, url, env) {
   const lang = input.lang ?? acceptLanguage(request.headers.get("Accept-Language"));
 
   let dataset;
+  let cacheKey = null;
   if (file) {
     // Measurement: one file by key, as the measurement build took it.
     dataset = await fileDataset(env, file);
     if (!dataset) return json({ error: "file not found" }, 404);
   } else {
     if (!env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
+    const { etag } = await loadManifest(env, env.PLACES_MANIFEST);
+    cacheKey = answerKey(env.PLACES_MANIFEST, etag, input, lang);
+    if (!bypass(request)) {
+      const cached = await caches.default.match(cacheKey);
+      if (cached) return fromCache(request, env, cached, input, stats);
+    }
     dataset = await manifestDataset(env, env.PLACES_MANIFEST, countries);
   }
 
@@ -201,7 +253,7 @@ async function autocomplete(request, url, env) {
     stats,
   });
 
-  return json(
+  const body = JSON.stringify(
     {
       q,
       normalized: r.normalized,
@@ -228,14 +280,46 @@ async function autocomplete(request, url, env) {
       // `planet` when the planet answered for the segments.
       dataset: { name: dataset.name, version: dataset.version, segments, ...(r.planet ? { planet: dataset.planet.path } : {}) },
       cost: { range_reads: stats.reads },
-    },
-    200,
-    {
-      "Cache-Control": "no-store",
-      "Server-Timing": serverTiming(stats),
-      ...(input.lang ? {} : { Vary: "Accept-Language" }),
     }
   );
+
+  if (cacheKey) {
+    stats.answer = "miss";
+    keep(
+      caches.default.put(
+        cacheKey,
+        new Response(body, {
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": `public, max-age=${ANSWER_TTL_S}`,
+            // What the demand point of a hit needs and the body does not say.
+            "X-Answer-From": r.fromTable ? "table" : "dictionary",
+          },
+        })
+      )
+    );
+  }
+  return answer(body, input, stats);
+}
+
+/** An answer from the answer cache: no file opened and no range read, so
+ * `cost.range_reads` is 0. It is demand like any other, and recorded so. */
+async function fromCache(request, env, cached, input, stats) {
+  stats.answer = "hit";
+  const body = await cached.json();
+  body.cost = { range_reads: 0 };
+  recordDemand(env, request, {
+    dataset: body.dataset.name,
+    version: body.dataset.version,
+    normalized: body.normalized,
+    countries: input.countries,
+    fromTable: cached.headers.get("X-Answer-From") === "table",
+    answerCached: true,
+    limit: input.limit,
+    results: body.results.length,
+    stats,
+  });
+  return answer(JSON.stringify(body), input, stats);
 }
 
 async function route(request, env) {

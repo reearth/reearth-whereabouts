@@ -25,7 +25,7 @@ export function recordDemand(env, request, ev) {
         prefix,
         ev.countries ? ev.countries.join(",") : "",
         ev.fromTable ? "table" : "dictionary",
-        ev.stats.misses === 0 ? "hit" : "miss",
+        ev.answerCached ? "answer" : ev.stats.misses === 0 ? "hit" : "miss",
         request.cf?.colo ?? "",
       ],
       doubles: [

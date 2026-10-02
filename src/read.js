@@ -9,6 +9,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export const CHUNK = 64 * 1024;
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 const CHUNK_ORIGIN = "https://places.reearth.land/__chunk/";
+const HEAD_ORIGIN = "https://places.reearth.land/__head/";
+const HEAD_TTL_S = 86400;
 
 // Per-request stats and ctx, reachable from a MokujiIndex that is shared by
 // every request in the isolate. `pending`, when set, collects cache writes so
@@ -16,7 +18,10 @@ const CHUNK_ORIGIN = "https://places.reearth.land/__chunk/";
 export const als = new AsyncLocalStorage();
 
 export function newStats() {
-  return { reads: 0, hits: 0, misses: 0, r2ms: 0, start: Date.now() };
+  // r2meta: R2 heads and manifest reads, which come before any chunk.
+  // open: milliseconds this request spent opening a dataset, 0 when the
+  // isolate had it open already.
+  return { reads: 0, hits: 0, misses: 0, r2ms: 0, r2meta: 0, r2metaMs: 0, open: 0, answer: null, start: Date.now() };
 }
 
 export function remember(map, key, make) {
@@ -37,13 +42,50 @@ const heads = new Map();
 // batch) cost one R2 read rather than one each.
 const inflight = new Map();
 
+/** Drops the heads this isolate holds (dataset.js forgetIsolate). For tests. */
+export function forgetHeads() {
+  heads.clear();
+}
+
 class NotFound extends Error {}
 
+/** Keeps a cache write alive past the response: in `pending` for a warm run,
+ * which waits for its writes, else with waitUntil. */
+export function keep(put) {
+  const store = als.getStore();
+  if (store.pending) store.pending.push(put);
+  else store.ctx.waitUntil(put);
+}
+
+/**
+ * An object's size and ETag: from isolate memory, else from the edge cache,
+ * else from R2, and then kept in both.
+ *
+ * An R2 head costs 50 to 170 ms from Tokyo, a cache lookup 3 to 5. A new
+ * isolate opens every file a query reads, and each open needs the ETag for
+ * its chunk keys before it can read anything, so with R2 alone a fresh
+ * isolate paid three or four heads in a row (the segments, then the code
+ * file, then a preferred country's file) before its first chunk. Kept for a
+ * day rather than for good, because objects are never overwritten by policy,
+ * not by anything that enforces it: an overwrite stays wrong for a day at
+ * most instead of until eviction.
+ */
 export function head(env, key) {
   return remember(heads, key, async () => {
+    const stats = als.getStore()?.stats;
+    const cacheKey = `${HEAD_ORIGIN}${encodeURIComponent(key)}`;
+    const cached = await caches.default.match(cacheKey);
+    if (cached) return cached.json();
+    const t0 = Date.now();
     const obj = await env.reearth_places.head(key);
+    if (stats) {
+      stats.r2meta += 1;
+      stats.r2metaMs += Date.now() - t0;
+    }
     if (!obj) throw new NotFound(key);
-    return { size: obj.size, etag: obj.etag };
+    const meta = { size: obj.size, etag: obj.etag };
+    keep(caches.default.put(cacheKey, Response.json(meta, { headers: { "Cache-Control": `public, max-age=${HEAD_TTL_S}` } })));
+    return meta;
   }).catch((e) => {
     if (e instanceof NotFound) return null;
     throw e;
@@ -51,8 +93,7 @@ export function head(env, key) {
 }
 
 async function chunk(env, key, meta, i) {
-  const store = als.getStore();
-  const { stats } = store;
+  const { stats } = als.getStore();
   const cacheKey = `${CHUNK_ORIGIN}${encodeURIComponent(key)}/${meta.etag}/${i}`;
   const cache = caches.default;
 
@@ -85,8 +126,7 @@ async function chunk(env, key, meta, i) {
         headers: { "Content-Type": "application/octet-stream", "Cache-Control": IMMUTABLE },
       })
     );
-    if (store.pending) store.pending.push(put);
-    else store.ctx.waitUntil(put);
+    keep(put);
     return bytes;
   })();
   inflight.set(cacheKey, fetching);
@@ -159,10 +199,14 @@ export function parseRange(header, size) {
 
 export function serverTiming(stats) {
   return [
+    // `hit` when the whole answer came from the answer cache (index.js).
+    ...(stats.answer ? [`answer;desc="${stats.answer}"`] : []),
     `chunk_hit;desc="${stats.hits}"`,
     `chunk_miss;desc="${stats.misses}"`,
     `reads;desc="${stats.reads}"`,
     `r2;dur=${stats.r2ms}`,
+    `r2_meta;desc="${stats.r2meta}";dur=${stats.r2metaMs}`,
+    `open;dur=${stats.open}`,
     `total;dur=${Date.now() - stats.start}`,
   ].join(", ");
 }

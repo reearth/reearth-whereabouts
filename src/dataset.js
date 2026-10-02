@@ -5,9 +5,14 @@
 // Segments are immutable and stay open in isolate memory, so their resident
 // sets are read once per isolate. The manifest is the one object that is ever
 // rewritten, so it alone is re-checked, and only every MANIFEST_TTL_MS.
+//
+// Opening is what a new isolate pays for, and the edge runs many isolates
+// per data center, so most first requests land in one that has nothing open:
+// every file a dataset reads (segments, code files, the planet) is opened at
+// once, and their sizes, ETags and the manifest come from the edge cache.
 
 import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
-import { head, readRange, remember } from "./read.js";
+import { als, forgetHeads, head, keep, readRange, remember } from "./read.js";
 import { segmentsByCountry, soloFrom } from "./complete.js";
 
 export { complete, displayName, parsePlace } from "./complete.js";
@@ -16,10 +21,18 @@ const MANIFEST_TTL_MS = 60_000;
 
 // `${key}@${etag}` -> Promise<MokujiIndex>
 const indexes = new Map();
-// manifest key -> { etag, manifest, checked }
+// manifest key -> { etag, manifest, checked, refreshing }
 const manifests = new Map();
+// manifest key -> Promise<entry>, while an isolate that has none fetches it
+const firstLoads = new Map();
 // `${manifest key}@${etag}|${segment paths}` -> Promise<dataset>
 const datasets = new Map();
+
+/** Drops everything this isolate holds, as a new isolate starts. For tests. */
+export function forgetIsolate() {
+  for (const m of [indexes, manifests, firstLoads, datasets]) m.clear();
+  forgetHeads();
+}
 
 export class DatasetError extends Error {
   constructor(status, message) {
@@ -39,28 +52,68 @@ async function openIndex(env, key) {
   return { index, meta };
 }
 
-/** The manifest, re-read at most every MANIFEST_TTL_MS, and then only if its
- * ETag changed. */
-async function loadManifest(env, key) {
-  const now = Date.now();
+/**
+ * The manifest. An isolate that has it answers with it, and re-checks it with
+ * R2 at most every MANIFEST_TTL_MS, after the response (a conditional GET in
+ * waitUntil), so no request waits for the check. An isolate that has none
+ * takes it from the edge cache, where it is kept for MANIFEST_TTL_MS, and
+ * reads R2 only when that has none either. A rewritten manifest is therefore
+ * served within twice MANIFEST_TTL_MS, and one request later than that.
+ */
+export async function loadManifest(env, key) {
   const known = manifests.get(key);
-  if (known && now - known.checked < MANIFEST_TTL_MS) return known;
-
-  const obj = await env.reearth_places.get(
-    key,
-    known ? { onlyIf: { etagDoesNotMatch: known.etag } } : undefined
-  );
-  if (!obj) throw new DatasetError(503, `manifest ${key} is not in the bucket`);
-  if (known && !("body" in obj)) {
-    known.checked = now;
+  if (known) {
+    if (Date.now() - known.checked >= MANIFEST_TTL_MS && !known.refreshing) {
+      known.refreshing = true;
+      keep(
+        fetchManifest(env, key, known)
+          .catch((e) => console.error("manifest re-check failed", e))
+          .finally(() => (known.refreshing = false))
+      );
+    }
     return known;
   }
-  const manifest = await obj.json();
+  return remember(firstLoads, key, async () => {
+    const cached = await caches.default.match(manifestCacheKey(key));
+    if (cached) {
+      const entry = { etag: cached.headers.get("X-Etag"), manifest: await cached.json(), checked: Date.now() };
+      manifests.set(key, entry);
+      return entry;
+    }
+    return fetchManifest(env, key, null);
+  }).finally(() => firstLoads.delete(key));
+}
+
+const manifestCacheKey = (key) => `https://places.reearth.land/__manifest/${encodeURIComponent(key)}`;
+
+/** The manifest from R2, conditionally on its ETag when one is `known`, kept
+ * in isolate memory and in the edge cache when it is new. */
+async function fetchManifest(env, key, known) {
+  const stats = als.getStore().stats;
+  const t0 = Date.now();
+  const obj = await env.reearth_places.get(key, known ? { onlyIf: { etagDoesNotMatch: known.etag } } : undefined);
+  stats.r2meta += 1;
+  stats.r2metaMs += Date.now() - t0;
+  if (!obj) throw new DatasetError(503, `manifest ${key} is not in the bucket`);
+  if (known && !("body" in obj)) {
+    known.checked = Date.now();
+    return known;
+  }
+  const text = await obj.text();
+  const manifest = JSON.parse(text);
   if (String(manifest.mokuji_manifest ?? "").split(".")[0] !== "0") {
     throw new DatasetError(503, `manifest version ${manifest.mokuji_manifest} is not one this reader implements`);
   }
-  const entry = { etag: obj.etag, manifest, checked: now };
+  const entry = { etag: obj.etag, manifest, checked: Date.now() };
   manifests.set(key, entry);
+  keep(
+    caches.default.put(
+      manifestCacheKey(key),
+      new Response(text, {
+        headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${MANIFEST_TTL_MS / 1000}`, "X-Etag": obj.etag },
+      })
+    )
+  );
   return entry;
 }
 
@@ -88,6 +141,13 @@ export async function manifestDataset(env, key, countries) {
   );
   const id = `${key}@${etag}|${segments.map((s) => s.path).join(",")}`;
   return remember(datasets, id, async () => {
+    const t0 = Date.now();
+    const tokenizerOf = (index) => JSON.stringify(index.meta?.tokenizer);
+    // Beside the segments, not after them: each is a head and a resident read.
+    const codes = openCodes(env, key, manifest);
+    const planetFile = countries || !manifest.places_planet ? null : openSolo(env, key, manifest.places_planet);
+    // Awaited below unless a segment fails first, which is the error reported.
+    for (const p of [codes, planetFile]) p?.catch(() => {});
     const opened = await Promise.all(
       segments.map(async (s) => {
         const segKey = resolveKey(key, s.path);
@@ -103,18 +163,22 @@ export async function manifestDataset(env, key, countries) {
         return found.index;
       })
     );
-    const tokenizer = JSON.stringify(opened[0]?.meta?.tokenizer);
+    const tokenizer = opened[0] ? tokenizerOf(opened[0]) : undefined;
     opened.forEach((index, i) => {
-      if (JSON.stringify(index.meta?.tokenizer) !== tokenizer) {
+      if (tokenizerOf(index) !== tokenizer) {
         throw new DatasetError(503, `${segments[i].path} was tokenized differently from the first segment`);
       }
     });
-    return {
+    // Only a query about no place reads the planet, and only it opens it.
+    const planet = planetFile ? await planetFile : null;
+    if (planet && tokenizerOf(planet.collection.segments[0]) !== tokenizer) {
+      throw new DatasetError(503, `${manifest.places_planet.path} was tokenized differently from the segments`);
+    }
+    const dataset = {
       name: key,
       version: String(manifest.generation),
-      codes: await openCodes(env, key, manifest),
-      // Only a query about no place reads the planet, and only it opens it.
-      planet: countries || !manifest.places_planet ? null : await openSolo(env, key, manifest.places_planet, tokenizer),
+      codes: await codes,
+      planet,
       // A country file is opened when a query first prefers that country.
       country: manifest.places_countries ? countryFiles(env, key, manifest.places_countries, tokenizer) : null,
       segmentFor: segmentsByCountry(manifest.segments),
@@ -125,6 +189,8 @@ export async function manifestDataset(env, key, countries) {
       sharded: segments.some((s) => s.region),
       collection: new MokujiCollection({ ...manifest, segments }, opened),
     };
+    als.getStore().stats.open += Date.now() - t0;
+    return dataset;
   });
 }
 
@@ -132,31 +198,33 @@ export async function manifestDataset(env, key, countries) {
  * checked as segments are, but kept out of the collection: they are looked up
  * by exact code, never completed. */
 async function openCodes(env, manifestKey, manifest) {
-  const out = {};
-  for (const [scheme, c] of Object.entries(manifest.places_codes ?? {})) {
-    const key = resolveKey(manifestKey, c.path);
-    const found = await openIndex(env, key);
-    if (!found) throw new DatasetError(503, `code file ${key} is not in the bucket`);
-    if (found.meta.size !== c.length) {
-      throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${c.length} the manifest says`);
-    }
-    out[scheme] = { index: found.index, path: c.path };
-  }
-  return out;
+  const listed = Object.entries(manifest.places_codes ?? {});
+  const opened = await Promise.all(
+    listed.map(async ([scheme, c]) => {
+      const key = resolveKey(manifestKey, c.path);
+      const found = await openIndex(env, key);
+      if (!found) throw new DatasetError(503, `code file ${key} is not in the bucket`);
+      if (found.meta.size !== c.length) {
+        throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${c.length} the manifest says`);
+      }
+      return [scheme, { index: found.index, path: c.path }];
+    })
+  );
+  return Object.fromEntries(opened);
 }
 
 /** A file the manifest lists apart from its segments (pipeline/build.py):
  * the planet under places_planet, a country file under places_countries.
  * Checked as a segment is, but kept out of the collection: its documents are
  * the shards' again, and a collection is every segment's. */
-async function openSolo(env, manifestKey, entry, tokenizer) {
+async function openSolo(env, manifestKey, entry, tokenizer = null) {
   const key = resolveKey(manifestKey, entry.path);
   const found = await openIndex(env, key);
   if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
   if (found.meta.size !== entry.length) {
     throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${entry.length} the manifest says`);
   }
-  if (JSON.stringify(found.index.meta?.tokenizer) !== tokenizer) {
+  if (tokenizer !== null && JSON.stringify(found.index.meta?.tokenizer) !== tokenizer) {
     throw new DatasetError(503, `${entry.path} was tokenized differently from the segments`);
   }
   return { ...soloFrom(entry, found.index), key };
