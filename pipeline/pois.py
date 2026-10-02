@@ -71,9 +71,9 @@ BRAND = 0.25
 # Datasets, by attribution code, whose category earns the landmark and
 # facility bonus by itself. Measured in release 2026-09-23.1 (docs/datasets.md,
 # "Category trust"): of the records each dataset puts in those tiers, the
-# name ends in a word of the category (駅, 空港, 美術館, ホテル...) for 58% of
-# Meta's landmarks and 57% of Foursquare's, and those that do not are mostly
-# real places with other names (高野カナート, SoLaDo原宿); for 8% of
+# name ends in a word of the category (駅, 空港, 美術館, ホテル...) for 62% of
+# Meta's landmarks and 56% of Foursquare's, and those that do not are mostly
+# real places with other names (高野カナート, SoLaDo原宿); for 9% of
 # Microsoft's, whose landmarks are mostly showrooms, ATM booths and shops in
 # a mall (タカラスタンダード 福井ショールーム, Starbucks as shopping_mall). Of
 # AllThePlaces' facilities, most `library` records are companies and

@@ -109,14 +109,25 @@ What the index does about these is in `indexes/pois-jp.json` and
 - **Misplaced copies.** Meta has pages named after a landmark placed where
   someone checked in: `羽田空港` is an `airport` in 川越市, 松戸市, 岡山市,
   加古川市 and 千代田区 as well as 大田区, `東京駅` a `train_station` in a dozen
-  places. They have confidence 0.70 to 0.79, the real ones 0.90 or more; the
-  prior ranks by confidence first among landmarks, but does not remove them.
+  places. Of the landmark records sharing a name and category with one of
+  higher confidence (by 0.1 or more) over 20 km away, there are 378: Meta
+  310, Microsoft 35 (証明写真機 Photo ME, a photo booth chain filed as a mall),
+  Foursquare 33. Confidence does not tell the copy from the place: the
+  highest of 13 `仙台駅` records is in さいたま市 (0.96), the one at Sendai
+  Station 0.77; the highest of 17 `新大阪駅` is in 長岡京市. A rule anchored
+  on the highest confidence would demote real stations, and real namesakes
+  are common (岡本駅 in 神戸市 and 高松市, 市役所前駅 in 熊本市 and 千葉市), so
+  the index leaves them; a GeoNames station or airport of the same name
+  nearby would be the evidence to keep one copy by.
   There is no record named `渋谷駅` at Shibuya Station (one in Osaka, a
   `lodging`); the English ones, `Shibuya Station, Tokyo`, are in 新宿区.
 - **Categories.** Microsoft's Starbucks are `pharmacy` and
   `beverage_supplier`, a セブン銀行 ATM booth is a `shopping_mall`, a
-  セブンイレブン in a zoo is a `zoo`. The prior trusts the category, so a
-  wrong landmark category lifts a shop.
+  セブンイレブン in a zoo is a `zoo`. Microsoft's landmark categories are
+  mostly wrong (9% of names agree, against 62% of Meta's), so from pois-v2
+  the prior believes only Meta's and Foursquare's categories, others' when
+  the name agrees, and no name that is a shop's (docs/datasets.md,
+  "Category trust").
 - **Romanized and empty localities.** 35,053 localities are in Latin letters
   (`Sapporo`, `Sendai`, `Nagoya-shi`, `Shibuya`), most from Foursquare; 262,612
   records have none (AllThePlaces gives none). Freeform addresses mix

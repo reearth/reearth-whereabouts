@@ -3,8 +3,8 @@
 Status: the GeoNames source, the pipeline, the schemas and the `places-world`
 index definition exist and have built v1 and, with the ranking below, v2
 (2026-10-01; v2 is not uploaded yet). Overture Places, for Japan, and the
-`pois-jp` index have built pois-v1 ([POI indexes](#poi-indexes),
-2026-10-02, not uploaded yet). The other sources in
+`pois-jp` index have built pois-v1 and pois-v2 ([POI indexes](#poi-indexes),
+2026-10-02; pois-v1 is served, pois-v2 not uploaded yet). The other sources in
 [First sources](#first-sources) are still proposals.
 
 Re:Earth Places builds its search indexes from open data. This document fixes
@@ -547,6 +547,7 @@ convenience stores. `indexes/pois-jp.json`:
   "min_confidence": 0.3,
   "exclude_categories": ["rental_kiosk", "atm", "package_locker"],
   "dedupe": true,
+  "compact_ids": true,
   "build": { "docs_per_payload_block": 256, "completions": "1024,16384,20" }
 }
 ```
@@ -575,6 +576,8 @@ mokuji collection, which mokuji.js can read in a browser too.
   names, other languages) in a second at a quarter of the rank, as for places
   (`policy.split_names`, with Japanese as the country's language). Labels are
   `policy.labels`, as for places.
+- `compact_ids` writes each GERS id compact in the payload (below, "The
+  payload"); pois-v1 was built without it.
 
 **The prior** (`pois.rank`) is the confidence, plus 1 for a landmark
 (`airport`, `train_station`, `metro_station`, `stadium_arena`, `museum`,
@@ -584,21 +587,73 @@ mokuji collection, which mokuji.js can read in a browser too.
 (parks, hotels, resorts, hospitals, places of worship, historic and memorial
 sites, bus stations, town halls, libraries, onsen, mountains, beaches, lakes,
 waterfalls, islands, gardens, cinemas, theatres, event venues, visitor
-centres, lighthouses), 0.25 for a brand with a Wikidata id, and −0.25 for a
-business with nothing to visit (`services_and_business`: companies,
-contractors), a parking lot (三井のリパーク alone is 30,000, named by block) or
-a record with no category; times 1,000. A station at 0.7 (1,700) outranks a
-chain store at 0.99 (1,240), which outranks an unbranded shop at 0.99 (990).
-In Japan: 47,052 landmarks, 221,663 facilities, 1,913,105 shops and others,
-379,198 low, 55,504 with no category. The number of sources would be a better
-signal than any of these where datasets are conflated; in Japan every record
-has one.
+centres, lighthouses), each where the category can be believed (below), 0.25
+for a brand with a Wikidata id, and −0.25 for a business with nothing to
+visit (`services_and_business`: companies, contractors), a parking lot
+(三井のリパーク alone is 30,000, named by block) or a record with no category;
+times 1,000. A station at 0.7 (1,700) outranks a chain store at 0.99 (1,240),
+which outranks an unbranded shop at 0.99 (990). In Japan, in pois-v2: 46,434
+landmarks and 218,208 facilities with the bonus, 363 landmarks and 999
+facilities whose category alone was not believed, 255 and 2,455 named as
+shops, 1,913,106 shops and others, 379,198 low, 55,504 with no category. The
+number of sources would be a better signal than any of these where datasets
+are conflated; in Japan every record has one.
 
-The tiers trust the category, and some datasets' categories are wrong
-(Microsoft's Starbucks branches are `shopping_mall`, `park`, `resort` and
-`pharmacy`), so a wrong landmark category lifts a shop. Wikidata ids or
-OpenStreetMap tags would be better evidence of a landmark; neither is in
-Overture's places.
+### Category trust
+
+pois-v1 gave the bonus on the category alone, and some datasets' categories
+are wrong: Microsoft's Starbucks branches were `shopping_mall`, `park` and
+`resort` and came before the records named スターバックス, and Meta's
+ラーメン大学城北キャンパス, a restaurant, was the first `ラーメン` as a
+university. Wikidata ids or OpenStreetMap tags would be better evidence of a
+landmark; neither is in Overture's places. So pois-v2 measured how far each
+dataset's category can be believed, from the name: Japanese names put the
+kind of place last (金沢21世紀美術館, 大阪国際空港, 東京タワー), so a name that
+ends in a word of its category (`pois.HEADS`: 駅 for a station, 館 for a
+museum, ホテル or 旅館 for a hotel; an English word anywhere, Comfort Inn)
+agrees with it. Release 2026-09-23.1, records at confidence 0.3 or more in
+the landmark and facility tiers:
+
+| Dataset | Landmarks | name agrees | Facilities | name agrees |
+|---|---|---|---|---|
+| Meta | 42,879 | 62% | 206,289 | 62% |
+| Foursquare | 3,760 | 56% | 13,599 | 62% |
+| Microsoft | 428 | 9% | 1,396 | 34% |
+| AllThePlaces | 13 | 100% | 446 | 59% |
+
+Reading samples of the rest: Meta's and Foursquare's landmarks whose names
+do not agree are mostly real places named otherwise (高野カナート, SoLaDo原宿,
+京王リトナード永福町, 札木停留場), and the same holds for their facilities.
+Microsoft's are mostly showrooms (タカラスタンダード 福井ショールーム, LIXIL
+姫路ショールーム as exhibition venues), photo booths and ATM booths as
+`shopping_mall` (証明写真機 Photo ME, セブン銀行ATM), shops in a mall and
+cram schools as universities; the few that agree are real (鴨川シーワールド,
+新宿高島屋, 金沢21世紀美術館, 大阪国際空港), and its facilities that agree are
+mostly real clinics, hotels and temples, those that do not mostly a mix of
+hotels filed as `resort` and businesses (貸会議室, 結婚相談所 as event venues).
+AllThePlaces' 13 landmarks are イオンモール・専門店街, real malls, but its
+facilities that do not agree are
+mostly `library` records that are universities and companies (Shizuoka Red
+Cross Hospital, Mitsubishi Chemical Corporation); its hotels agree (Comfort
+Inn, Super Hotel).
+
+So (`pois.tier_bonus`):
+
+- Meta's and Foursquare's categories earn the bonus (`CATEGORY_TRUSTED`).
+- Any other dataset's record (Microsoft, AllThePlaces, PinMeTo, DAC) earns
+  it only when its name agrees with the category and is not a shop's (next
+  item): 36 of Microsoft's 428 landmarks and 472 of its 1,396 facilities,
+  AllThePlaces' 13 malls and 261 of its 446 facilities.
+- From every dataset, a name that is a shop's earns none: a branch, ending
+  in 店, unless the category is a department store or mall (福岡空港店 as an
+  airport, 東山動物園店 as a zoo, Meta's 酒店, liquor shops, as hotels), or a
+  name with a word for food and drink unless the category is a museum
+  (ラーメン大学城北キャンパス; ラーメン博物館 keeps it). That is 0.5% of
+  Meta's landmarks and 1.1% of its facilities, 7% of Microsoft's.
+
+What is left: Meta calls ユニクロ Kitte博多店 and ユニクロ 原宿 malls (a branch in
+a mall category is allowed), and some hotels are named as branches
+(亀の井ホテル 福岡篠栗店) and lose the bonus.
 
 **The payload** is the place payload with the population empty, then three
 columns:
@@ -611,6 +666,20 @@ names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ cat
 locality (or region), and `codes` the record's attribution codes. Ten
 columns tell a POI payload from a place payload (seven, or eight in a code
 file or the planet), so the Worker's completion code reads both.
+
+`id` is the GERS id, `overture-places:<uuid>`, in pois-v1. From pois-v2
+(`compact_ids`) it is the UUID's 16 bytes in unpadded base64url (RFC 4648
+§5), 22 characters: `Le2VOunNRaO3_vh8pd_iiA` for
+`overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288`. A payload is UTF-8
+text split on tabs, with names split on U+001F, so the id has to be text
+without either; base64url is ASCII letters, digits, `-` and `_`, and has no
+colon. The file's metadata names what was left out, `id_prefix` in `attrs`
+(`mokuji build --meta id_prefix=overture-places:`), and the Worker writes the
+id out again (`src/complete.js`, `expandId`), so the API's `source` is what
+it was. The version is told by the id itself, not by a column count: an id
+with a colon is written out (pois-v1, every place file), one of 22 base64url
+characters in a file with `id_prefix` is compact. A file without `id_prefix`
+is read as it is.
 
 **Per-record attribution.** Overture gathers datasets under three licenses,
 and says per record which (`sources`). The credit a response carries should be
@@ -653,6 +722,30 @@ codes take 29.6 MB (15%; city alone 16.0 MB), labels 0.3 MB, and the id
 `source` is and what tells a POI's two documents apart; leaving it out of
 the payload would need another way to do both. 2,485,323 POIs have a city,
 77,168 a `ja` label and 61,680 an `en` one (AllThePlaces' only).
+
+pois-v2, from the same release and records: `build.py` took 1:54, peaking at
+624 MB in Python and 2.9 GB in `mokuji build`. `JP.mokuji` is 2,837,471
+documents of 2,616,522 POIs, 207.2 MB (198 MiB), 15.7 MB (7.0%) less than
+pois-v1, all of it the compact id. Building pois-v2's corpus with the id
+written other ways, everything else the same:
+
+| id column | `JP.mokuji` | the id's share |
+|---|---|---|
+| `overture-places:<uuid>` (pois-v1) | 222.9 MB | 73.9 MB, 26.0 bytes a document |
+| the UUID in 32 hex digits | 212.9 MB | 63.9 MB, 22.5 bytes |
+| base64url, 22 characters (pois-v2) | 207.2 MB | 58.2 MB, 20.5 bytes |
+| none | 149.0 MB | |
+
+The saving is a fifth of the id's cost, not the 58% the text shrinks by:
+deflate's Huffman stage had already coded each hex digit in about 4 bits, so
+the 36 characters of a UUID cost little more than its 16 bytes, and a random
+UUID cannot cost less than 16 bytes in any text form (45.4 MB for 2.84
+million documents). What is left above that, 12.8 MB, is base64url's
+characters sharing one Huffman table with the names and coordinates. The
+other way down is fewer ids: a POI's second document repeats the id
+(220,949 of them), and an id kept apart from the payload would need a lookup
+of its own. Range reads per keystroke did not change (10.5 at the mean,
+against 10.7).
 
 ## What a build publishes
 
@@ -757,7 +850,7 @@ commercial or not, with a credit line as the only obligation.
 | id | What | Status |
 |---|---|---|
 | `geonames` | 13.47M features, 12.85M of them in `places-world`; alternate names | in `sources/geonames`; v1 built from it. v0 was built in the mokuji repository with `demo/poi/geonames.py`, `sort` and `mokuji build` (`demo/web/README.md`, "Shards") |
-| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 built from release 2026-09-23.1 |
+| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 and pois-v2 built from release 2026-09-23.1 |
 | `jp-abr` | アドレス・ベース・レジストリ | measured for Tokyo in mokuji `demo/addresses` |
 | `jp-postal` | 日本郵便 KEN_ALL | measured in mokuji `demo/postal` |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
