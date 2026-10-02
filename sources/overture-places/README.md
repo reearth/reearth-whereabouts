@@ -116,9 +116,11 @@ What the index does about these is in `indexes/pois-jp.json` and
   highest of 13 `仙台駅` records is in さいたま市 (0.96), the one at Sendai
   Station 0.77; the highest of 17 `新大阪駅` is in 長岡京市. A rule anchored
   on the highest confidence would demote real stations, and real namesakes
-  are common (岡本駅 in 神戸市 and 高松市, 市役所前駅 in 熊本市 and 千葉市), so
-  the index leaves them; a GeoNames station or airport of the same name
-  nearby would be the evidence to keep one copy by.
+  are common (岡本駅 in 神戸市 and 高松市, 市役所前駅 in 熊本市 and 千葉市).
+  From pois-v3 the index finds the place by a GeoNames feature of the same
+  name and ranks down the copies far from it, 137 records of 31 names, when
+  a name has two or more (docs/datasets.md, "Misplaced copies"); names
+  GeoNames lacks, and names copied once, are left.
   There is no record named `渋谷駅` at Shibuya Station (one in Osaka, a
   `lodging`); the English ones, `Shibuya Station, Tokyo`, are in 新宿区.
 - **Categories.** Microsoft's Starbucks are `pharmacy` and

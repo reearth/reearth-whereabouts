@@ -548,6 +548,8 @@ convenience stores. `indexes/pois-jp.json`:
   "exclude_categories": ["rental_kiosk", "atm", "package_locker"],
   "dedupe": true,
   "compact_ids": true,
+  "anchors": ["geonames"],
+  "chains": true,
   "build": { "docs_per_payload_block": 256, "completions": "1024,16384,20" }
 }
 ```
@@ -578,6 +580,9 @@ mokuji collection, which mokuji.js can read in a browser too.
   `policy.labels`, as for places.
 - `compact_ids` writes each GERS id compact in the payload (below, "The
   payload"); pois-v1 was built without it.
+- `anchors` names the sources read to find landmarks' misplaced copies, and
+  `chains` takes the landmark bonus from chains' branches filed as malls
+  (below, "Misplaced copies" and "Chains"); from pois-v3.
 
 **The prior** (`pois.rank`) is the confidence, plus 1 for a landmark
 (`airport`, `train_station`, `metro_station`, `stadium_arena`, `museum`,
@@ -595,7 +600,10 @@ times 1,000. A station at 0.7 (1,700) outranks a chain store at 0.99 (1,240),
 which outranks an unbranded shop at 0.99 (990). In Japan, in pois-v2: 46,434
 landmarks and 218,208 facilities with the bonus, 363 landmarks and 999
 facilities whose category alone was not believed, 255 and 2,455 named as
-shops, 1,913,106 shops and others, 379,198 low, 55,504 with no category. The
+shops, 1,913,106 shops and others, 379,198 low, 55,504 with no category. In
+pois-v3, of those 46,434 landmarks, 423 are chains' branches filed as malls
+and get no bonus, and 137 are misplaced copies and are lowered as low
+records are (below), which leaves 45,874 with the bonus. The
 number of sources would be a better signal than any of these where datasets
 are conflated; in Japan every record has one.
 
@@ -651,9 +659,161 @@ So (`pois.tier_bonus`):
   (ラーメン大学城北キャンパス; ラーメン博物館 keeps it). That is 0.5% of
   Meta's landmarks and 1.1% of its facilities, 7% of Microsoft's.
 
-What is left: Meta calls ユニクロ Kitte博多店 and ユニクロ 原宿 malls (a branch in
-a mall category is allowed), and some hotels are named as branches
-(亀の井ホテル 福岡篠栗店) and lose the bonus.
+What was left in pois-v2: Meta calls ユニクロ Kitte博多店 and ユニクロ 原宿
+malls (a branch in a mall category was allowed), which the next section
+deals with, and some hotels are named as branches (亀の井ホテル 福岡篠栗店)
+and lose the bonus.
+
+### Chains
+
+A chain's branch is not a landmark, even when a dataset files it as a mall
+or a department store. In pois-v2 Meta's ユニクロ Kitte博多店 and ユニクロ 原宿
+(`shopping_mall`) came before every other ユニクロ, and a セブンーイレブン
+named …博多駅前3丁目站 was sixth for `セブン`, because a mall earns the
+landmark bonus. From pois-v3 (`"chains": true`; `pois.Chains`), a mall or
+department store that is a chain's branch earns no landmark bonus.
+
+Which brands are chains is read from the records' `brand` field, not from a
+list of chain names kept by hand. A list cannot keep up with the chains a
+dataset has (782 in Japan by the rule below), and it fails silently: a chain
+nobody added keeps the bonus and nothing says so. The brand field is in the
+data and moves with it. A brand is a chain when it is on 20 records or more
+(`CHAIN_MIN`) and most of them are shops or restaurants (the taxonomy's
+`shopping` and `food_and_drink`, `CHAIN_ROOTS`). That leaves out what Meta
+also puts in the field, a page's parent organization: 北海道大学 理学部 is
+the brand of 56 records, mostly faculties, 兵庫県立姫路東高等学校 of 144
+schools, 京セラドーム大阪 of the dome. Taking every brand would have taken
+the bonus from 1,388 landmarks, among them 597 universities, 138 museums and
+97 stadiums (国立科学博物館, 京セラドーム, 北見工業大学).
+
+Most branches filed as malls have no brand: ユニクロ 原宿 has none, and the
+brand on Uniqlo's 703 records is the Latin `Uniqlo`. So a chain also has the
+name its branches are written with, the longest prefix (of 3 characters or
+more) that half of its records' names start with, folded (NFKC, case, no
+spaces, dashes or middle dots, as セブン-イレブン, セブンーイレブン and
+セブンイレブン are all written): ユニクロ for Uniqlo, セブンイレブン for
+7-Eleven, スターバックス for Starbucks, イオン for イオン. A mall or department
+store whose name starts with a chain's prefix is that chain's. One with a
+chain in its brand field but not in its name is taken for a branch only when
+named as one (below): on a mall the field is often a tenant's (アトレ川崎
+under Lush, 飯田橋メトロピア and フレスポ中標津 under Uniqlo, Echika Fit Ginza
+under Starbucks). Neither is looked at outside malls and department stores:
+a chain's prefix is often the start of other names (コスモ, the fuel brand,
+of コスモスクエア駅), and a chain's brand is on real museums it owns
+(六花亭's 六花の森坂本直行記念館, ヤオコー川越美術館).
+
+The exception is a mall or department store itself. A chain with at least
+10% of its records malls or department stores (`CHAIN_STORES`) runs malls:
+イオン (44% of 436), イトーヨーカドー, ダイエー, 平和堂, サンエー, 東急ハンズ,
+タウンプラザかねひで, 7 of the 782. Its record keeps the bonus when the name
+has no branch marker (`店`, `支店`, `号店`, `売場`, `ショップ`, `store`,
+`shop`): イオンモール常滑, イオンタウン刈谷 and サンエー那覇メインプレイス keep it,
+イオン江別店 and イトーヨーカドー川崎店 do not. A chain that does not run malls
+keeps it only for a record named as a mall after the chain's name (a word of
+`HEADS["shopping_mall"]` after the prefix: ニトリモール宮崎, ベルクスモール
+足立花畑中央); ユニクロ 原宿 loses it. Department stores such as 高島屋,
+三越 and 大丸 have no brand in the data and no chain prefix, and keep it.
+
+In Japan, from release 2026-09-23.1: 423 malls and department stores lose
+the bonus (イオン 193 of the 489 named after it, イトーヨーカドー 25, マルエツ
+18, ダイエー 16, 平和堂 11, 東急ハンズ 11, ダイソー 8, 無印良品 6, ユニクロ 2…)
+and about 400 chain-named ones keep it (イオン 296, サンエー 21). Reading
+the 232 losers that are not イオン's, a handful are wrong: malls whose names
+start like a chain's (ウエストコート姪浜 like the udon chain ウエスト,
+フィール旭川, アップルヒル, サンキタ通り) and two department stores named as
+branches with a tenant's brand (そごう徳島店 under Uniqlo, 福屋広島駅前店
+under Sanrio).
+
+| Query | pois-v2 | pois-v3 |
+|---|---|---|
+| `ユニクロ` | ユニクロ Kitte博多店 (1,897), ユニクロ 原宿 (1,792), then the records named ユニクロ (998) | the records named ユニクロ (998); the two branches drop to 897 and 792 |
+| `セブン` | 5 malls named セブンパーク or セブンタウン, then セブンーイレブン博多区博多駅前3丁目站 (1,942) | the same malls, then セブンカルチャークラブ 綾瀬; the 7-Eleven is out of the first 8 |
+| `スターバックス` | the records named スターバックス (AllThePlaces) | unchanged: no record named スターバックス had the landmark bonus (the name is a shop's, `EATERY`) |
+| `イオン` | イオン (由利本荘市), イオンモール・専門店街, then a mix: 31 of the first 40 named …店 (イオン一関店, イオン小千谷店) | the same first, then 13 of 40 named …店: イオンモール四條畷, イオンモール大和, イオンタウン刈谷 |
+
+The brand bonus (+0.25 for a brand Wikidata knows) stays, beside the chain
+rule. It orders shops among shops (a ローソン before an unbranded shop of the
+same confidence), and a branch that loses the landmark bonus keeps it as any
+branch of its chain does (イオン's brand has a Wikidata id; Uniqlo's and
+7-Eleven's have none). Taking it away would reorder every chain's shops
+against unbranded ones, which nothing measured here asks for.
+
+### Misplaced copies
+
+Meta has records named after a landmark where someone checked in to it:
+`仙台駅` is a `train_station` at 13 points, the highest-confidence one
+(0.96) in さいたま市大宮区, the one at Sendai Station 0.77; `新大阪駅` at 16,
+the highest (0.97) in 長岡京市; `羽田空港` an `airport` in 川越市, 松戸市,
+岡山市, 加古川市 and 千代田区. Confidence cannot tell such a copy from the
+place, and real namesakes are common (岡本駅 in 神戸市, 高松市 and 栃木県), so
+pois-v2 left them. From pois-v3 (`"anchors": ["geonames"]`;
+`pois.misplaced_copies`) another source says where the landmark is.
+
+GeoNames is the anchor: its features in Japan other than populated places
+and administrative divisions (stations `S.RSTN`, airports `S.AIRP`, museums,
+towers, castles, parks, areas: 羽田空港 is `L.AREA`), by their current
+names with no language, in English or Japanese, transliterations aside:
+126,482 names. It has 9,194 stations in Japan, 9,131 with a Japanese name,
+three of them 岡本駅. GeoNames is read, not indexed: the index stays
+Overture's records and their credits, and `sources.lock.json` records the
+GeoNames file under `anchors`.
+
+Names are matched folded (`pois.anchor_key`): NFKC, case, ヶ as ケ, no
+spaces, dots or hyphens, no leading JR, and for a station without its 駅,
+站, Station or Eki, so that JR 仙台駅, 仙台站 and Sendai Station are one name
+(and Ueno Eki and Ueno Station). A trailing part in parentheses is kept:
+川崎駅 (秋田県), 大森駅 (北海道), 92 of the 298 records in the first row
+below, are Wikipedia's titles for
+namesakes (most of them closed stations GeoNames lacks), which a rule
+dropping the parentheses took for copies. Universities, malls, department
+stores and exhibition venues are left out: one name is many campuses or
+branches.
+
+For a landmark name GeoNames has, a record within 3 km of a feature of that
+name (`CONFIRM_KM`) is the place; a record more than 5 km from every such
+feature and from every record so confirmed (`COPY_KM`) is a copy, when the
+name has at least two (`MIN_COPIES`). Records 3 to 5 km away, and within
+5 km of a confirmed record, are left alone. Measured in release
+2026-09-23.1, landmark records with the bonus:
+
+| Rule | copies |
+|---|---|
+| more than 20 km, any number of copies | 298 |
+| the same, parentheses kept, campuses and malls left out, a record confirmed near a feature | 163 |
+| more than 20 km, at least two copies of the name | 99 |
+| more than 5 km, at least two copies (pois-v3) | 137 |
+
+Reading them: all 137 are copies, of 31 names, all from Meta (新大阪駅 15,
+仙台駅 10, 広島駅 9, 羽田空港 7, 新千歳空港 7, 博多駅 7, 名古屋駅 7, 京都駅 7,
+品川駅 5, 東京駅 5, Tokyo Disneyland 5…; 新大阪駅 in 平塚市, 新千歳空港 in
+大田区, 両国国技館 in 渋谷区, 京都駅 in 豊中市). The records confirmed at
+the same time are the places (名古屋駅 in 名古屋市中村区 0.0 km from the
+feature, 東京駅 in 中央区, 新千歳空港 in 千歳市, 富士サファリパーク in 裾野市).
+The names copied once (283 records at 5 km, 183 at 20 km) are not acted on:
+reading the 85 found at 20 km by an earlier cut, about one in six is a real
+place GeoNames knows only a namesake of (永山駅 in 多摩市, GeoNames having
+旭川市's; 荒井駅 in 仙台市, 祇園駅 in 福岡市, 御厨駅 in 磐田市, opened in 2020,
+三国ヶ丘駅 in 小郡市), or where GeoNames' point is off by 20 km or more
+(道後山駅, 直別駅, 熊ヶ根駅); most of the rest are copies (首里城 in
+豊島区, 那覇空港 in 大田区). Of the known cases: 10 of the 11 misplaced 仙台駅 (the other 6 km
+off, near a confirmed one), 15 of 16 新大阪駅 (the 16th 3.5 km off; none is
+at the station, where the records are named 新大阪駅 Shin-Osaka Station and
+新大阪駅 20番線ホーム), all 7 misplaced 羽田空港, 5 of the 7 東京駅 more than
+3 km away.
+
+Names GeoNames does not have are left alone: 343 records of 228 such names
+lie more than 20 km from the highest-confidence record of their name, but
+the highest is often the copy (東京ディズニーシー's is in 堺市, 葛西臨海公園
+水族館's in 佐倉市), and many are generic (1番線ホーム, メインスタンド).
+
+A copy is kept and lowered, not dropped: it loses the landmark bonus and
+gets the low tier's −0.25, so at 0.70 to 0.97 it ranks 450 to 720, below
+shops of fair confidence, and is out of every list above. A record wrongly
+taken for a copy, a namesake GeoNames lacks, still completes when typed in
+full. None of the 137 read was one, but the rule's guard against it is only
+`MIN_COPIES`.
+
+### The payload
 
 **The payload** is the place payload with the population empty, then three
 columns:
@@ -746,6 +906,15 @@ other way down is fewer ids: a POI's second document repeats the id
 (220,949 of them), and an id kept apart from the payload would need a lookup
 of its own. Range reads per keystroke did not change (10.5 at the mean,
 against 10.7).
+
+pois-v3, from the same release and records, with GeoNames' records of
+2026-09-28 as anchors: `build.py` took about 2:30, of which the first pass
+(dedupe, chains, misplaced copies, and reading GeoNames' Japanese features
+out of its 562 MB file) 48 seconds. `JP.mokuji` is the same 2,837,471
+documents, 207,169,565 bytes, 7.9 KB more than pois-v2: only ranks changed.
+Over the same 102 keystrokes, 10.65 range reads at the mean (p50 11, p99 22)
+and 2.58 round trips, against 10.49 and 2.55 for pois-v2 measured in the
+same run.
 
 ## What a build publishes
 

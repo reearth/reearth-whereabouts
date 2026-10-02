@@ -392,15 +392,24 @@ is not an exhibition venue), and no record named as a shop does (a branch,
 outside museums: `ラーメン大学城北キャンパス`). What was measured to choose this
 is in [docs/datasets.md](docs/datasets.md#category-trust).
 
+From pois-v3, a chain's branch filed as a mall or department store earns no
+landmark bonus (`ユニクロ 原宿`, `イオン江別店`; `イオンモール常滑` keeps it),
+chains being told by the records' brand field
+([Chains](docs/datasets.md#chains)), and a landmark's misplaced copy, a
+record named after it far from where GeoNames has a feature of that name,
+is ranked as low as a parking lot (`仙台駅` in さいたま市, `羽田空港` in 川越市;
+[Misplaced copies](docs/datasets.md#misplaced-copies)).
+
 Measured from files on disk (`node scripts/measure-cost.mjs
 build/pois-v2/manifest.json`), every prefix of 18 queries (102 keystrokes:
 `スタバ`, `東京タワー`, `マクドナルド`, `starbucks`, `tokyo station`, …): 10.5
 range reads at the mean (p50 11, p99 22), 2.6 round trips (p99 5), 3.1
-chunks fetched on a miss in the first pass (pois-v1: 10.7, 2.6, 3.2).
+chunks fetched on a miss in the first pass (pois-v1: 10.7, 2.6, 3.2;
+pois-v3: 10.7, 2.6, 3.1).
 `types=place,poi` adds these reads to the place lookup's, in the same round
 trips.
 
-What `types=poi` gives (first results, `lang=ja`, pois-v2):
+What `types=poi` gives (first results, `lang=ja`, pois-v3):
 
 | Query | First results |
 |---|---|
@@ -408,13 +417,16 @@ What `types=poi` gives (first results, `lang=ja`, pois-v2):
 | `東京タワー` | 東京タワー (observatory), 東京タワー (historic_site, 港区), … |
 | `スターバックス` | the records named exactly スターバックス (AllThePlaces, a brand: 千葉市美浜区, 宗像市, 武蔵野市, …); pois-v1 put Microsoft's branches filed as `shopping_mall`, `park` and `resort` first |
 | `スタバ` | the two records named exactly スタバ (神戸市), then スタバイオンモール, … |
-| `セブン` | セブンパークアリオ柏, セブンパーク天美, セブンタウンせんげん台 (shopping malls), then a セブン-イレブン Meta calls a mall; pois-v1 had a セブン銀行 ATM booth fifth |
+| `セブン` | セブンパークアリオ柏, セブンパーク天美, セブンタウンせんげん台 (shopping malls); pois-v2 had a セブン-イレブン Meta calls a mall sixth, pois-v1 a セブン銀行 ATM booth fifth |
 | `マクドナルド` | マクドナルド (meta, many records named so), then the branches |
 | `渋谷` | 渋谷区立松濤美術館, 渋谷マルイ, 渋谷フクラス, … (no 渋谷駅 record exists) |
 | `新宿` | 新宿御苑前駅, 新宿歴史博物館, 新宿ミロード |
 | `羽田` | 羽田空港 新整備場, 羽田空港anaサテライト, 羽田空港 航空貨物ターミナル |
+| `羽田空港` | 羽田空港 (大田区), then the records named 羽田空港 …; pois-v2 had 羽田空港 in 横浜市, 京都市, 岡山市, 加古川市, 川越市, 松戸市 and 千代田区 next |
+| `仙台駅` | 仙台駅 (仙台市青葉区, twice), 仙台駅 (太白区), then 仙台駅 exits; pois-v2 put 白石市, さいたま市 and 福島市 first |
+| `新大阪駅` | 新大阪駅 (大阪市北区, 3.5 km off: too near to call a copy), 新大阪駅 20番線ホーム, 新大阪駅 Shin-Osaka Station; pois-v2 put 長岡京市 and 大田区 first |
 | `イオン` | イオン (shopping_mall, 由利本荘市), then AllThePlaces' イオンモール |
-| `ユニクロ` | ユニクロ Kitte博多店, ユニクロ 原宿 (malls to Meta), then ユニクロ |
+| `ユニクロ` | ユニクロ (the records so named); pois-v2 put ユニクロ Kitte博多店 and ユニクロ 原宿, malls to Meta, first |
 | `ラーメン` | ラーメン博物館, then ラーメン魁力屋 (pois-v1 had ラーメン大学城北キャンパス, a restaurant Meta calls a university, first) |
 | `lawson` | ローソン (AllThePlaces, `en`: Lawson) |
 | `tokyo tower` | two minor records named "Tokyo Tower": the tower has no English name |
@@ -624,11 +636,12 @@ v3/countries/XX.mokuji     one file per country, for prefer= (not yet built into
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
-pois-v1/manifest.json      the POI collection POIS_MANIFEST names today (types=poi)
-pois-v1/JP.mokuji          Overture Places in Japan, 213 MiB, with JP as its region
-pois-v1/sources.lock.json  what the POI build read
-pois-v1/attribution.json   credits for the datasets the POI build used
-pois-v2/…                  the same four, 198 MiB, compact ids and category trust (not yet uploaded)
+pois-v2/manifest.json      the POI collection POIS_MANIFEST names today (types=poi)
+pois-v2/JP.mokuji          Overture Places in Japan, 198 MiB, with JP as its region
+pois-v2/sources.lock.json  what the POI build read
+pois-v2/attribution.json   credits for the datasets the POI build used
+pois-v1/…                  the same four, 213 MiB, before compact ids and category trust
+pois-v3/…                  the same four, 198 MiB, chains and misplaced copies ranked down (not yet uploaded)
 ```
 
 POI versions are numbered apart from place-name versions (`pois-vN`, from
@@ -637,10 +650,11 @@ change without the other. pois-v2's ids are compact, which only a Worker
 from the commit that added `expandId` writes out: deploy that Worker before
 pointing `POIS_MANIFEST` at `pois-v2/manifest.json`, or answers carry the
 compact ids. The Worker reads pois-v1 as before, so it can roll back.
+pois-v3 changes only ranks, and needs nothing new of the Worker.
 `JP.mokuji` is under Wrangler's 300 MiB limit:
 
 ```sh
-V=pois-v2
+V=pois-v3
 pnpm exec wrangler r2 object put reearth-places/$V/JP.mokuji --file build/$V/JP.mokuji \
   --content-type application/octet-stream --remote
 for f in sources.lock.json attribution.json manifest.json; do   # manifest last
