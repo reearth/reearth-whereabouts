@@ -29,7 +29,7 @@ a new dataset, written beside the old one until readers move over.
 | `query.prefix` | `blob3` | The query after the index's own tokenizer normalized it (for `name-list`: NFKC, lowercase, spaces folded), cut to its first 32 code points |
 | `query.countries` | `blob4` | The `countries=` filter, uppercase, sorted, comma separated; empty for none |
 | `query.answer` | `blob5` | `table` when every segment consulted answered from its completions section, `dictionary` otherwise |
-| `query.cache` | `blob6` | `hit` when no chunk had to come from R2, `miss` otherwise |
+| `query.cache` | `blob6` | `answer` when the whole answer came from the answer cache and nothing was read, else `hit` when no chunk had to come from R2, `miss` otherwise. Before `answer` existed every request was `hit` or `miss` |
 | `query.colo` | `blob7` | The data center that answered, e.g. `NRT`; empty when unknown |
 | `query.count` | `double1` | How many requests the point stands for; always `1` (no sampling by the writer yet) |
 | `query.reads` | `double2` | Range reads the mokuji reader made (the response's `cost.range_reads`) |
@@ -58,9 +58,12 @@ GROUP BY prefix ORDER BY requests DESC LIMIT 1000
 
 `scripts/demand-prefixes.mjs` runs this query and prints the prefixes.
 
-Unlike a tile service, `/v1/autocomplete` answers `Cache-Control: no-store`,
-so no edge cache answers in front of the Worker and every request reaches it.
-The ledger is not the lower bound okibi's is.
+The Worker answers from its answer cache itself (`README.md`, "How it
+reads"), so those requests reach it and are recorded, with `query.cache` =
+`answer`. Browsers may keep an answer for five minutes (`Cache-Control:
+public, max-age=300`), and a prefix asked again within them by the same
+browser never reaches the Worker. So the ledger is a lower bound, as okibi's
+is, though one that misses only repeats from one browser.
 
 Warm runs do not write points: they call the read path inside the Worker, not
 `/v1/autocomplete`, so what the Worker warmed never counts as demand.

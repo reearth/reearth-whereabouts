@@ -277,7 +277,7 @@ const SCRIPT = String.raw`
       if (!m) return;
       var dur = /dur=([\d.]+)/.exec(m[2]);
       var desc = /desc="?([^";]*)"?/.exec(m[2]);
-      out[m[1]] = dur ? Number(dur[1]) : desc ? Number(desc[1]) : null;
+      out[m[1]] = dur ? Number(dur[1]) : desc ? (isNaN(desc[1]) ? desc[1] : Number(desc[1])) : null;
     });
     return out;
   }
@@ -349,7 +349,7 @@ const SCRIPT = String.raw`
     statsBox.appendChild(nums);
     if (body.dataset) {
       var d = el("div", null,
-        (st.chunk_miss ? "Edge cache miss" : "All from edge cache") + " · " +
+        (st.answer === "hit" ? "Answer from edge cache" : st.chunk_miss ? "Edge cache miss" : "All from edge cache") + " · " +
         body.dataset.name + " v" + body.dataset.version + " · opened " +
         ((body.dataset.segments || []).join(", ") || "no segment"));
       statsBox.appendChild(d);
