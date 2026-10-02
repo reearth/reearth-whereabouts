@@ -15,7 +15,8 @@ data is built from the recipes in `sources/`, `indexes/` and `pipeline/`
 ### `GET /`
 
 A page for trying the API: a search box that calls `/v1/autocomplete` as you
-type, with keyboard navigation, the `countries` and `limit` parameters, `lang`
+type, with keyboard navigation, the `countries`, `limit` and `types` (Places,
+POIs or both) parameters, `lang`
 (the browser's language, or one chosen), each result's name with the
 display name below it when they differ, its `match`, source id and
 coordinates, and per request the range reads,
@@ -34,9 +35,11 @@ another, and `prefer=` in the page's address, even empty, overrides it. The
 countries field is a filter and starts empty. Only the page does this; the
 API never biases or filters by the caller's country on its own.
 
-### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=`
+### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=&types=`
 
-Completes what has been typed, over the collection `PLACES_MANIFEST` names.
+Completes what has been typed, over the collection `PLACES_MANIFEST` names,
+and with `types=poi` over the POIs of the collection `POIS_MANIFEST` names
+([below](#pois)).
 
 | Parameter | |
 |---|---|
@@ -45,6 +48,7 @@ Completes what has been typed, over the collection `PLACES_MANIFEST` names.
 | `prefer` | Optional. Up to 3 ISO 3166-1 alpha-2 codes, comma separated. Places in these countries rank higher; places elsewhere still appear. A bias, not a filter ([below](#preferring-countries)) |
 | `limit` | Optional. 1 to 50, default 10 |
 | `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`, `zh-TW`): the language to show names in, `ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`. Its primary subtag, except for Chinese: `zh-Hans`/`zh-Hant` by script, else `zh-CN` and `zh-SG` are `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` `zh-Hant`, and plain `zh` is `zh-Hans`. Without it, the first language of `Accept-Language` that is one of these, else none |
+| `types` | Optional. `place` (the default), `poi`, or `place,poi`: place names, POIs (shops, stations, landmarks; Japan only for now), or both ([below](#pois)) |
 | `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
 
 ```json
@@ -305,6 +309,107 @@ an answer from the previous dataset after a new one is served. A request with
 `Cache-Control: no-cache` (a hard reload, or DevTools with the cache off)
 passes the answer cache and reads; `file=` answers are never kept.
 
+### POIs
+
+`types=poi` completes points of interest (shops, restaurants, stations,
+landmarks) instead of place names: for now the 2.6 million places of
+[Overture Maps Places](sources/overture-places/README.md) in Japan, from a
+collection of their own (`POIS_MANIFEST`, `pois-v1/manifest.json`; built by
+`pipeline/pois.py`, [docs/datasets.md](docs/datasets.md#poi-indexes)). They
+are kept out of place-name completion, which stays the default, so that `セブン`
+or `渋` do not fill with convenience stores unless POIs are asked for.
+
+```json
+{
+  "q": "東京タワ",
+  "normalized": "東京タワ",
+  "results": [
+    { "type": "poi", "source": "overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288",
+      "name": "東京タワー", "name_default": "東京タワー", "name_lang": null,
+      "lat": 35.6585808, "lon": 139.7454376, "category": "observatory", "city": "港区",
+      "match": "prefix", "segment": "JP.mokuji" }
+  ],
+  "lang": "ja",
+  "types": ["poi"],
+  "prefer": [],
+  "attribution": ["Overture Maps Foundation, overturemaps.org", "Data from Microsoft. Available under CDLA Permissive 2.0."],
+  "license": ["CDLA-Permissive-2.0"],
+  "pois_dataset": { "name": "pois-v1/manifest.json", "version": "2", "segments": ["JP.mokuji"] },
+  "cost": { "range_reads": 6 }
+}
+```
+
+- A POI result has `type: "poi"`, `category` (Overture's taxonomy:
+  `convenience_store`, `train_station`, `japanese_restaurant`), and `city`,
+  the locality of its address as the source wrote it (`港区`, `大阪市北区`,
+  sometimes romanized: `Sapporo`), or `null`. It has no `population`.
+  `name` follows `lang` as for places, from the names the record has in
+  `ja`, `en`, `ko` and Chinese; few records in Japan have them.
+- `attribution` and `license` are those of **the POIs returned**, not of
+  the whole file: Overture's credit always, then the credit of each dataset
+  the results came from, as Overture words it (`Data from Meta. Available
+  under CDLA Permissive 2.0.`). A result from Foursquare adds Foursquare's
+  copyright line and its NOTICE, under Apache-2.0; one from AllThePlaces adds
+  CC0-1.0. Show them with the results.
+- `countries` filters POIs as it does places (only `JP` has any); `prefer`
+  does not apply to them, since a POI file is one country's.
+- With `types=place,poi` both lookups run at once and the lists are merged:
+  the leading exact matches of each first (places', then POIs'), then a
+  place and a POI in turn. Their ranks are not on one scale, so neither list
+  can push the other out. Results carry `type` (`place` or `poi`), the
+  response `dataset` for places and `pois_dataset` for POIs, and
+  `attribution` the credits of both.
+- An exact match is promoted with 0.8 of the best prefix match's rank, not
+  0.5: `新宿` is exactly the name of two minor historic sites, at 0.66 of
+  新宿御苑前駅.
+- The answer cache keys POI answers by both manifests' ETags and `types`;
+  place-only answers keep the key they had.
+
+**Ranking.** Shops have no population or names in many languages, so the
+prior is the source's confidence (0 to 1), plus 1 for a landmark (stations,
+airports, museums, stadiums, malls, department stores, universities), 0.5 for
+a facility (parks, hotels, hospitals, temples and shrines, historic sites,
+libraries), 0.25 for a brand Wikidata knows (a chain), and 0.25 less for a
+company or contractor, a parking lot or a record with no category.
+Overture has not conflated its datasets in Japan (every record has one), so
+the number of sources says nothing and is not used.
+
+Measured from files on disk (`node scripts/measure-cost.mjs
+build/pois-v1/manifest.json`), every prefix of 18 queries (102 keystrokes:
+`スタバ`, `東京タワー`, `マクドナルド`, `starbucks`, `tokyo station`, …): 10.7
+range reads at the mean (p50 11, p99 22), 2.6 round trips (p99 5), 3.2
+chunks fetched on a miss in the first pass. `types=place,poi` adds these
+reads to the place lookup's, in the same round trips.
+
+What `types=poi` gives (first results, `lang=ja`):
+
+| Query | First results |
+|---|---|
+| `東京タワ` | 東京タワー (observatory, 港区), 東京タワーと東京スカイツリーの中間地近辺, 東京タワーズ |
+| `東京タワー` | 東京タワー (observatory), 東京タワー (historic_site, 港区), … |
+| `スターバックス` | Starbucks branches that Microsoft calls `shopping_mall`, `park` and `resort` first (イオンモール佐久平店, 葛西臨海公園店, JR桃谷駅店); the exact スターバックス records after them |
+| `スタバ` | the two records named exactly スタバ (神戸市), then スタバイオンモール, … |
+| `セブン` | セブンパークアリオ柏, セブンパーク天美, セブンタウンせんげん台 (shopping malls) |
+| `マクドナルド` | マクドナルド (meta, many records named so), then the branches |
+| `渋谷` | 渋谷区立松濤美術館, 渋谷マルイ, 渋谷フクラス, … (no 渋谷駅 record exists) |
+| `新宿` | 新宿御苑前駅, 新宿歴史博物館, 新宿ミロード |
+| `羽田` | 羽田空港 新整備場, 羽田空港anaサテライト, 羽田空港 航空貨物ターミナル |
+| `イオン` | イオン (shopping_mall, 由利本荘市), then AllThePlaces' イオンモール |
+| `ユニクロ` | ユニクロ Kitte博多店, ユニクロ 原宿 (malls by category), then ユニクロ |
+| `ラーメン` | ラーメン大学城北キャンパス (a restaurant Meta calls a university), ラーメン博物館 |
+| `lawson` | ローソン (AllThePlaces, `en`: Lawson) |
+| `tokyo tower` | two minor records named "Tokyo Tower": the tower has no English name |
+
+The data's own problems are listed in
+[sources/overture-places/README.md](sources/overture-places/README.md#caveats).
+
+**Foursquare's NOTICE.** Results from Foursquare's data are distributed under
+the Apache License 2.0, and Foursquare asks that an API include its NOTICE in
+its developer documentation; it is
+[sources/overture-places/NOTICE-foursquare.txt](sources/overture-places/NOTICE-foursquare.txt):
+"© 2026 Foursquare Labs, Inc. All rights reserved. The Foursquare OS Places
+dataset (the “Data”) is licensed under the Apache License, Version 2.0…".
+
 ### `GET /files/<key>`
 
 The object itself, with `Range` support: 206 for a range, 416 for one past the
@@ -500,6 +605,24 @@ v3/countries/XX.mokuji     one file per country, for prefer= (not yet built into
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
+pois-v1/manifest.json      the POI collection POIS_MANIFEST names (types=poi)
+pois-v1/JP.mokuji          Overture Places in Japan, 213 MiB, with JP as its region
+pois-v1/sources.lock.json  what the POI build read
+pois-v1/attribution.json   credits for the datasets the POI build used
+```
+
+POI versions are numbered apart from place-name versions (`pois-vN`, from
+`pipeline/build.py indexes/pois-jp.json --out build/pois-vN`), so either can
+change without the other. `JP.mokuji` is under Wrangler's 300 MiB limit:
+
+```sh
+V=pois-v1
+pnpm exec wrangler r2 object put reearth-places/$V/JP.mokuji --file build/$V/JP.mokuji \
+  --content-type application/octet-stream --remote
+for f in sources.lock.json attribution.json manifest.json; do   # manifest last
+  pnpm exec wrangler r2 object put reearth-places/$V/$f --file build/$V/$f \
+    --content-type application/json --remote
+done
 ```
 
 Each version is the output of

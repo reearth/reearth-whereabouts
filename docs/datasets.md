@@ -2,7 +2,9 @@
 
 Status: the GeoNames source, the pipeline, the schemas and the `places-world`
 index definition exist and have built v1 and, with the ranking below, v2
-(2026-10-01; v2 is not uploaded yet). The other sources in
+(2026-10-01; v2 is not uploaded yet). Overture Places, for Japan, and the
+`pois-jp` index have built pois-v1 ([POI indexes](#poi-indexes),
+2026-10-02, not uploaded yet). The other sources in
 [First sources](#first-sources) are still proposals.
 
 Re:Earth Places builds its search indexes from open data. This document fixes
@@ -42,10 +44,14 @@ sources/
     fetch.py             download into work/<id>/, write fetch.lock.json
     normalize.py         upstream format → work/<id>/records.ndjson.gz
     sample.ndjson        a few records, checked by CI
+  overture-places/       the same, plus LICENSE-*.pdf, ATTRIBUTION.pdf and
+                         NOTICE-foursquare.txt for the datasets it gathers
 indexes/
   places-world.json      which sources, tokenizer, shard rule, license family
+  pois-jp.json           the POI index of Japan
 pipeline/
   build.py               records → corpora → mokuji files, manifest, lock, credits
+  pois.py                the same for a POI index, with its own prior
   policy.py              which names are indexed, and the ranking prior
   shard.py               the continent rule
   mokuji.py, tools.json  the mokuji CLI, built at a pinned commit
@@ -62,6 +68,9 @@ CONTRIBUTING.md
 
 Scripts are Python 3 with the standard library only, and stream their input:
 GeoNames alone is 2.6 GB unzipped. `work/` and `build/` are ignored by git.
+One exception: `sources/overture-places/fetch.py` reads GeoParquet with
+DuckDB, installed into a virtualenv under `work/`, and writes NDJSON that the
+rest reads with the standard library.
 
 ## `source.json`
 
@@ -97,7 +106,15 @@ GeoNames alone is 2.6 GB unzipped. `work/` and `build/` are ignored by git.
   published coverage table.
 - `fetch` lists every file a build reads, including the small ones: GeoNames'
   `countryInfo.txt` is what the continent shard rule reads, and `readme.txt`
-  is where GeoNames states its license.
+  is where GeoNames states its license. A source read from a release whose
+  file names change (Overture) lists the catalog it finds them in, and its
+  `fetch.lock.json` the files.
+- `datasets` is for a source that gathers datasets under licenses of their
+  own, and says so per record (Overture Places): each dataset as records name
+  it, its license, its credit line as the source words it, a one-letter
+  `code`, and `notice`, the NOTICE file its license asks to be passed on.
+  Every license there must be in the index's family too. How the codes reach
+  the API is under [POI indexes](#poi-indexes).
 
 ## Intermediate records
 
@@ -160,6 +177,13 @@ following `schema/record.schema.json`:
 - `links` carries cross-source identifiers such as Wikidata QIDs, which is how
   later sources add names to earlier ones. Merging duplicates (conflation) is
   a pipeline step, not a source's.
+- A POI source adds what it has instead of `importance`: `confidence` (0 to
+  1, the source's), `category_path` (the category and its ancestors in the
+  source's taxonomy, root first: `food_and_drink`, `restaurant`,
+  `japanese_restaurant`), `brand` (`name`, `wikidata`), `address`
+  (`freeform`, `locality`, `region`, `postcode`, as the source gives them)
+  and `sources`, the datasets the record came from with their licenses
+  (`{ "dataset": "Foursquare", "license": "Apache-2.0", "record_id": "…" }`).
 
 ## Index definitions
 
@@ -198,7 +222,8 @@ measurement, and left out of the manifest. `planet` also builds every
 shard's documents as one file, for queries about no place in particular,
 and `country_files` each country's documents as a file of its own, for
 queries that prefer a country (below). `build` holds the `mokuji build`
-parameters.
+parameters. `"payload": "poi"` makes a POI index, with keys of its own
+([POI indexes](#poi-indexes)).
 
 ### Code files
 
@@ -503,6 +528,132 @@ NA 109.9, +1.1%; SA 23.4, +0.7%; AF 45.5, +0.3%; OC 11.5, +0.5%; AN 1.1,
 +4.4%. JP is 8.9 MB (+0.4%), the code file 653 KB (+29%), the planet 572 MB
 (546 MiB, 4% more than v2's 525 MiB).
 
+## POI indexes
+
+Shops, restaurants, stations and landmarks are POIs. They are built into
+files of their own, never into the place-name shards: Japan alone has 2.6
+million, eight times its GeoNames places, and `セブン` or `渋` would complete to
+convenience stores. `indexes/pois-jp.json`:
+
+```json
+{
+  "id": "pois-jp",
+  "sources": ["overture-places"],
+  "tokenizer": "name-list",
+  "shard": "country",
+  "license_family": "permissive",
+  "payload": "poi",
+  "countries": ["JP"],
+  "min_confidence": 0.3,
+  "exclude_categories": ["rental_kiosk", "atm", "package_locker"],
+  "dedupe": true,
+  "build": { "docs_per_payload_block": 256, "completions": "1024,16384,20" }
+}
+```
+
+`"payload": "poi"` hands the build to `pipeline/pois.py`, which writes one
+file per country (`"shard": "country"`) with that country as its region, and
+a manifest of its own, `build/pois-vN/manifest.json`, which the Worker reads
+as `POIS_MANIFEST` (README, [POIs](../README.md#pois)). A manifest of its own
+rather than a key in the places manifest, so that POIs are versioned apart:
+Overture releases monthly, GeoNames changes daily and is rebuilt when the
+ranking changes, and neither should need the other rebuilt. It is a plain
+mokuji collection, which mokuji.js can read in a browser too.
+
+- `countries` keeps records in these countries, `min_confidence` drops
+  records Overture is unsure of (53,826 below 0.3), and `exclude_categories`
+  drops records with one of these in their category path: 163,299 vending
+  machines (`rental_kiosk`), 63,214 ATMs and 15,359 parcel lockers, which
+  would fill `セブン`, `サントリー` or `ローソン` (241,857 in all).
+- `dedupe` keeps the best-ranked of the records with the same name, folded
+  (NFKC, case, spaces), in the same cell of 0.001° (about 110 m by 90 m):
+  2,194 in Japan. Records of one place in two cells are not caught, nor
+  copies with different names; Overture has not conflated its datasets in
+  Japan, and conflating them is a step of its own.
+- Names: the display name, its `ja` and `en` names and abbreviations in one
+  document, everything else (the brand's name, `official` and `alternate`
+  names, other languages) in a second at a quarter of the rank, as for places
+  (`policy.split_names`, with Japanese as the country's language). Labels are
+  `policy.labels`, as for places.
+
+**The prior** (`pois.rank`) is the confidence, plus 1 for a landmark
+(`airport`, `train_station`, `metro_station`, `stadium_arena`, `museum`,
+`zoo`, `aquarium`, `amusement_park`, `castle`, `observatory`, `shopping_mall`,
+`department_store`, `college_university`, `national_park`,
+`exhibition_and_trade_fair_venue`, and their children), 0.5 for a facility
+(parks, hotels, resorts, hospitals, places of worship, historic and memorial
+sites, bus stations, town halls, libraries, onsen, mountains, beaches, lakes,
+waterfalls, islands, gardens, cinemas, theatres, event venues, visitor
+centres, lighthouses), 0.25 for a brand with a Wikidata id, and −0.25 for a
+business with nothing to visit (`services_and_business`: companies,
+contractors), a parking lot (三井のリパーク alone is 30,000, named by block) or
+a record with no category; times 1,000. A station at 0.7 (1,700) outranks a
+chain store at 0.99 (1,240), which outranks an unbranded shop at 0.99 (990).
+In Japan: 47,052 landmarks, 221,663 facilities, 1,913,105 shops and others,
+379,198 low, 55,504 with no category. The number of sources would be a better
+signal than any of these where datasets are conflated; in Japan every record
+has one.
+
+The tiers trust the category, and some datasets' categories are wrong
+(Microsoft's Starbucks branches are `shopping_mall`, `park`, `resort` and
+`pharmacy`), so a wrong landmark category lifts a shop. Wikidata ids or
+OpenStreetMap tags would be better evidence of a landmark; neither is in
+Overture's places.
+
+**The payload** is the place payload with the population empty, then three
+columns:
+
+```
+names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes
+```
+
+`category` is the taxonomy's primary category, `city` the address's
+locality (or region), and `codes` the record's attribution codes. Ten
+columns tell a POI payload from a place payload (seven, or eight in a code
+file or the planet), so the Worker's completion code reads both.
+
+**Per-record attribution.** Overture gathers datasets under three licenses,
+and says per record which (`sources`). The credit a response carries should be
+that of what it returns, not of every dataset in the file: a result from Meta
+needs no Foursquare NOTICE. So:
+
+- `source.json` lists the source's datasets under `datasets`, each with a
+  one-letter code: `o` Overture (its own confidence, on every record), `m`
+  Meta, `s` Microsoft, `p` PinMeTo, `k` Krick, `r` RenderSEO, `d` DAC, `b`
+  BrightQuery (CDLA-Permissive-2.0), `f` Foursquare (Apache-2.0), `a`
+  AllThePlaces (CC0-1.0).
+- A record's `codes` column is its datasets' codes, sorted (`mo`, `fo`,
+  `ao`). A record from a dataset not listed, or under another license than
+  listed, is left out and counted, so that nothing is published without its
+  credit (none in release 2026-09-23.1).
+- The file's metadata carries each code's credit and license in `attrs`
+  (SPEC.md §6; `mokuji build --meta attribution.f=…`, `license.f=…`,
+  `notice.f=…`), so the credits travel with the file and a reader needs
+  nothing else. The file's own `attribution` and `license` are all of them,
+  for a reader that does not look at the codes (mokuji.js, the CLI).
+- The Worker answers with Overture's credit and the credit of each code among
+  the results it returns, and their licenses (`src/dataset.js`,
+  `poiCredits`). Foursquare's credit names its NOTICE, which the README
+  links as Foursquare asks of an API.
+
+SPEC.md §6 suggests keeping sources that are credited differently in separate
+files. That would be three files of Japan, and every query would read all
+three; a record's credit is one more short column instead. All three licenses
+are in the `permissive` family, and CI checks every dataset's license against
+the index's family as it does the source's.
+
+pois-v1, from release 2026-09-23.1 on an M-series Mac: `build.py` took
+2 minutes (1:45 reading the records twice, for `dedupe`; 20 seconds for the
+sort and `mokuji build`), peaking at 600 MB in Python and 3.6 GB in `mokuji
+build`. `JP.mokuji` is 2,837,470 documents of 2,616,522 POIs, 222.9 MB
+(213 MiB), against 8.9 MB for Japan's places. Of that, category, city and
+codes take 29.6 MB (15%; city alone 16.0 MB), labels 0.3 MB, and the id
+73.9 MB (33%): a GERS id is a random UUID, which does not compress, and the
+`overture-places:` prefix only 2.4 MB of it. The id is what the response's
+`source` is and what tells a POI's two documents apart; leaving it out of
+the payload would need another way to do both. 2,485,323 POIs have a city,
+77,168 a `ja` label and 61,680 an `en` one (AllThePlaces' only).
+
 ## What a build publishes
 
 Each build is immutable and lives under its own prefix in the `reearth-places`
@@ -606,6 +757,7 @@ commercial or not, with a credit line as the only obligation.
 | id | What | Status |
 |---|---|---|
 | `geonames` | 13.47M features, 12.85M of them in `places-world`; alternate names | in `sources/geonames`; v1 built from it. v0 was built in the mokuji repository with `demo/poi/geonames.py`, `sort` and `mokuji build` (`demo/web/README.md`, "Shards") |
+| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 built from release 2026-09-23.1 |
 | `jp-abr` | アドレス・ベース・レジストリ | measured for Tokyo in mokuji `demo/addresses` |
 | `jp-postal` | 日本郵便 KEN_ALL | measured in mokuji `demo/postal` |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
