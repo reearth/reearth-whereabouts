@@ -32,6 +32,13 @@
     },
     "dedupe": { "type": "boolean", "description": "Keep one of the records with the same name within about 100 m (pipeline/pois.py)." },
     "compact_ids": { "type": "boolean", "description": "Write `<source>:<uuid>` ids as the UUID in base64url, with the prefix in the file's metadata (`id_prefix`), for the reader to put back (pipeline/pois.py)." },
+    "anchors": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+      "description": "Sources whose features say where a landmark is, read to find its misplaced copies and not indexed (pipeline/pois.py, docs/datasets.md \"Misplaced copies\")."
+    },
+    "chains": { "type": "boolean", "description": "Give no landmark bonus to a chain's branch filed as a mall or department store, chains being told by the brand field (pipeline/pois.py, docs/datasets.md \"Chains\")." },
     "categories": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },

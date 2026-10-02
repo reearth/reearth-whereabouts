@@ -153,6 +153,9 @@ def main():
                 for d in sources[s].get("datasets", []):
                     if d["license"] not in allowed:
                         problems.append(f"{where}: {s} dataset {d['dataset']} is {d['license']}, outside the {index.get('license_family')} family")
+        for s in index.get("anchors", []):
+            if s not in sources:
+                problems.append(f"{where}: no anchor source {s}")
         if index.get("payload") == "poi" and index.get("shard") != "country":
             problems.append(f"{where}: a POI index is built a file per country (\"shard\": \"country\")")
 

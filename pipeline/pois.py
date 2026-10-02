@@ -9,6 +9,9 @@ by build.py's place-name path. It reads the same intermediate records, but:
 - a prior made from what a POI source has (confidence, category, brand), as
   places have no population or name counts to rank by (`rank`);
 - records with the same name within about 100 m are one (`dedupe_key`);
+- a chain's branch filed as a mall earns no landmark bonus (`Chains`), and a
+  landmark's misplaced copy, far from where another source (GeoNames) has a
+  feature of its name, is lowered (`misplaced_copies`);
 - the payload adds category, city and the record's attribution codes, which
   say which of the source's datasets a result came from, so that a response
   carries the credits of the records it returns (docs/datasets.md, "POI
@@ -31,6 +34,7 @@ colon in it is written out already, as every id was in pois-v1.
 import base64
 import datetime
 import json
+import math
 import os
 import pathlib
 import re
@@ -149,6 +153,51 @@ EATERY = re.compile(
 STORES = {"department_store", "shopping_mall"}
 _TRAILING = re.compile(r"\s*[(\[<（【［〈][^()\[\]<>（）【】［］〈〉]*[)\]>）】］〉]\s*$")
 
+# Misplaced copies (docs/datasets.md, "Misplaced copies"). Meta has a famous
+# landmark's name at places where people checked in to it: 仙台駅 at 13
+# points, the best-confidence one (0.96) in さいたま市, 新大阪駅 in 長岡京市,
+# 羽田空港 in 川越市 and 岡山市. Confidence cannot tell such a copy from the
+# place, so the place is found in another source: a GeoNames feature of the
+# same name (an anchor) says where the landmark is. A landmark record of
+# that name within CONFIRM_KM of an anchor is the place; one more than
+# COPY_KM from every anchor and from every record so confirmed is a copy,
+# when there are at least MIN_COPIES of them for the name. A name copied
+# once is left alone: about a sixth of the measured lone copies were real
+# namesakes GeoNames does not have (永山駅 in 多摩市, 荒井駅 in 仙台市,
+# 御厨駅 in 磐田市). A name GeoNames does not have is left alone too. A copy
+# is lowered, not dropped, so that a record wrongly taken for one still
+# completes when typed in full.
+CONFIRM_KM = 3
+COPY_KM = 5
+MIN_COPIES = 2
+STATION_NODES = {"train_station", "metro_station"}
+STATION_FEATURES = {"S.RSTN", "S.RSTNQ", "S.MTRO", "S.STNM"}
+# Landmarks that are many places by one name: a university's campuses, a
+# chain's malls and department stores, a hall's venues.
+COPY_SKIP = {"college_university", "shopping_mall", "department_store", "exhibition_and_trade_fair_venue"}
+_ANCHOR_FOLD = str.maketrans({"ヶ": "ケ", "ヵ": "カ"})
+_STATION_TAIL = re.compile(r"(?:駅|站|えき|ステーション|station|sta\.|eki)$")
+
+# Chains (docs/datasets.md, "Chains"). A chain's branch is not a landmark,
+# even where a dataset files it as a mall (ユニクロ 原宿, セブンーイレブン
+# 博多区博多駅前3丁目站). Which brands are chains comes from the records'
+# brand field, not from a list of names: a brand on CHAIN_MIN records or
+# more, most of them shops or restaurants (CHAIN_ROOTS). The name a chain's
+# branches are written with is the longest prefix at least half of its
+# records' names share (ユニクロ for the brand Uniqlo), so a branch without
+# the brand field is found by its name (Chains.branch). A chain with at least CHAIN_STORES
+# of its records malls or department stores (イオン) runs malls; one of
+# its records named with no branch marker (イオンモール常滑) is a mall and
+# keeps the bonus.
+CHAIN_MIN = 20
+CHAIN_ROOTS = {"shopping", "food_and_drink"}
+CHAIN_STORES = 0.1
+CHAIN_PREFIX_MIN = 3
+# A prefix that is a company's legal form, not a chain's name.
+_LEGAL = ("株式会社", "有限会社", "合同会社", "(株)")
+_BRANCH = re.compile(r"(?:店|支店|号店|売場|売り場|ショップ|store|shop)(?:$|[\s(（])")
+_CHAIN_FOLD_DROP = set(" \t　-‐‑–—―ーｰ・·")
+
 
 def category_path(record):
     return record.get("category_path") or ([record["category"]] if record.get("category") else [])
@@ -191,36 +240,210 @@ def shop_name(name, record, node):
     return bool(EATERY.search(name)) and "museum" not in category_path(record)
 
 
-def tier_bonus(record, code):
+def tier_bonus(record, code, chains=None, copy=False):
     """The tier's share of the prior, and why: the landmark and facility
     bonus needs a category the record's dataset is trusted for, or a name
-    that agrees with it, and a name that is not a shop's. Low and unknown
-    records are lowered whatever their dataset."""
+    that agrees with it, and a name that is not a shop's. A landmark that is
+    a chain's branch (`chains`, a Chains) earns none, and one that is a
+    misplaced copy (`copy`, from misplaced_copies) is lowered as a low
+    record is. Low and unknown records are lowered whatever their dataset."""
     t, node = tier_node(record)
     if t not in ("landmark", "facility"):
         return TIER.get(t, 0.0), t
     name = head(record["name"])
     if shop_name(name, record, node):
         return 0.0, f"{t}, named as a shop"
-    if set(code or "") & CATEGORY_TRUSTED or name_agrees(name, node):
-        return TIER[t], t
-    return 0.0, f"{t}, category alone"
+    if not (set(code or "") & CATEGORY_TRUSTED or name_agrees(name, node)):
+        return 0.0, f"{t}, category alone"
+    if t == "landmark" and chains is not None and chains.branch(record, node):
+        return 0.0, f"{t}, a chain's branch"
+    if t == "landmark" and copy:
+        return TIER["low"], f"{t}, misplaced copy"
+    return TIER[t], t
 
 
-def rank(record, code=None):
+def rank(record, code=None, chains=None, copy=False):
     """The prior: confidence (0 to 1), plus 1 for a landmark (stations,
     airports, museums, malls...), 0.5 for a facility (parks, hotels,
     hospitals, temples...) where the category is to be trusted (tier_bonus),
     0.25 for a brand Wikidata knows (a chain), and 0.25 less for a business
-    with nothing to visit or no category; times 1,000. A station at 0.7
-    confidence (1,700) outranks a chain store at 0.99 (1,240), which
-    outranks an unbranded shop at 0.99 (990). `code` is the record's
-    attribution codes (`codes`)."""
+    with nothing to visit or no category, or a landmark's misplaced copy;
+    times 1,000. A station at 0.7 confidence (1,700) outranks a chain store
+    at 0.99 (1,240), which outranks an unbranded shop at 0.99 (990). `code`
+    is the record's attribution codes (`codes`); `chains` and `copy` as for
+    tier_bonus."""
     score = record.get("confidence", 0.5)
-    score += tier_bonus(record, code)[0]
+    score += tier_bonus(record, code, chains, copy)[0]
     if (record.get("brand") or {}).get("wikidata"):
         score += BRAND
     return max(0, int(round(1000 * score)))
+
+
+def chain_fold(s):
+    """A name as chains compare it: NFKC, case, and no spaces, dashes or
+    middle dots, which branches write every way (セブン-イレブン,
+    セブンーイレブン, セブンイレブン)."""
+    return "".join(c for c in unicodedata.normalize("NFKC", s).casefold() if c not in _CHAIN_FOLD_DROP)
+
+
+MALL_WORDS = tuple(dict.fromkeys(chain_fold(w) for w in HEADS["shopping_mall"].split()))
+
+
+class Chains:
+    """Chains, from the brand field of every record kept (`add`, then
+    `finish`)."""
+
+    def __init__(self):
+        self._stats = {}  # brand: [records, malls and department stores, shops and restaurants, Counter of names]
+        self.chains = {}  # brand: (records, runs malls)
+        self.prefixes = {}  # folded prefix: brand
+
+    def add(self, record):
+        brand = (record.get("brand") or {}).get("name")
+        if not brand:
+            return
+        s = self._stats.get(brand)
+        if s is None:
+            s = self._stats[brand] = [0, 0, 0, Counter()]
+        path = category_path(record)
+        s[0] += 1
+        s[1] += bool(set(path) & STORES)
+        s[2] += bool(path and path[0] in CHAIN_ROOTS)
+        s[3][chain_fold(record["name"])[:16]] += 1
+
+    def finish(self):
+        for brand, (n, stores, retail, names) in self._stats.items():
+            if n < CHAIN_MIN or retail * 2 < n:
+                continue
+            self.chains[brand] = (n, stores >= CHAIN_STORES * n)
+            prefix = None
+            for length in range(16, CHAIN_PREFIX_MIN - 1, -1):
+                top = Counter()
+                for name, c in names.items():
+                    if len(name) >= length:
+                        top[name[:length]] += c
+                if top:
+                    p, c = top.most_common(1)[0]
+                    if c * 2 >= n:
+                        prefix = p
+                        break
+            if prefix and not prefix.startswith(_LEGAL):
+                other = self.prefixes.get(prefix)
+                if other is None or self.chains[other][0] < n:
+                    self.prefixes[prefix] = brand
+        self._stats = None
+        return self
+
+    def of(self, record):
+        """(brand, the rest of the name after the chain's prefix) of the
+        chain a record's name starts with; else (brand, None) when its brand
+        field names a chain; else None."""
+        folded = chain_fold(record["name"])
+        for length in range(min(len(folded), 16), CHAIN_PREFIX_MIN - 1, -1):
+            b = self.prefixes.get(folded[:length])
+            if b:
+                return b, folded[length:]
+        brand = (record.get("brand") or {}).get("name")
+        if brand in self.chains:
+            return brand, None
+        return None
+
+    def branch(self, record, node):
+        """Whether a mall or department store record is a chain's branch:
+        named as one (…店, …ショップ, … store) and a chain's by its name or
+        its brand field, or named after a chain that does not run malls and
+        not named as a mall (ニトリモール宮崎 is one, ユニクロ 原宿 is not). A
+        record of a chain by its brand field alone is a branch only when
+        named as one: on a mall the field is often a tenant's (アトレ川崎
+        under Lush, 飯田橋メトロピア under Uniqlo)."""
+        if node not in STORES:
+            return False
+        found = self.of(record)
+        if found is None:
+            return False
+        brand, rest = found
+        if _BRANCH.search(head(record["name"])):
+            return True
+        if rest is None or self.chains[brand][1]:
+            return False
+        return not any(w in rest for w in MALL_WORDS)
+
+
+def anchor_key(name, station):
+    """A name as anchors are matched: NFKC, case, ヶ as ケ, no spaces, dots
+    or hyphens, no leading JR; a station's without its 駅 (站, Station, Eki),
+    and marked as a station's. A trailing part in parentheses is kept, so
+    that 川崎駅 (秋田県), a namesake Wikipedia's title tells apart, is not
+    川崎駅."""
+    s = unicodedata.normalize("NFKC", name).casefold().translate(_ANCHOR_FOLD)
+    s = "".join(c for c in s if not c.isspace() and c not in "・·-‐")
+    if s.startswith("jr"):
+        s = s[2:]
+    if station:
+        s = _STATION_TAIL.sub("", s)
+        return "駅:" + s if s else None
+    return s or None
+
+
+def km(lat1, lon1, lat2, lon2):
+    la1, lo1, la2, lo2 = map(math.radians, (lat1, lon1, lat2, lon2))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 12742 * math.asin(math.sqrt(min(1.0, h)))
+
+
+def read_anchors(path, countries, languages):
+    """{(country, anchor_key): [(lat, lon)]} of a GeoNames records file's
+    features in `countries` other than populated places and administrative
+    divisions, by their current names with no language, in English or in
+    the country's language (`languages`), transliterations aside."""
+    import gzip  # noqa: PLC0415
+    anchors = {}
+    needles = [f'"country":"{c}"' for c in countries]
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            if not any(n in line for n in needles):
+                continue
+            g = json.loads(line)
+            category = g.get("category", "")
+            if g.get("country") not in countries or not category or category[0] in "PA":
+                continue
+            station = category in STATION_FEATURES
+            langs = {None, "en", languages.get(g["country"])}
+            keys = set()
+            for n in g["names"]:
+                if policy.current(n) and not n.get("transliterated") and n.get("lang") in langs:
+                    k = anchor_key(n["name"], station)
+                    if k:
+                        keys.add(k)
+            for k in keys:
+                anchors.setdefault((g["country"], k), []).append((g["lat"], g["lon"]))
+    return anchors
+
+
+def misplaced_copies(candidates, anchors):
+    """The ids among `candidates`, (id, country, anchor_key, lat, lon) of
+    landmark records, that are misplaced copies (CONFIRM_KM, COPY_KM,
+    MIN_COPIES), and how many names had them."""
+    groups = {}
+    for c in candidates:
+        groups.setdefault((c[1], c[2]), []).append(c)
+    copies, names = set(), 0
+    for key, group in groups.items():
+        points = anchors.get(key)
+        if not points:
+            continue
+        confirmed, far = [], []
+        for c in group:
+            d = min(km(c[3], c[4], lat, lon) for lat, lon in points)
+            if d <= CONFIRM_KM:
+                confirmed.append(c)
+            elif d > COPY_KM:
+                far.append(c)
+        far = [c for c in far if all(km(c[3], c[4], o[3], o[4]) > COPY_KM for o in confirmed)]
+        if len(far) >= MIN_COPIES:
+            copies.update(c[0] for c in far)
+            names += 1
+    return copies, names
 
 
 def compact_id(record_id, prefix):
@@ -308,17 +531,48 @@ def build(definition, args, binary, mokuji_info, sources):
             return False
         return True
 
-    # Pass 1: the best record of every name and cell.
+    # Pass 1: the best record of every name and cell, the chains, and the
+    # landmarks that may be misplaced copies.
     best = {}
-    if dedupe:
-        for seq, record in enumerate(read_records(records_path)):
-            if not kept(record):
-                continue
+    chains = Chains() if definition.get("chains") else None
+    anchor_sources = definition.get("anchors", [])
+    candidates = []
+    for seq, record in enumerate(read_records(records_path)):
+        if not kept(record):
+            continue
+        code = codes(record, datasets)
+        if dedupe:
             key = hash(dedupe_key(record))
-            r = rank(record, codes(record, datasets))
+            r = rank(record, code)
             if key not in best or r > best[key][0]:
                 best[key] = (r, seq)
-        counts.clear()
+        if chains is not None:
+            chains.add(record)
+        if anchor_sources:
+            t, node = tier_node(record)
+            if t == "landmark" and node not in COPY_SKIP and tier_bonus(record, code)[0] == TIER["landmark"]:
+                k = anchor_key(record["name"], node in STATION_NODES)
+                if k:
+                    candidates.append((seq, record["country"], k, record["lat"], record["lon"]))
+    counts.clear()
+    if chains is not None:
+        chains.finish()
+        counts["chains"] = len(chains.chains)
+        counts["chains running malls"] = sum(1 for _, malls in chains.chains.values() if malls)
+    copies = set()
+    anchor_files = []
+    for a in anchor_sources:
+        path = work / a / "records.ndjson.gz"
+        anchors = read_anchors(path, wanted or {c for _, c, *_ in candidates}, languages)
+        found, names = misplaced_copies(candidates, anchors)
+        copies |= found
+        counts[f"names with misplaced copies ({a})"] = names
+        anchor_files.append({"source": a, "file": f"{a}/records.ndjson.gz", "sha256": sha256(path), "bytes": path.stat().st_size,
+                             "fetch": json.loads((work / a / "fetch.lock.json").read_text()),
+                             "anchors": len(anchors)})
+    t_pass1 = time.time() - t0
+    print(f"pass 1 ({t_pass1:.0f} s): {len(copies)} misplaced copies, "
+          f"{len(chains.chains) if chains else 0} chains", file=sys.stderr)
 
     files = {}
     docs = Counter()
@@ -334,7 +588,8 @@ def build(definition, args, binary, mokuji_info, sources):
             counts["dropped: dataset not in source.json"] += 1
             continue
         country = record["country"]
-        r = rank(record, code)
+        copy = seq in copies
+        r = rank(record, code, chains, copy)
         labels = policy.labels(record)
         main, other = policy.split_names(record, languages.get(country))
         brand = policy.clean((record.get("brand") or {}).get("name", ""))
@@ -357,7 +612,7 @@ def build(definition, args, binary, mokuji_info, sources):
             docs[country] += 1
             counts["documents for other names"] += 1
         counts["kept"] += 1
-        counts[f"tier: {tier_bonus(record, code)[1] or 'shop or other'}"] += 1
+        counts[f"tier: {tier_bonus(record, code, chains, copy)[1] or 'shop or other'}"] += 1
         for c in code:
             counts[f"code: {c}"] += 1
         if labels:
@@ -437,6 +692,8 @@ def build(definition, args, binary, mokuji_info, sources):
         "files": json.loads((work / source["id"] / "fetch.lock.json").read_text()),
         "records": [{"source": source["id"], "file": f"sources/{dst.name}", "sha256": sha256(dst),
                      "bytes": dst.stat().st_size, "count": normalize.get("records")}],
+        # Read to find misplaced copies, not indexed: nothing of them is in the file.
+        "anchors": anchor_files,
         "counts": dict(counts),
         "segments": {c: {"documents": docs[c], "bytes": (out / f"{c}.mokuji").stat().st_size} for c in countries},
     }
