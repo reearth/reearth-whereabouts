@@ -546,6 +546,7 @@ convenience stores. `indexes/pois-jp.json`:
   "countries": ["JP"],
   "min_confidence": 0.3,
   "exclude_categories": ["rental_kiosk", "atm", "package_locker"],
+  "exclude_names": ["atm", "package_locker"],
   "dedupe": true,
   "compact_ids": true,
   "anchors": ["geonames"],
@@ -569,6 +570,9 @@ mokuji collection, which mokuji.js can read in a browser too.
   drops records with one of these in their category path: 163,299 vending
   machines (`rental_kiosk`), 63,214 ATMs and 15,359 parcel lockers, which
   would fill `セブン`, `サントリー` or `ローソン` (241,857 in all).
+- `exclude_names` drops records whose name says they are an ATM or a parcel
+  locker under some other category (below, "Named exclusions"; from
+  pois-v5).
 - `dedupe` keeps the best-ranked of the records with the same name, folded
   (NFKC, case, spaces), in the same cell of 0.001° (about 110 m by 90 m):
   2,194 in Japan. Records of one place in two cells are not caught, nor
@@ -607,6 +611,74 @@ and get no bonus, and 137 are misplaced copies and are lowered as low
 records are (below), which leaves 45,874 with the bonus. The
 number of sources would be a better signal than any of these where datasets
 are conflated; in Japan every record has one.
+
+### Named exclusions
+
+`exclude_categories` drops what is filed as an ATM, a vending machine or a
+parcel locker, but not what is one and filed as something else. pois-v4
+answered `セブン` near Shibuya with セブン銀行ATM セブン-イレブン 渋谷中央街店
+共同出張所 first, 153 m away, above the store itself: Microsoft files a
+convenience store's ATM booth as the store (`convenience_store`), or as the
+supermarket, mall or station it stands in, and Meta files PUDO and Amazon
+lockers as the pharmacy or grocery they stand in. From pois-v5,
+`"exclude_names": ["atm", "package_locker"]` drops them by name, with the
+same intent as the categories (`pois.NAMED_KINDS`, on the name folded by
+NFKC and case):
+
+- **ATMs**: a name with 共同出張所 (a bank's ATM booth in a shop: "joint
+  branch office"), キャッシュコーナー, or ATM as a word (not inside one:
+  treatment, atmosphere, oatmeal) together with a word for a bank,
+  a branch or a corner (銀行, バンク, bank, 郵便局, ゆうちょ, イーネット, 出張所,
+  支店, コーナー, corner, JA).
+- **Parcel locker networks**: PUDOステーション, Amazon ロッカー (Amazon
+  Locker), 楽天BOX, 宅配ロッカー, はこぽす.
+
+Measured in release 2026-09-23.1, among the records kept before (confidence
+0.3 or more, not excluded by category), before dedupe: 1,855 ATMs, 1,824 of
+them Microsoft's (1,665 as `convenience_store`, the rest as shops, malls,
+banks, bus stations; every one named セブン銀行ATM … 共同出張所 or 銀行ATM |
+イーネット … 共同出張所), 26 Meta's, 4 Foursquare's and one AllThePlaces'
+(りそな銀行谷町出張所無人ATM, ゆうちょ銀行ATM 西浅草郵便局 as a post office,
+三菱UFJ銀行 ATMコーナー 門戸, 札幌丸井内郵便局 丸井今井札幌本店大通館１階ＡＴＭ);
+and 63 parcel lockers, 51 Meta's and 12
+Foursquare's. The same rules match 7,790 of the 63,199 records filed as
+`atm` and 8,901 of the 15,359 filed as `package_locker` (the rest are named
+by the bank or the shop alone, セブン銀行, PUDOステーション's host shops), so
+they read the names the way the categories mean them.
+
+Over README "Near a point"'s 140 pairs (`scripts/measure-near.mjs`), pois-v5
+changes the first ten of 5, all `セブン`: in Shibuya, Kyoto, Hiroshima and
+Tenjin the ATM booths among them are replaced by stores (Kyoto's first
+result was one, セブン銀行ATM エディオン 京都四条河原町店 共同出張所, 157 m,
+and is now セブンイレブン 四条寺町通南店, 112 m), and in Sendai, where the
+nearest match was an ATM booth (BiVi仙台駅東口, 148 m), the nearest is now
+セブンイレブン 仙台駅東口店 (247 m), third. The served column's counts are the
+same (113 first results within 2 km, 125 nearest in the first ten), and so
+are the ten famous places; the median distance of the first result went
+from 305 m to 320 m, the booths having stood beside the stores, and baseline
+A has one first result within 2 km fewer (28).
+With `ローソン` and `ファミマ` near Shibuya, Namba and Sapporo the first five
+did not change (no booth was among them).
+
+Known false positives, read from every match outside Microsoft's: two
+banks' back offices (中京銀行中京ATM照会センター, 高知銀行事務センター ATM
+監視センター), which are not ATMs but not places to look for either. Left in
+on purpose: ATM as a word with no bank word (ATM Kurume Quán, a Vietnamese
+restaurant; 日本ATMヒューマン・ソリューション, a company), bank branches named
+出張所 without ATM (三菱UFJ銀行 品川駅前支店 高輪出張所; of the 3,628 names
+with 出張所, the rest beside the ATM booths are bank branches, town halls,
+fire stations and government offices), and coin lockers (12, luggage storage at stations, not a parcel
+network).
+
+Vending machines are not dropped by name. The 163,299 dropped by category
+are AllThePlaces' drink machines named only by brand (ダイドードリンコ,
+サントリー, セブンティーンアイス), which would fill those brands' prefixes;
+records named after the brand under another category (91) are the
+companies' halls, bars, factories and museums (サントリー美術館, サントリー
+ホール). The 156 records named 自動販売機 or 自販機 are mostly machines people
+go to (日本最南端のコカコーラ自販機, レトロ自販機, 餃子 and だし道楽 machines,
+自販機コーナー rest stops) and vending machine companies, and none of them
+crowds a prefix.
 
 ### Category trust
 
@@ -846,6 +918,30 @@ cells terms:
   file's metadata says how its terms are made (`near_precisions=5,6`,
   `near_separator=:`), as the reverse demo records its precisions, and the
   Worker reads them from there.
+- From pois-v5 the manifest entry also says where the file has POIs:
+  `"cover": {"precision": 3, "cells": ["wsr", "wu2", …]}`, the geohash cells
+  of `near.cover_precision` characters (3 unless set; no finer than the
+  coarsest of the precisions) that its documents are in. Before looking a
+  point up, the Worker checks whether any cell it would look in, at any
+  precision, lies within a listed cell (`nearCovers` in `src/complete.js`),
+  and skips the file, without opening it, when none does. Every document is
+  in a listed cell, so a skip never loses a result: it is not a bounding box,
+  which for Japan (24.0° to 45.5° N, 122.9° to 154.0° E, 与那国 to 南鳥島)
+  would take in Seoul, Busan and Vladivostok, but the cells themselves, and
+  a point by the edge whose cells reach into a listed one is looked up. The
+  area is in the manifest, not the file's metadata, so that deciding costs
+  no read and an isolate never opens the file for a point outside it.
+
+  For Japan, cells of 3 characters (1.4° by 1.4°, 156 km at the equator)
+  are 66, 1.2 KB of the manifest's 1.8 KB as it is written (one cell a
+  line); of 2 they would be 10, which would not tell Seoul (`wy`) from
+  Tsushima; of 4, 979, about 15 KB, which would skip more of the sea around
+  Japan but no city. A manifest without
+  `cover` (pois-v4) is looked up as before. Measured from files on disk,
+  `セブン` near Seoul or Paris read 29 times with pois-v4 and 21 with
+  pois-v5, as many as without `near=` (東京タワ 20 and 12, `s` 19 and 11):
+  the eight cells' dictionary blocks. In Japan nothing changes: the 140
+  pairs read 42.8 times a keystroke at the mean, against 43.0 with pois-v4.
 
 **Keys and the tokenizer.** `name-list` normalizes a whole term (NFKC,
 lowercase, white space as one space), and the Worker builds a key from a
@@ -996,6 +1092,14 @@ MB in Python and 2.7 GB in `mokuji build`. `JP.mokuji` is byte for byte
 pois-v3's. `JP.near.mokuji` is 250,474,301 bytes (239 MiB, under Wrangler's
 300 MiB): 2,837,471 documents, 5,878,196 terms; term blocks 62.1 MB,
 postings 39.9 MB, payload 148.3 MB, resident set about 240 KB.
+
+pois-v5, from the same records and anchors, with `exclude_names` and the
+near file's `cover`: `build.py` took 4:38 (3:32 writing the corpora, on a
+machine shared with other work), peaks of 695 MB in Python and 3.1 GB in
+`mokuji build`. 2,614,604 POIs kept, 1,918 fewer than pois-v4: 1,855 named
+as ATMs and 63 as parcel lockers.
+`JP.mokuji` is 2,835,540 documents, 207,014,627 bytes; `JP.near.mokuji`
+5,874,334 terms, 250,130,431 bytes; `cover` lists 66 cells.
 
 ## What a build publishes
 

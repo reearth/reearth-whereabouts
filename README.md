@@ -487,7 +487,14 @@ matches in Japan.
   distances are off by about 100 m at most. `near` is not written to the query
   demand dataset.
 - A point outside Japan is valid and finds nothing near: the nationwide
-  candidates answer, with distances. `near` must be two decimal numbers,
+  candidates answer, with distances. From pois-v5 the manifest lists the
+  area each near file covers (`pois_near.JP.cover`: the geohash cells of 3
+  characters, 156 km a side at the equator, that its POIs are in), and the
+  Worker neither opens nor reads the file when no cell it would look in
+  around the point is within one of them, so `near=` in Seoul or Paris reads
+  what a query without it does. Every POI is in a listed cell, so this never
+  changes an answer, and points by the edge (与那国, 南鳥島, 父島, 稚内) still
+  look the file up. `near` must be two decimal numbers,
   latitude −90 to 90 and longitude −180 to 180, or the answer is 400.
 
 **Measured** (`node scripts/measure-near.mjs build/pois-v4/manifest.json
@@ -768,10 +775,16 @@ pois-v3 changes only ranks, and needs nothing new of the Worker.
 pois-v4 adds `JP.near.mokuji` under `pois_near`, which a Worker before the
 commit that added `near=` ignores, so the manifest can be switched before or
 after that Worker is deployed; `near=` works once both are. Its `JP.mokuji`
-is byte for byte pois-v3's. Both files are under Wrangler's 300 MiB limit:
+is byte for byte pois-v3's.
+pois-v5 leaves out 1,918 records named as ATMs or parcel lockers under
+another category ([Named exclusions](docs/datasets.md#named-exclusions)),
+and adds `cover` to its `pois_near` entry, which a Worker before the commit
+that reads it ignores (it looks the near file up everywhere, as for
+pois-v4), and which a Worker that reads it does without for pois-v4; so
+either can be deployed first. Both files are under Wrangler's 300 MiB limit:
 
 ```sh
-V=pois-v4
+V=pois-v5
 for f in JP JP.near; do
   pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
     --content-type application/octet-stream --remote
