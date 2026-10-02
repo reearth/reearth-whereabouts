@@ -57,6 +57,12 @@
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 1, "maximum": 9 }
         },
+        "cover_precision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9,
+          "description": "The geohash precision of the cells the manifest lists as the area the near file covers (`cover`), for a reader to skip it far from them; 3 when absent, no finer than the coarsest of the precisions."
+        },
         "docs_per_payload_block": { "type": "integer", "minimum": 1 },
         "completions": { "type": "string", "pattern": "^\\d+,\\d+,\\d+$" }
       }

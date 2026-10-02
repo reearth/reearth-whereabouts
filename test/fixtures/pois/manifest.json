@@ -21,7 +21,25 @@
       "precisions": [
         5,
         6
-      ]
+      ],
+      "cover": {
+        "precision": 3,
+        "cells": [
+          "wu3",
+          "wvu",
+          "wvv",
+          "wyn",
+          "wyp",
+          "xn0",
+          "xn1",
+          "xn3",
+          "xn6",
+          "xn7",
+          "xng",
+          "xpk",
+          "xpv"
+        ]
+      }
     }
   }
 }

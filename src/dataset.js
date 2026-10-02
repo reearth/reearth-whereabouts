@@ -183,6 +183,9 @@ export async function manifestDataset(env, key, countries) {
       country: manifest.places_countries ? countryFiles(env, key, manifest.places_countries, tokenizer) : null,
       // A POI near file is opened when a query first asks near a point.
       near: manifest.pois_near ? nearFiles(env, key, manifest.pois_near, tokenizer) : null,
+      // Their manifest entries, whose `cover` says where a near file has
+      // nothing, so that it is not read there (complete.js, nearCovers).
+      nearListed: manifest.pois_near ?? null,
       segmentFor: segmentsByCountry(manifest.segments),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),

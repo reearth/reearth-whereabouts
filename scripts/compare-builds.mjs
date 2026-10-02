@@ -86,6 +86,7 @@ export async function load(manifestPath, opener = openFile) {
     planet,
     country,
     near,
+    nearListed: nearListed ?? null,
     segmentFor: segmentsByCountry(manifest.segments),
     collection: new MokujiCollection(manifest, segments),
   };

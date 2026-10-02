@@ -19,7 +19,8 @@ by build.py's place-name path. It reads the same intermediate records, but:
 - with `"near"`, a second file per country whose terms are a name keyed by
   the geohash cell the POI is in, `xn76u:セブン-イレブン 渋谷店`, so that a
   reader completes what was typed within the cells around a point (`near_key`,
-  docs/datasets.md, "The near index");
+  docs/datasets.md, "The near index"), and the manifest lists the coarse
+  cells it has POIs in (`cover`), so that a reader skips it far from them;
 - with `"exclude_names"`, records named as an ATM or a parcel locker under
   another category are left out, as exclude_categories leaves out those
   filed as one (`NAMED_KINDS`).
@@ -508,6 +509,13 @@ _WHITE_SPACE = re.compile("[\t\n\x0b\x0c\r \x85\xa0  -     　]+")
 # lowercasing leave it and the cell alone, and not a space, which the
 # tokenizer would fold with a space the name starts with.
 NEAR_SEPARATOR = ":"
+# The cells a near file's area is listed by in the manifest (`cover`): of 3
+# characters (156 by 156 km at the equator), 66 for Japan's POIs, a few
+# hundred bytes; of 4 they would be 979. The Worker skips a near file when
+# none of the cells it would look in around a point is within one of them
+# (src/complete.js, nearCovers), so the list only has to tell Japan from
+# Seoul or Paris, not from the sea off its coast.
+COVER_PRECISION = 3
 
 
 def name_list(name):
@@ -652,6 +660,13 @@ def build(definition, args, binary, mokuji_info, sources):
     precisions = sorted(near["precisions"]) if near else []
     near_files = {}
     near_terms = Counter()
+    # The area a near file covers, as the cells of COVER_PRECISION its POIs
+    # are in, listed in the manifest for a reader to skip the file around a
+    # point it has nothing near (COVER_PRECISION).
+    cover_precision = near.get("cover_precision", COVER_PRECISION) if near else None
+    if near and cover_precision > precisions[0]:
+        sys.exit("near: cover_precision must be no finer than the coarsest of the precisions")
+    near_cover = {}
     for seq, record in enumerate(read_records(records_path)):
         counts["records"] += 1
         if not kept(record):
@@ -698,6 +713,7 @@ def build(definition, args, binary, mokuji_info, sources):
                 # Sort keys first (the coarsest cell, the rank), cut off
                 # before mokuji build reads the line.
                 near_files[country].write(f"{cells[0]}\t{nr}\t{doc(keys, nr)}")
+                near_cover.setdefault(country, set()).add(cells[0][:cover_precision])
                 docs[f"near-{country}"] += 1
                 near_terms[country] += len(keys)
         counts["kept"] += 1
@@ -792,7 +808,8 @@ def build(definition, args, binary, mokuji_info, sources):
         m = json.loads(manifest.read_text())
         m["pois_near"] = {
             c: {"path": f"{c}.near.mokuji", "content_hash": f"sha2-256:{sha256(out / f'{c}.near.mokuji')}",
-                "length": (out / f"{c}.near.mokuji").stat().st_size, "precisions": precisions}
+                "length": (out / f"{c}.near.mokuji").stat().st_size, "precisions": precisions,
+                "cover": {"precision": cover_precision, "cells": sorted(near_cover.get(c, ()))}}
             for c in sorted(near_files)
         }
         manifest.write_text(json.dumps(m, indent=2) + "\n")
@@ -827,6 +844,7 @@ def build(definition, args, binary, mokuji_info, sources):
     }
     if near_files:
         lock["near"] = {c: {"precisions": precisions, "documents": docs[f"near-{c}"], "terms": near_terms[c],
+                            "cover": {"precision": cover_precision, "cells": len(near_cover.get(c, ()))},
                             "bytes": (out / f"{c}.near.mokuji").stat().st_size} for c in sorted(near_files)}
     (out / "sources.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
     (out / "attribution.json").write_text(json.dumps([

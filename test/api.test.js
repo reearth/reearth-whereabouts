@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.js";
 import { forgetIsolate, parsePlace, resolveKey } from "../src/dataset.js";
-import { expandId, nearKeys } from "../src/complete.js";
-import { cellsAround, encode } from "../src/geohash.js";
+import { expandId, nearCovers, nearKeys } from "../src/complete.js";
+import { cellSize, cellsAround, encode } from "../src/geohash.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
 
@@ -544,6 +544,23 @@ describe("/v1/autocomplete?types=poi", () => {
     expect(body.results[0].distance_m).toBeGreaterThan(390000);
   });
 
+  it("does not read the near index far from every POI it has", async () => {
+    const reads = async (extra) => {
+      await poi("マクドナルド", extra); // opened and cached
+      return (await (await poi("マクドナルド", extra)).json());
+    };
+    const plain = await reads("");
+    // Seoul: no cell around it is in the area pois_near lists (`cover`).
+    const seoul = await reads("&near=37.5665,126.978");
+    expect(seoul.cost.range_reads).toBe(plain.cost.range_reads);
+    // The nationwide candidates, reordered by distance.
+    expect(seoul.results.map((r) => r.source).sort()).toEqual(plain.results.map((r) => r.source).sort());
+    expect(seoul.results.every((r) => Number.isInteger(r.distance_m))).toBe(true);
+    // In Japan the near index is read as before.
+    const ikebukuro = await reads(`&near=${IKEBUKURO}`);
+    expect(ikebukuro.cost.range_reads).toBeGreaterThan(plain.cost.range_reads);
+  });
+
   it("gives place names their distance, ranked as before", async () => {
     const plain = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}`, NO_CACHE)).json();
     const near = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}&near=${IKEBUKURO}`, NO_CACHE)).json();
@@ -711,6 +728,30 @@ describe("helpers", () => {
     expect(quarter).toHaveLength(4);
     expect(quarter.every((c) => around.includes(c))).toBe(true);
     expect(nearKeys("セブン", { lat: 35.681236, lon: 139.767125 }, [5])).toContain("xn76u:セブン");
+  });
+
+  it("tells a point near a near file's area from one far from it", () => {
+    // pois-v5's cover of Japan at the edges: 与那国, 南鳥島, 父島, 稚内, and
+    // Tokyo's cell.
+    const entry = { precisions: [5, 6], cover: { precision: 3, cells: ["wsr", "xkm", "xhv", "z0h", "xn7"] } };
+    for (const [lat, lon] of [[24.4676, 123.0042], [24.2867, 153.9806], [27.0945, 142.1916], [45.4156, 141.6731], [35.6812, 139.7671]]) {
+      expect(nearCovers(entry, { lat, lon }), `${lat},${lon}`).toBe(true);
+    }
+    for (const [lat, lon] of [[37.5665, 126.978], [48.8566, 2.3522], [25.033, 121.5654]]) {
+      expect(nearCovers(entry, { lat, lon }), `${lat},${lon}`).toBe(false);
+    }
+    // A point just outside a cover cell whose quarter reaches into it: the
+    // cells looked up at 5 cross the boundary, so the file is read.
+    const [h] = cellSize(3);
+    const south = Math.floor((24.4676 + 90) / h) * h - 90; // wsr's southern edge
+    expect(encode(south - 0.001, 123.0042, 3)).not.toBe("wsr");
+    expect(nearCovers(entry, { lat: south - 0.001, lon: 123.0042 })).toBe(true);
+    expect(nearCovers(entry, { lat: south - 0.1, lon: 123.0042 })).toBe(false);
+    // Without a cover (pois-v4), or with no precisions, the file is read.
+    expect(nearCovers({ precisions: [5, 6] }, { lat: 37.5665, lon: 126.978 })).toBe(true);
+    expect(nearCovers({ cover: entry.cover }, { lat: 37.5665, lon: 126.978 })).toBe(true);
+    // Coarser lookups than the cover: a cell holding a cover cell counts.
+    expect(nearCovers(entry, { lat: 24.4676, lon: 123.0042 }, [2])).toBe(true);
   });
 
   it("reads v0's five-column payload and the pipeline's six", () => {

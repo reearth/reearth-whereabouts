@@ -96,6 +96,31 @@ export function nearKeys(normalized, { lat, lon }, precisions, separator = ":", 
   return precisions.flatMap((p) => cellsAround(lat, lon, p, ring).map((cell) => `${cell}${separator}${normalized}`));
 }
 
+// A near file's area as a Set of its cover cells, made once per manifest entry.
+const coverSets = new WeakMap();
+
+/**
+ * Whether a near file can have anything around a point: whether any cell
+ * nearKeys would look in, at any of `precisions`, lies within one of the
+ * cells its manifest entry lists as its area (`cover`, pipeline/pois.py
+ * `COVER_PRECISION`). Every POI of the file is in one of them, so a point
+ * this is false for finds nothing in the file, and the file is not read: in
+ * Seoul or Paris a near= query costs what one without it does. An entry
+ * without `cover` (pois-v4), or with no precisions known, is looked up.
+ */
+export function nearCovers(entry, { lat, lon }, precisions = entry?.precisions, ring = NEAR_RING) {
+  const cover = entry?.cover;
+  if (!cover?.cells || !precisions?.length) return true;
+  let cells = coverSets.get(cover);
+  if (!cells) coverSets.set(cover, (cells = new Set(cover.cells)));
+  const p = cover.precision;
+  return precisions.some((precision) =>
+    cellsAround(lat, lon, precision, ring).some((cell) =>
+      cell.length >= p ? cells.has(cell.slice(0, p)) : cover.cells.some((c) => c.startsWith(cell))
+    )
+  );
+}
+
 /** The places the near index has around a point for a prefix: every cell's
  * first `perCell` documents, each document once, read at once. */
 async function nearLookups(file, normalized, point, { perCell, precisions, ring }, toPlace, offset) {
@@ -370,8 +395,12 @@ export async function complete(dataset, q, limit, {
   // Near a point, each near file of a country in the dataset (POIs:
   // pipeline/pois.py, "near") is looked up around it, beside the rest. The
   // main lookup still runs: a famous place far away can outrank what is near.
+  // A file whose area has no cell around the point is not opened or read.
   const nearCountries = near && useNearIndex && dataset.near
-    ? [...dataset.segmentFor].filter(([, path]) => dataset.segments.includes(path)).map(([c]) => c)
+    ? [...dataset.segmentFor]
+      .filter(([c, path]) => dataset.segments.includes(path) &&
+        nearCovers(dataset.nearListed?.[c], near, nearPrecisions ?? undefined, nearRing))
+      .map(([c]) => c)
     : [];
   const nearFiles = (await Promise.all(nearCountries.map((c) => dataset.near(c)))).filter(Boolean);
   const nearLists = nearFiles.map((file, i) =>

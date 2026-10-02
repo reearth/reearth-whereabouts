@@ -102,11 +102,16 @@ subprocess.run([sys.argv[1], "build", "pois/JP.near.tsv", "pois/JP.near.mokuji",
 PY
 (cd pois && rm -f manifest.json && "$MOKUJI" manifest new manifest.json JP.mokuji && "$MOKUJI" manifest region manifest.json JP.mokuji JP)
 python3 - <<'PY'
-import hashlib, json
+import hashlib, json, sys
+sys.path.insert(0, "../../pipeline")
+import geohash
 m = json.load(open("pois/manifest.json"))
 data = open("pois/JP.near.mokuji", "rb").read()
+# The area the near file covers, as pois.py lists it: the cells of 3 its POIs are in.
+cells = sorted({geohash.encode(float(c[3]), float(c[2]), 3)
+                for c in (line.split("\t") for line in open("pois/JP.tsv", encoding="utf-8"))})
 m["pois_near"] = {"JP": {"path": "JP.near.mokuji", "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(),
-                         "length": len(data), "precisions": [5, 6]}}
+                         "length": len(data), "precisions": [5, 6], "cover": {"precision": 3, "cells": cells}}}
 open("pois/manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
 python3 - <<'PY'
