@@ -643,9 +643,9 @@ are in the `permissive` family, and CI checks every dataset's license against
 the index's family as it does the source's.
 
 pois-v1, from release 2026-09-23.1 on an M-series Mac: `build.py` took
-2 minutes (1:45 reading the records twice, for `dedupe`; 20 seconds for the
-sort and `mokuji build`), peaking at 600 MB in Python and 3.6 GB in `mokuji
-build`. `JP.mokuji` is 2,837,470 documents of 2,616,522 POIs, 222.9 MB
+2 to 2.5 minutes (1:45 reading the records twice, for `dedupe`; 20 to 40
+seconds for the sort and `mokuji build`), peaking at 625 MB in Python and
+2.6 to 3.6 GB in `mokuji build`. `JP.mokuji` is 2,837,470 documents of 2,616,522 POIs, 222.9 MB
 (213 MiB), against 8.9 MB for Japan's places. Of that, category, city and
 codes take 29.6 MB (15%; city alone 16.0 MB), labels 0.3 MB, and the id
 73.9 MB (33%): a GERS id is a random UUID, which does not compress, and the
