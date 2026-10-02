@@ -1,0 +1,16 @@
+{
+  "id": "pois-jp",
+  "sources": ["overture-places"],
+  "tokenizer": "name-list",
+  "shard": "country",
+  "license_family": "permissive",
+  "payload": "poi",
+  "countries": ["JP"],
+  "min_confidence": 0.3,
+  "exclude_categories": ["rental_kiosk", "atm", "package_locker"],
+  "dedupe": true,
+  "build": {
+    "docs_per_payload_block": 256,
+    "completions": "1024,16384,20"
+  }
+}

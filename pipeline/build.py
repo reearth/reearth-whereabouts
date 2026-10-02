@@ -82,6 +82,9 @@ def check_licenses(definition, sources):
     for s in sources:
         if s["license"] not in allowed:
             sys.exit(f"{s['id']} is {s['license']}, not in the {definition['license_family']} family")
+        for d in s.get("datasets", []):
+            if d["license"] not in allowed:
+                sys.exit(f"{s['id']} dataset {d['dataset']} is {d['license']}, not in the {definition['license_family']} family")
 
 
 def run(cmd, **kw):
@@ -115,6 +118,11 @@ def main():
     sources = [json.loads((ROOT / "sources" / s / "source.json").read_text()) for s in definition["sources"]]
     check_licenses(definition, sources)
     binary, mokuji_info = mokuji.ensure(work)
+    if definition.get("payload") == "poi":
+        # Shops, stations, landmarks: a file per country, apart from the
+        # place names (pipeline/pois.py).
+        import pois  # noqa: PLC0415
+        return pois.build(definition, args, binary, mokuji_info, sources)
 
     # Shards: continents by GeoNames' country table, which the geonames
     # source fetches, plus countries built alone for measurement.
