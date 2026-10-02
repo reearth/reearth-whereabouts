@@ -8,6 +8,7 @@
   "countries": ["JP"],
   "min_confidence": 0.3,
   "exclude_categories": ["rental_kiosk", "atm", "package_locker"],
+  "exclude_names": ["atm", "package_locker"],
   "dedupe": true,
   "compact_ids": true,
   "anchors": ["geonames"],

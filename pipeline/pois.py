@@ -19,7 +19,10 @@ by build.py's place-name path. It reads the same intermediate records, but:
 - with `"near"`, a second file per country whose terms are a name keyed by
   the geohash cell the POI is in, `xn76u:セブン-イレブン 渋谷店`, so that a
   reader completes what was typed within the cells around a point (`near_key`,
-  docs/datasets.md, "The near index").
+  docs/datasets.md, "The near index");
+- with `"exclude_names"`, records named as an ATM or a parcel locker under
+  another category are left out, as exclude_categories leaves out those
+  filed as one (`NAMED_KINDS`).
 
 The corpus line:
 
@@ -202,6 +205,33 @@ CHAIN_PREFIX_MIN = 3
 _LEGAL = ("株式会社", "有限会社", "合同会社", "(株)")
 _BRANCH = re.compile(r"(?:店|支店|号店|売場|売り場|ショップ|store|shop)(?:$|[\s(（])")
 _CHAIN_FOLD_DROP = set(" \t　-‐‑–—―ーｰ・·")
+
+
+# Records named as what exclude_categories leaves out, under another category
+# (docs/datasets.md, "Named exclusions"). Microsoft files a convenience
+# store's ATM booth as the store (セブン銀行ATM セブン-イレブン 渋谷中央街店
+# 共同出張所, a convenience_store), and Meta a parcel locker as the shop it
+# stands in (Pudoステーション ウエルシア 名古屋代官町店, a pharmacy). Matched
+# on the name folded (NFKC, case). An ATM: a 共同出張所 (a bank's ATM booth
+# shared with a shop) or キャッシュコーナー, or ATM as a word in a name with a
+# word for a bank, a branch or a corner (ATM Kurume Quán, a restaurant, and
+# 日本ATMヒューマン・ソリューション, a company, have none). A parcel locker:
+# the networks' names.
+_ATM_WORD = re.compile(r"(?<![a-z])atm(?![a-z])")
+_ATM_COMPANY = re.compile(r"銀行|バンク|bank|郵便局|ゆうちょ|イーネット|e-net|出張所|支店|コーナー|corner|(?<![a-z])ja(?![a-z])")
+_LOCKER = re.compile(r"pudo\s*ステーション|amazon\s*(?:ロッカー|locker)|楽天\s*box|宅配便?ロッカー|はこぽす")
+NAMED_KINDS = {
+    "atm": lambda n: ("共同出張所" in n or "キャッシュコーナー" in n
+                      or bool(_ATM_WORD.search(n) and _ATM_COMPANY.search(n))),
+    "package_locker": lambda n: bool(_LOCKER.search(n)),
+}
+
+
+def named_kind(name, kinds):
+    """The first of `kinds` (NAMED_KINDS) the name says the record is, or
+    None."""
+    folded = unicodedata.normalize("NFKC", name).casefold()
+    return next((k for k in kinds if NAMED_KINDS[k](folded)), None)
 
 
 def category_path(record):
@@ -541,6 +571,9 @@ def build(definition, args, binary, mokuji_info, sources):
     wanted = set(definition.get("countries", []))
     min_conf = definition.get("min_confidence", 0)
     exclude = set(definition.get("exclude_categories", []))
+    exclude_named = definition.get("exclude_names", [])
+    if unknown := set(exclude_named) - NAMED_KINDS.keys():
+        sys.exit(f"exclude_names: no names known for {sorted(unknown)}")
     dedupe = definition.get("dedupe", False)
     languages = {"JP": "ja"}  # a country's first language, for policy.split_names
     build_params = definition.get("build", {})
@@ -559,6 +592,9 @@ def build(definition, args, binary, mokuji_info, sources):
         path = set(record.get("category_path") or ([record["category"]] if record.get("category") else []))
         if path & exclude:
             counts["dropped: category"] += 1
+            return False
+        if exclude_named and (k := named_kind(record["name"], exclude_named)):
+            counts[f"dropped: named as {k}"] += 1
             return False
         return True
 

@@ -30,6 +30,12 @@
       "items": { "type": "string", "minLength": 1 },
       "description": "Leave out records with one of these as their category or one of its ancestors (category_path)."
     },
+    "exclude_names": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["atm", "package_locker"] },
+      "description": "Leave out records whose name says they are one of these, whatever their category (pipeline/pois.py NAMED_KINDS, docs/datasets.md \"Named exclusions\")."
+    },
     "dedupe": { "type": "boolean", "description": "Keep one of the records with the same name within about 100 m (pipeline/pois.py)." },
     "compact_ids": { "type": "boolean", "description": "Write `<source>:<uuid>` ids as the UUID in base64url, with the prefix in the file's metadata (`id_prefix`), for the reader to put back (pipeline/pois.py)." },
     "anchors": {
