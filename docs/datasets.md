@@ -756,7 +756,9 @@ names with no language, in English or Japanese, transliterations aside:
 126,482 names. It has 9,194 stations in Japan, 9,131 with a Japanese name,
 three of them 岡本駅. GeoNames is read, not indexed: the index stays
 Overture's records and their credits, and `sources.lock.json` records the
-GeoNames file under `anchors`.
+GeoNames file under `anchors`. No GeoNames data reaches a POI answer, so
+answers carry no GeoNames credit; this paragraph is where the POI ranking
+acknowledges it, as GeoNames (geonames.org), CC BY 4.0.
 
 Names are matched folded (`pois.anchor_key`): NFKC, case, ヶ as ケ, no
 spaces, dots or hyphens, no leading JR, and for a station without its 駅,
