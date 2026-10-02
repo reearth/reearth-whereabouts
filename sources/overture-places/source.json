@@ -1,0 +1,37 @@
+{
+  "id": "overture-places",
+  "name": "Overture Maps Places",
+  "producer": "Overture Maps Foundation",
+  "website": "https://docs.overturemaps.org/guides/places/",
+  "license": "CDLA-Permissive-2.0",
+  "license_url": "https://cdla.dev/permissive-2-0/",
+  "attribution": "Overture Maps Foundation, overturemaps.org",
+  "datasets": [
+    { "dataset": "Overture", "code": "o", "license": "CDLA-Permissive-2.0", "attribution": "Overture Maps Foundation, overturemaps.org" },
+    { "dataset": "Overture-signals", "code": "o", "license": "CDLA-Permissive-2.0", "attribution": "Overture Maps Foundation, overturemaps.org" },
+    { "dataset": "meta", "code": "m", "license": "CDLA-Permissive-2.0", "attribution": "Data from Meta. Available under CDLA Permissive 2.0." },
+    { "dataset": "Microsoft", "code": "s", "license": "CDLA-Permissive-2.0", "attribution": "Data from Microsoft. Available under CDLA Permissive 2.0." },
+    { "dataset": "PinMeTo", "code": "p", "license": "CDLA-Permissive-2.0", "attribution": "Data from PinMeTo. Available under CDLA Permissive 2.0." },
+    { "dataset": "Krick", "code": "k", "license": "CDLA-Permissive-2.0", "attribution": "Data from Krick. Available under CDLA Permissive 2.0." },
+    { "dataset": "RenderSEO", "code": "r", "license": "CDLA-Permissive-2.0", "attribution": "Data from RenderSEO. Available under CDLA Permissive 2.0." },
+    { "dataset": "DAC", "code": "d", "license": "CDLA-Permissive-2.0", "attribution": "Data from DAC. Available under CDLA Permissive 2.0." },
+    { "dataset": "BrightQuery", "code": "b", "license": "CDLA-Permissive-2.0", "attribution": "Data from BrightQuery. Available under CDLA Permissive 2.0." },
+    {
+      "dataset": "Foursquare",
+      "code": "f",
+      "license": "Apache-2.0",
+      "attribution": "Data from Foursquare. Copyright 2024 Foursquare Labs, Inc. All rights reserved. Available under Apache 2.0. Foursquare data was transformed to the Overture schema. Changed: 2026-03-18. NOTICE.txt: https://opensource.foursquare.com/places-notice-txt/",
+      "notice": "https://opensource.foursquare.com/places-notice-txt/"
+    },
+    { "dataset": "AllThePlaces", "code": "a", "license": "CC0-1.0", "attribution": "Data from AllThePlaces. Available under CC0 1.0." }
+  ],
+  "kind": ["poi"],
+  "coverage": ["JP"],
+  "fetch": [
+    "https://stac.overturemaps.org/catalog.json",
+    "https://docs.overturemaps.org/attribution/",
+    "https://opensource.foursquare.com/places-notice-txt/"
+  ],
+  "update": "monthly",
+  "accessed": "2026-10-02"
+}

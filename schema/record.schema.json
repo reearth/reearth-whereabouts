@@ -10,6 +10,12 @@
     "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*:[^\\s]+$", "description": "<source id>:<upstream id>; what the API returns as source." },
     "kind": { "enum": ["place", "poi", "address", "postal", "boundary"] },
     "category": { "type": "string", "description": "The source's own classification, in its own vocabulary (GeoNames: feature class and code, e.g. S.TOWR)." },
+    "category_path": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The category and its ancestors in the source's taxonomy, root first (Overture: taxonomy.hierarchy)."
+    },
     "name": { "type": "string", "minLength": 1, "description": "The name to show." },
     "names": {
       "type": "array",
@@ -41,6 +47,42 @@
         "type": "array",
         "minItems": 1,
         "items": { "type": "string", "minLength": 1 }
+      }
+    },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1, "description": "The source's confidence that the place exists as described (Overture)." },
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The chain or brand a POI belongs to.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "wikidata": { "type": "string", "pattern": "^Q[0-9]+$" }
+      }
+    },
+    "address": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The address as the source gives it: freeform is the street part, locality the city or ward.",
+      "properties": {
+        "freeform": { "type": "string", "minLength": 1 },
+        "locality": { "type": "string", "minLength": 1 },
+        "region": { "type": "string", "minLength": 1 },
+        "postcode": { "type": "string", "minLength": 1 }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Who contributed the record, under what license, for a source that gathers datasets under several (Overture Places). The pipeline turns them into the record's attribution codes, by the source's datasets.",
+      "items": {
+        "type": "object",
+        "required": ["dataset", "license"],
+        "additionalProperties": false,
+        "properties": {
+          "dataset": { "type": "string" },
+          "license": { "type": "string" },
+          "record_id": { "type": "string" }
+        }
       }
     }
   },

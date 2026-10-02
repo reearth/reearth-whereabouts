@@ -14,6 +14,23 @@
     "license": { "type": "string", "pattern": "^(LicenseRef-)?[A-Za-z0-9.+-]+$", "description": "An SPDX identifier, or LicenseRef-* for a license SPDX does not list." },
     "license_url": { "type": "string", "pattern": "^https?://" },
     "attribution": { "type": "string", "minLength": 1, "description": "The exact credit string indexes built from this source carry in their mokuji metadata." },
+    "datasets": {
+      "type": "array",
+      "minItems": 1,
+      "description": "For a source that gathers datasets under licenses of their own (Overture Places): each dataset as records name it, the one-letter code the payload carries for it, its license and its credit line. A POI index answers with the credits of the datasets its results came from (docs/datasets.md, \"POI indexes\"). Every license here must be in the family of each index that reads the source.",
+      "items": {
+        "type": "object",
+        "required": ["dataset", "code", "license", "attribution"],
+        "additionalProperties": false,
+        "properties": {
+          "dataset": { "type": "string", "minLength": 1 },
+          "code": { "type": "string", "pattern": "^[a-z]$", "description": "Datasets with the same credit may share a code." },
+          "license": { "type": "string", "pattern": "^(LicenseRef-)?[A-Za-z0-9.+-]+$" },
+          "attribution": { "type": "string", "minLength": 1 },
+          "notice": { "type": "string", "pattern": "^https?://", "description": "A NOTICE file the license asks to be passed on (Apache-2.0 §4(d))." }
+        }
+      }
+    },
     "kind": {
       "type": "array",
       "minItems": 1,

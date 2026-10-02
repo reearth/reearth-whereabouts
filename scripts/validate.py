@@ -116,6 +116,9 @@ def main():
             problems.append(f"{where}/source.json: id {source.get('id')!r} is not the folder name")
         if not any(source.get("license") in ids for ids in families.values()):
             problems.append(f"{where}/source.json: license {source.get('license')} is in no accepted family; see EXCLUDED.md")
+        for d in source.get("datasets", []):
+            if not any(d.get("license") in ids for ids in families.values()):
+                problems.append(f"{where}/source.json: dataset {d.get('dataset')} is {d.get('license')}, in no accepted family")
         for required in ("README.md", "fetch.py", "normalize.py"):
             if not (folder / required).is_file():
                 problems.append(f"{where}: {required} is missing")
@@ -146,6 +149,12 @@ def main():
             elif sources[s]["license"] not in allowed:
                 # Sources under different license families never share an index file.
                 problems.append(f"{where}: {s} is {sources[s]['license']}, outside the {index.get('license_family')} family")
+            else:
+                for d in sources[s].get("datasets", []):
+                    if d["license"] not in allowed:
+                        problems.append(f"{where}: {s} dataset {d['dataset']} is {d['license']}, outside the {index.get('license_family')} family")
+        if index.get("payload") == "poi" and index.get("shard") != "country":
+            problems.append(f"{where}: a POI index is built a file per country (\"shard\": \"country\")")
 
     if args.check_urls:
         for s in sources.values():
