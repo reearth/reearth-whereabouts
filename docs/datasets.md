@@ -550,6 +550,7 @@ convenience stores. `indexes/pois-jp.json`:
   "compact_ids": true,
   "anchors": ["geonames"],
   "chains": true,
+  "near": { "precisions": [5, 6] },
   "build": { "docs_per_payload_block": 256, "completions": "1024,16384,20" }
 }
 ```
@@ -815,6 +816,76 @@ taken for a copy, a namesake GeoNames lacks, still completes when typed in
 full. None of the 137 read was one, but the rule's guard against it is only
 `MIN_COPIES`.
 
+### The near index
+
+A POI file completes a prefix with the best-ranked POIs in the whole
+country: `セブン` has 24,580 matches, and none of the first ten is near
+whoever typed it. `"near": {"precisions": [5, 6]}` (from pois-v4) builds a
+second file per country, `JP.near.mokuji`, that completes a prefix within a
+geohash cell, as mokuji's reverse-geocoding demo (`demo/reverse`) makes
+cells terms:
+
+- The same documents as `JP.mokuji` (a POI's main names, and its other names
+  at a quarter of its rank), the same payload, but every name is a term
+  keyed by the cell the POI is in at each precision:
+  `xn76f:セブン-イレブン 渋谷店` and `xn76fg:セブン-イレブン 渋谷店`. A reader
+  completes `<cell>:<what was typed>` for the cells around a point
+  (README, [Near a point](../README.md#near-a-point)).
+- Documents are numbered by the coarsest cell, then by rank, highest first.
+  A term is one cell's, so its postings are still in rank order and a
+  completion list is still the cell's best; a cell of the finer precision
+  lies inside one of the coarsest, so the same holds for its terms (numbering
+  by the finer cell would not: a coarse cell's list would be its first fine
+  cell's documents). A cell's documents are neighbours, so its payload is
+  compressed better (148 MB for the same payloads that take 169 MB in
+  `JP.mokuji`).
+- The file is listed in the manifest under `pois_near`, by country, with its
+  precisions, not as a segment: its documents are the segment's again, and a
+  reader completing a prefix must not meet `xn76f:…` terms. For the same
+  reason it is not in `JP.mokuji`: there `xn` would complete to cells. The
+  file's metadata says how its terms are made (`near_precisions=5,6`,
+  `near_separator=:`), as the reverse demo records its precisions, and the
+  Worker reads them from there.
+
+**Keys and the tokenizer.** `name-list` normalizes a whole term (NFKC,
+lowercase, white space as one space), and the Worker builds a key from a
+query as `<cell>:` + the query normalized by the file's own tokenizer. The two
+agree because the cell is lowercase base32 and the separator is ASCII, which
+NFKC and lowercasing leave alone, and because `pois.near_key` normalizes the
+name before putting the cell in front of it, with the same three steps
+(`pois.name_list`, matching mokuji.js's `nameList`): a name starting with a
+full-width space would otherwise keep a space after the colon, where the
+query has none. The separator is not a space for the same reason. The cell
+is computed the same way on both sides, by halving intervals
+(`pipeline/geohash.py`, `src/geohash.js`; checked equal on 100,000 points).
+No change to mokuji or its reader is needed: a key is a prefix like any
+other, looked up with `MokujiCollection.liveIn`.
+
+**Choosing the cells.** Built from the same records as pois-v3 with each
+choice of precisions, and queried as README "Near a point" describes, over
+its 140 pairs of place and prefix (`scripts/measure-near.mjs`); "quarter" is
+a cell and the three beside the point's quarter of it, "around" a cell and
+the eight around it:
+
+| precisions | `JP.near.mokuji` | terms | looked up | reads / keystroke | first within 2 km (of 114) | nearest in the first ten (of 140) |
+|---|---|---|---|---|---|---|
+| 5 | 199.9 MB | 2,939,098 | around, 9 | 48.0 | 113 | 94 |
+| 5 | | | quarter, 4 | 29.3 | 113 | 94 |
+| 6 | 201.0 MB | 2,939,098 | around, 9 | 37.1 | 111 | 117 |
+| 6 | | | quarter, 4 | 26.6 | 109 | 117 |
+| 5 and 6 (pois-v4) | 250.5 MB | 5,878,196 | around, 18 | 71.2 | 113 | 125 |
+| 5 and 6 (pois-v4) | | | quarter, 8 | 43.0 | 113 | 125 |
+
+Cells of 5 characters (4.9 by 4.0 km in Tokyo) hold hundreds of a chain's
+branches, and a cell's first ten by rank are anywhere in it; cells of 6
+(0.6 by 1.0 km) find nothing for a prefix in much of the country outside
+towns. Both levels cost 50 MB more than either alone, a second term per
+name (the payload, 148 MB, is the same). Precision 7 was not built: its
+cells (150 m) would hold one or two POIs of a prefix, and a reader would
+need more of them to reach as far. The file was also built with a lower
+completions threshold (128 terms rather than 1,024; 250.6 MB, the same
+reads) and with payload blocks of 64 rather than 256 (267.7 MB, 49.6 reads).
+
 ### The payload
 
 **The payload** is the place payload with the population empty, then three
@@ -918,6 +989,14 @@ Over the same 102 keystrokes, 10.65 range reads at the mean (p50 11, p99 22)
 and 2.58 round trips, against 10.49 and 2.55 for pois-v2 measured in the
 same run.
 
+pois-v4, from the same records and anchors, with `"near": {"precisions":
+[5, 6]}`: `build.py` took 3:44 on a machine shared with other builds, of
+which 39 seconds for the near file's sort and `mokuji build`; peaks of 628
+MB in Python and 2.7 GB in `mokuji build`. `JP.mokuji` is byte for byte
+pois-v3's. `JP.near.mokuji` is 250,474,301 bytes (239 MiB, under Wrangler's
+300 MiB): 2,837,471 documents, 5,878,196 terms; term blocks 62.1 MB,
+postings 39.9 MB, payload 148.3 MB, resident set about 240 KB.
+
 ## What a build publishes
 
 Each build is immutable and lives under its own prefix in the `reearth-places`
@@ -930,6 +1009,7 @@ v<N>/
   iata.mokuji            code file, listed under places_codes
   planet.mokuji          every shard's documents, listed under places_planet
   countries/<code>.mokuji  one country's documents, listed under places_countries
+  <code>.near.mokuji     a POI file's names keyed by geohash cell, listed under pois_near
   sources.lock.json      what was read
   attribution.json       credits for the sources this build used
   sources/<id>.ndjson.gz normalized records, kept so the build can be reproduced

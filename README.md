@@ -27,6 +27,10 @@ It shows the response's `attribution`, which CC BY requires. The page is one
 HTML string in `src/page.js`, served with `Cache-Control: private, max-age=300`
 and a Content-Security-Policy that allows its inline script by hash.
 
+"Near map center" sends the map's centre as `near=` (and switches Places
+to POIs): results show their distance, a ring marks the point, the map no
+longer jumps to the results, and moving it by hand asks again.
+
 The page prefers the visitor's country: it sends `prefer=` with the country
 the Worker takes from `request.cf.country` and puts in a `<meta
 name="places-country">` tag, so places there rank higher and the rest still
@@ -35,7 +39,7 @@ another, and `prefer=` in the page's address, even empty, overrides it. The
 countries field is a filter and starts empty. Only the page does this; the
 API never biases or filters by the caller's country on its own.
 
-### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=&types=`
+### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=&types=&near=`
 
 Completes what has been typed, over the collection `PLACES_MANIFEST` names,
 and with `types=poi` over the POIs of the collection `POIS_MANIFEST` names
@@ -49,6 +53,7 @@ and with `types=poi` over the POIs of the collection `POIS_MANIFEST` names
 | `limit` | Optional. 1 to 50, default 10 |
 | `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`, `zh-TW`): the language to show names in, `ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`. Its primary subtag, except for Chinese: `zh-Hans`/`zh-Hant` by script, else `zh-CN` and `zh-SG` are `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` `zh-Hant`, and plain `zh` is `zh-Hans`. Without it, the first language of `Accept-Language` that is one of these, else none |
 | `types` | Optional. `place` (the default), `poi`, or `place,poi`: place names, POIs (shops, stations, landmarks; Japan only for now, experimental), or both ([below](#pois-experimental)) |
+| `near` | Optional. `lat,lon` in decimal degrees (`35.658,139.7016`): POIs near this point rank higher, and every result says how far it is (`distance_m`). Place names keep their order ([below](#near-a-point)) |
 | `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
 
 ```json
@@ -434,6 +439,115 @@ What `types=poi` gives (first results, `lang=ja`, pois-v3):
 The data's own problems are listed in
 [sources/overture-places/README.md](sources/overture-places/README.md#caveats).
 
+#### Near a point
+
+`near=lat,lon` completes POIs near a point: typed in Shibuya, `セブン` is the
+セブン-イレブン 111 m away, not セブンパークアリオ柏, the best-ranked of 24,580
+matches in Japan.
+
+```json
+{
+  "q": "セブン",
+  "results": [
+    { "type": "poi", "experimental": true, "source": "overture-places:21722cf5-c851-4b3e-aab6-2a209eb4b392",
+      "name": "セブン-イレブン 渋谷中央街店", "lat": 35.65811, "lon": 139.70024, "distance_m": 111,
+      "category": "convenience_store", "city": "渋谷区", "match": "prefix", "segment": "JP.mokuji" }
+  ],
+  "near": { "lat": 35.658188, "lon": 139.701462 },
+  …
+}
+```
+
+- POIs come from two lookups at once: the nationwide one, as without
+  `near=`, and the near index (`JP.near.mokuji`, listed under `pois_near`;
+  [docs/datasets.md](docs/datasets.md#the-near-index)), whose terms are names
+  keyed by geohash cell, `xn76f:セブン-イレブン 渋谷中央街店`. The Worker
+  completes `<cell>:<what was typed>` in the point's cell and the three
+  beside the quarter of it the point is in, at 5 characters (cells of 4.9 by
+  4.0 km in Tokyo) and at 6 (0.6 by 1.0 km): 8 prefix lookups, each for its
+  first 10 POIs, all at once. That reaches at least 2 km in every direction
+  at the coarse level and 300 m at the fine one, which has the nearest
+  branches of a chain whose coarse cell has hundreds.
+- Every candidate scores its rank times `1 / (1 + d / 1 km)`, and never less
+  than `0.1 / (1 + d / 1,000 km)` (`nearWeight` in `src/complete.js`): a chain
+  store 500 m away (1,240 × 0.67) outranks a station 3 km away (1,700 × 0.25),
+  and a famous place far away keeps about a tenth of its rank, so it still
+  comes first when nothing near has its name (`東京タワ` from Osaka is
+  東京タワー, 401 km; `羽田空港` from Sapporo is 羽田空港), and is passed by
+  what is near when something is. Exact matches are promoted as without
+  `near=`, compared on these scores.
+- Every result, place or POI, has `distance_m`, in whole metres from the
+  point, and the response echoes the point as `near`. Place names are not
+  reordered: no place-name file is keyed by cell (POIs include the stations,
+  `train_station`, which is what "stations near me" needs).
+- The point is rounded to the centre of its geohash cell of 7 characters
+  (153 by 153 m at the equator, 153 by 124 m in Tokyo) before anything is
+  looked up, so the answer cache keys a cell, not a point, and two users a
+  street apart share answers. The cells looked up are the point's own;
+  distances are off by about 100 m at most. `near` is not written to the query
+  demand dataset.
+- A point outside Japan is valid and finds nothing near: the nationwide
+  candidates answer, with distances. `near` must be two decimal numbers,
+  latitude −90 to 90 and longitude −180 to 180, or the answer is 400.
+
+**Measured** (`node scripts/measure-near.mjs build/pois-v4/manifest.json
+--cost`): 10 places (Sapporo, Sendai, Shibuya, Yokohama, Nagoya, Kyoto, Namba,
+Hiroshima, Tenjin, Naha) × 14 prefixes (`セブン`, `ローソン`, `スタバ`,
+`マクドナルド`, `駅`, `郵便局`, `病院`, `ラーメン`, `イオン`, `公園`,
+`ファミリーマート`, `スターバックス`, `すき家`, `starbucks`), 140 pairs, with
+the nearest POI the prefix matches found by reading every match. In 114
+pairs a match is within 2 km. Three ways: without `near=`; **A**, the
+nationwide first 50 (the most `limit` allows) reranked by the same score, as
+a reader without the near index could; and **C**, `near=` as served:
+
+| | none | A | C |
+|---|---|---|---|
+| first result within 2 km (of 114) | 1 | 29 | 113 |
+| results of the first ten within 2 km, mean (of 114) | 0.11 | 0.31 | 7.47 |
+| the nearest match among the first ten (of 114) | 4 | 7 | 106 |
+| the nearest match among the first ten (of 140) | 19 | 29 | 125 |
+| distance of the first result, median (of 140) | 453 km | 12 km | 305 m |
+
+A misses the nearest match that C finds in 101 of the 140 pairs; C misses
+one A finds in 5, all prefixes few names start with and whose nearest match
+is 7 km or more away (`スタバ`, `公園`), where records named exactly so,
+farther still, are promoted above it. Of the 15 pairs where C's first ten
+miss the nearest, 8 are a chain whose first ten are its own branches a few
+hundred metres farther (the nearest is ローソン 渋谷… 77 m away, the first ten
+records named exactly ローソン, the first 236 m away), and 7 such rare
+prefixes with nothing within 2 km. Ten famous places typed from far away
+(東京タワ from Osaka, 羽田空港 from Sapporo, 東京ディズニーランド from Naha,
+新大阪駅 from Hiroshima, …): the first result without `near=` is still first
+in 8, second in one (大阪城 from Shibuya: 大阪城野球場 below 大阪城公園駅,
+both 394 km), and fifth rather than fourth in the last (金閣寺 from Shibuya,
+below 金閣·鹿苑寺).
+
+What it costs, per keystroke (every prefix of the 14 queries at the 10
+places, 580 keystrokes; reads from disk with a delay each, as
+`scripts/measure-cost.mjs` measures):
+
+| | range reads, mean / p50 / p99 | round trips, mean / p99 |
+|---|---|---|
+| without `near=` | 10.2 / 11 / 22 | 2.3 / 4 |
+| `near=`, cells of 5 and 6, quarter (served) | 43.0 / 41 / 74 | 3.3 / 6 |
+| `near=`, cells of 5 and 6, all eight around | 71.2 / 71 / 133 | 4.0 / 6 |
+| `near=`, cells of 5 only, all eight around | 48.0 / 46 / 90 | 3.5 / 5 |
+| `near=`, cells of 6 only, quarter | 26.6 / 24 / 48 | 3.2 / 4 |
+
+The lookups run at once, so `near=` adds about one round trip (the near
+terms' postings, which the completions table rarely answers for a cell), and
+reads: a dictionary block and a postings read per cell, and the payload of
+up to 80 POIs, about 27 reads, fewer than the POIs because a cell's POIs are
+numbered together. The first `near=` request in an isolate opens `JP.near.mokuji` too
+(one head and its resident set, 240 KB). All eight cells around found what
+the quarter does (125 of 140 against 125) for 65% more reads; cells of 6
+alone miss more of the rural and edge cases (first result within 2 km in
+109, nearest in the first ten in 117); cells of 5 alone miss the nearest in
+dense places (94); 5 POIs a cell rather than 10 found 120. A smaller
+completions threshold for the near file (128 terms, not 1,024) changed
+nothing, and payload blocks of 64 POIs rather than 256 cost more reads
+(49.6) and 17 MB.
+
 **Foursquare's NOTICE.** Results from Foursquare's data are distributed under
 the Apache License 2.0, and Foursquare asks that an API include its NOTICE in
 its developer documentation; it is
@@ -479,7 +593,7 @@ new isolate whose chunks are all cached took 519 to 527 ms before and 11 to
 
 **The answer cache.** A whole `/v1/autocomplete` answer is kept in the edge
 cache too, for seven days, keyed by the manifest's key and ETag and by `q`
-(trimmed), `limit`, `countries`, `prefer` and the language resolved from
+(trimmed), `limit`, `countries`, `prefer`, `near` (as rounded) and the language resolved from
 `lang=` or `Accept-Language`. A new dataset is a new ETag and so a new key:
 an answer never outlives the data it came from. `q` is keyed as typed, not
 normalized, because the tokenizer that normalizes it is known only once a
@@ -636,6 +750,9 @@ v3/countries/XX.mokuji     one file per country, for prefer= (not yet built into
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
+pois-v4/manifest.json      pois-v3 with the near index under pois_near (not yet uploaded)
+pois-v4/JP.mokuji          the same bytes as pois-v3/JP.mokuji (not yet uploaded)
+pois-v4/JP.near.mokuji     the near index for near=, 239 MiB (not yet uploaded)
 pois-v3/manifest.json      the POI collection POIS_MANIFEST names today (types=poi)
 pois-v3/JP.mokuji          Overture Places in Japan, 198 MiB, with JP as its region
 pois-v3/sources.lock.json  what the POI build read
@@ -650,12 +767,17 @@ from the commit that added `expandId` writes out: deploy that Worker before
 pointing `POIS_MANIFEST` at `pois-v2/manifest.json`, or answers carry the
 compact ids. The Worker reads pois-v1 as before, so it can roll back.
 pois-v3 changes only ranks, and needs nothing new of the Worker.
-`JP.mokuji` is under Wrangler's 300 MiB limit:
+pois-v4 adds `JP.near.mokuji` under `pois_near`, which a Worker before the
+commit that added `near=` ignores, so the manifest can be switched before or
+after that Worker is deployed; `near=` works once both are. Its `JP.mokuji`
+is byte for byte pois-v3's. Both files are under Wrangler's 300 MiB limit:
 
 ```sh
-V=pois-v3
-pnpm exec wrangler r2 object put reearth-places/$V/JP.mokuji --file build/$V/JP.mokuji \
-  --content-type application/octet-stream --remote
+V=pois-v4
+for f in JP JP.near; do
+  pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
+    --content-type application/octet-stream --remote
+done
 for f in sources.lock.json attribution.json manifest.json; do   # manifest last
   pnpm exec wrangler r2 object put reearth-places/$V/$f --file build/$V/$f \
     --content-type application/json --remote
