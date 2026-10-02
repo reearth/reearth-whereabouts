@@ -76,8 +76,11 @@ export const POI_EXACT_RATIO = 0.8;
  * So the layout is told by the column count, and, for the seventh column,
  * by whether the file is a code file (`code`): v0 has 5, v1 6 (code file 7),
  * v2 7 (code file 8). Builds of v2 before labels have v1's layout.
+ *
+ * `idPrefix` is the file's `id_prefix` (idPrefixOf): with it, a compact id
+ * is written out (expandId).
  */
-export function parsePlace(payload, { code = false } = {}) {
+export function parsePlace(payload, { code = false, idPrefix = null } = {}) {
   const cols = payload.split("\t");
   const [name, lon, lat, population, rank, source] = cols;
   const labelsAt = code ? (cols.length >= 8 ? 6 : -1) : 6;
@@ -87,7 +90,7 @@ export function parsePlace(payload, { code = false } = {}) {
     lat: Number(lat),
     population: Number(population),
     rank: Number(rank),
-    source: source || null,
+    source: expandId(source, idPrefix) || null,
     labels: parseLabels(labelsAt >= 0 ? cols[labelsAt] : undefined),
   };
   if (code && cols.length >= 7) place.country = cols[cols.length - 1] || null;
@@ -105,6 +108,32 @@ export function parsePlace(payload, { code = false } = {}) {
 /** Payload columns of a POI file: the seven of a place file, then category,
  * city and attribution codes (pipeline/pois.py). */
 export const POI_COLUMNS = 10;
+
+const COMPACT_ID = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * A record id as the API gives it. From pois-v2 a POI file writes
+ * `overture-places:<uuid>` as the UUID's 16 bytes in unpadded base64url (22
+ * characters, pipeline/pois.py `compact_id`) and names the prefix in its
+ * metadata (`id_prefix`); this puts both back:
+ * `LtlTPenNRaO3_vh9pd_iiA` is `overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288`.
+ * An id with a colon (every id of a place file and of pois-v1), or a file
+ * without `id_prefix`, is returned as it is.
+ */
+export function expandId(id, prefix) {
+  if (!prefix || !id || !COMPACT_ID.test(id)) return id;
+  const bytes = atob(id.replace(/-/g, "+").replace(/_/g, "/") + "==");
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) hex += bytes.charCodeAt(i).toString(16).padStart(2, "0");
+  return `${prefix}${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** The prefix a file's compact ids leave out (its metadata's `id_prefix`),
+ * or null when its ids are written out. */
+export function idPrefixOf(index) {
+  const prefix = index?.meta?.attrs?.id_prefix;
+  return typeof prefix === "string" && prefix ? prefix : null;
+}
 
 /** `ja:東京タワー\x1fen:` as { ja: "東京タワー", en: "" }; "" means the
  * display name is the name in that language. */
@@ -256,7 +285,7 @@ export async function complete(dataset, q, limit, {
   // short of places when a place fills two of its slots.
   const main = lookups(from, normalized, planet ? DOCS_PER_PLACE * limit : limit, limit, sharded, (payload, h) => {
     // The planet's payload ends with the country, as a code file's does.
-    const p = parsePlace(payload, { code: Boolean(planet) });
+    const p = parsePlace(payload, { code: Boolean(planet), idPrefix: idPrefixOf(from.segments[h.segment]) });
     return { ...p, segment: planet ? dataset.segmentFor.get(p.country) ?? planet.path : dataset.segments[h.segment] };
   });
   // The preferred countries that have a country file and, under a
@@ -268,7 +297,11 @@ export async function complete(dataset, q, limit, {
   const homes = wanted.filter((_, i) => files[i]);
   const homeLookups = homes.map((c, i) =>
     lookups(files[wanted.indexOf(c)].collection, normalized, DOCS_PER_PLACE * limit, limit, true,
-      (payload) => ({ ...parsePlace(payload), country: c, segment: dataset.segmentFor.get(c) }),
+      (payload) => ({
+        ...parsePlace(payload, { idPrefix: idPrefixOf(files[wanted.indexOf(c)].collection.segments[0]) }),
+        country: c,
+        segment: dataset.segmentFor.get(c),
+      }),
       (i + 1) * 1e6)
   );
   const [{ places: found, fromTable }, ...fromHomes] = await Promise.all([main, ...homeLookups]);

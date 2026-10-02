@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.js";
 import { forgetIsolate, parsePlace, resolveKey } from "../src/dataset.js";
+import { expandId } from "../src/complete.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
 
@@ -429,7 +430,9 @@ describe("/v1/autocomplete?types=poi", () => {
       city: "港区",
       segment: "JP.mokuji",
     });
-    expect(body.results[0].source).toMatch(/^overture-places:/);
+    // The file's compact id, written out as the record's GERS id.
+    expect(body.results[0].source).toBe("overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288");
+    expect(body.results.every((r) => /^overture-places:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(r.source))).toBe(true);
     expect(body.results[0]).not.toHaveProperty("population");
     expect(body.pois_dataset.name).toBe("fixtures/pois/manifest.json");
     expect(body).not.toHaveProperty("dataset");
@@ -654,6 +657,15 @@ describe("helpers", () => {
     const p = parsePlace("ファミマ!!\t139.76\t35.66\t\t1204\toverture-places:x\tja:\x1fen:Famima!!\tconvenience_store\t\tao");
     expect(p).toMatchObject({ rank: 1204, category: "convenience_store", city: null, codes: "ao", labels: { ja: "", en: "Famima!!" } });
     expect(parsePlace("Tokyo Tower\t139.7\t35.6\t0\t60\tgeonames:1\t")).not.toHaveProperty("category");
+    // pois-v2's compact id, written out with the file's id_prefix; pois-v1's
+    // ids, and a file without the prefix, as they are.
+    const tower = "東京タワー\t139.7454376\t35.6585808\t\t1989\tLe2VOunNRaO3_vh8pd_iiA\t\tobservatory\t港区\tos";
+    expect(parsePlace(tower, { idPrefix: "overture-places:" }).source).toBe("overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288");
+    expect(parsePlace(tower).source).toBe("Le2VOunNRaO3_vh8pd_iiA");
+    const v1 = tower.replace("Le2VOunNRaO3_vh8pd_iiA", "overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288");
+    expect(parsePlace(v1, { idPrefix: "overture-places:" }).source).toBe("overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288");
+    expect(expandId("AAAAAAAAAAAAAAAAAAAAAA", "x:")).toBe("x:00000000-0000-0000-0000-000000000000");
+    expect(expandId("_____________________w", "x:")).toBe("x:ffffffff-ffff-ffff-ffff-ffffffffffff");
     const pl = (m, i) => ({ type: "place", match: m, i });
     const po = (m, i) => ({ type: "poi", match: m, i });
     expect(mergeTypes([pl("exact", 1), pl("prefix", 2), pl("prefix", 3)], [po("exact", 1), po("prefix", 2)], 5))

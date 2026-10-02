@@ -59,7 +59,8 @@ PY
 # pois/JP.tsv: a POI file as pipeline/pois.py writes one, 43 Overture records
 # of Japan (tokyo tower, starbucks, mcdonald's, shibuya, famima, haneda),
 # with the per-dataset credits in the file's metadata, and its own manifest
-# with JP as its region (POIS_MANIFEST).
+# with JP as its region (POIS_MANIFEST). Ids are compact, as from pois-v2
+# ("compact_ids"), with the prefix they leave out in the metadata.
 python3 - "$MOKUJI" <<'PY'
 import json, subprocess, sys
 source = json.load(open("../../sources/overture-places/source.json"))
@@ -69,7 +70,7 @@ for d in source["datasets"]:
     if any(d["code"] in u for u in used):
         codes.setdefault(d["code"], d)
 codes = dict(sorted(codes.items(), key=lambda kv: (kv[0] != "o", kv[0])))
-meta = []
+meta = ["--meta", f"id_prefix={source['id']}:"]
 for c, d in codes.items():
     meta += ["--meta", f"attribution.{c}={d['attribution']}", "--meta", f"license.{c}={d['license']}"]
     if d.get("notice"):

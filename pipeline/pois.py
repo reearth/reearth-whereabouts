@@ -19,9 +19,16 @@ The corpus line:
     names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes
 
 The first seven columns are the places' (population is empty), so the
-Worker's completion code reads them unchanged.
+Worker's completion code reads them unchanged, except the id: from pois-v2 a
+`<source>:<uuid>` id is written compact (`compact_id`), the UUID's 16 bytes
+in unpadded base64url, 22 characters instead of the 52 of
+`overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288`. The file's metadata
+says what to put back in front (`id_prefix=overture-places:`), and the Worker
+answers with the id written out (src/complete.js, `expandId`). An id with a
+colon in it is written out already, as every id was in pois-v1.
 """
 
+import base64
 import datetime
 import json
 import os
@@ -32,6 +39,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+import uuid
 from collections import Counter
 
 import policy
@@ -215,6 +223,21 @@ def rank(record, code=None):
     return max(0, int(round(1000 * score)))
 
 
+def compact_id(record_id, prefix):
+    """`<prefix><uuid>` as the UUID's bytes in unpadded base64url (RFC 4648
+    §5): 22 characters, none of them a tab, U+001F or a colon. Anything else
+    is kept as it is."""
+    if prefix and record_id.startswith(prefix):
+        rest = record_id[len(prefix):]
+        try:
+            u = uuid.UUID(rest)
+        except ValueError:
+            return record_id
+        if str(u) == rest:
+            return base64.urlsafe_b64encode(u.bytes).rstrip(b"=").decode("ascii")
+    return record_id
+
+
 def fold(s):
     s = unicodedata.normalize("NFKC", s).casefold()
     return "".join(s.split())
@@ -268,6 +291,8 @@ def build(definition, args, binary, mokuji_info, sources):
     languages = {"JP": "ja"}  # a country's first language, for policy.split_names
     build_params = definition.get("build", {})
     records_path = work / source["id"] / "records.ndjson.gz"
+    # Ids are written compact (compact_id) when the definition asks.
+    id_prefix = f"{source['id']}:" if definition.get("compact_ids") else None
     counts = Counter()
 
     def kept(record):
@@ -320,7 +345,7 @@ def build(definition, args, binary, mokuji_info, sources):
         def doc(names, r):
             return "\t".join([
                 "\x1f".join(names), policy.clean(record["name"]), coord(record["lon"]), coord(record["lat"]),
-                "", str(r), record["id"], labels, *tail,
+                "", str(r), compact_id(record["id"], id_prefix), labels, *tail,
             ]) + "\n"
 
         if country not in files:
@@ -358,7 +383,7 @@ def build(definition, args, binary, mokuji_info, sources):
     used = [d for d in datasets.values() if counts[f"code: {d['code']}"]]
     license = " AND ".join(sorted({d["license"] for d in by_code.values()}))
     attribution = "; ".join(dict.fromkeys(d["attribution"] for d in by_code.values()))
-    meta = []
+    meta = ["--meta", f"id_prefix={id_prefix}"] if id_prefix else []
     for c, d in by_code.items():
         meta += ["--meta", f"attribution.{c}={d['attribution']}", "--meta", f"license.{c}={d['license']}"]
         if d.get("notice"):
