@@ -14,7 +14,7 @@ set -eu
 cd "$(dirname "$0")/.."
 put() { pnpm exec wrangler r2 object put "reearth-places/$1" --file "$2" --local >/dev/null && echo "put $1"; }
 
-for f in manifest.json east.mokuji west.mokuji iata.mokuji planet.mokuji countries/JP.mokuji; do put "fixtures/$f" "test/fixtures/$f"; done
+for f in manifest.json east.mokuji west.mokuji iata.mokuji planet.mokuji countries/JP.mokuji pois/JP.mokuji pois/manifest.json; do put "fixtures/$f" "test/fixtures/$f"; done
 
 if [ -n "${SHARDS:-}" ]; then
   put v0/manifest.json data/v0/manifest.json

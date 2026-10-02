@@ -56,6 +56,31 @@ PY
 "$MOKUJI" build countries/JP.tsv countries/JP.mokuji --tokenizer name-list --no-doc-lengths \
   --docs-per-payload-block 16 --completions 16,0,20 \
   --license CC-BY-4.0 --attribution "GeoNames (geonames.org), CC BY 4.0"
+# pois/JP.tsv: a POI file as pipeline/pois.py writes one, 43 Overture records
+# of Japan (tokyo tower, starbucks, mcdonald's, shibuya, famima, haneda),
+# with the per-dataset credits in the file's metadata, and its own manifest
+# with JP as its region (POIS_MANIFEST).
+python3 - "$MOKUJI" <<'PY'
+import json, subprocess, sys
+source = json.load(open("../../sources/overture-places/source.json"))
+used = {line.rstrip("\n").split("\t")[10] for line in open("pois/JP.tsv", encoding="utf-8")}
+codes = {}
+for d in source["datasets"]:
+    if any(d["code"] in u for u in used):
+        codes.setdefault(d["code"], d)
+codes = dict(sorted(codes.items(), key=lambda kv: (kv[0] != "o", kv[0])))
+meta = []
+for c, d in codes.items():
+    meta += ["--meta", f"attribution.{c}={d['attribution']}", "--meta", f"license.{c}={d['license']}"]
+    if d.get("notice"):
+        meta += ["--meta", f"notice.{c}={d['notice']}"]
+subprocess.run([sys.argv[1], "build", "pois/JP.tsv", "pois/JP.mokuji", "--tokenizer", "name-list", "--no-doc-lengths",
+    "--docs-per-payload-block", "16", "--completions", "16,0,20",
+    "--license", " AND ".join(sorted({d["license"] for d in codes.values()})),
+    "--attribution", "; ".join(dict.fromkeys(d["attribution"] for d in codes.values())), *meta],
+    check=True, stdout=subprocess.DEVNULL)
+PY
+(cd pois && rm -f manifest.json && "$MOKUJI" manifest new manifest.json JP.mokuji && "$MOKUJI" manifest region manifest.json JP.mokuji JP)
 python3 - <<'PY'
 import hashlib, json
 m = json.load(open("manifest.json"))

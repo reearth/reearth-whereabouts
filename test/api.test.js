@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import worker, { acceptLanguage, langOf } from "../src/index.js";
+import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.js";
 import { forgetIsolate, parsePlace, resolveKey } from "../src/dataset.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
@@ -17,6 +17,8 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/iata.mokuji", env.FIXTURE_IATA);
   await env.reearth_places.put("fixtures/planet.mokuji", env.FIXTURE_PLANET);
   await env.reearth_places.put("fixtures/countries/JP.mokuji", env.FIXTURE_COUNTRY_JP);
+  await env.reearth_places.put("fixtures/pois/manifest.json", env.FIXTURE_POIS_MANIFEST);
+  await env.reearth_places.put("fixtures/pois/JP.mokuji", env.FIXTURE_POIS_JP);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -403,10 +405,111 @@ describe("/v1/autocomplete", () => {
       "q=a&lang=ja_JP",
       "q=a&prefer=JPN",
       "q=a&prefer=JP,US,GB,FR",
+      "q=a&types=shop",
+      "q=a&types=,",
     ]) {
       expect((await call(`/v1/autocomplete?${qs}`)).status, qs).toBe(400);
     }
     expect((await call("/v1/autocomplete?q=a&file=fixtures/nope.mokuji")).status).toBe(404);
+  });
+});
+
+describe("/v1/autocomplete?types=poi", () => {
+  const poi = (q, extra = "") => call(`/v1/autocomplete?q=${encodeURIComponent(q)}&types=poi${extra}`, NO_CACHE);
+
+  it("completes POIs from their own file, with category and city", async () => {
+    const res = await poi("東京タワ", "&limit=3");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.types).toEqual(["poi"]);
+    expect(body.results[0]).toMatchObject({
+      type: "poi",
+      name: "東京タワー",
+      category: "observatory",
+      city: "港区",
+      segment: "JP.mokuji",
+    });
+    expect(body.results[0].source).toMatch(/^overture-places:/);
+    expect(body.results[0]).not.toHaveProperty("population");
+    expect(body.pois_dataset.name).toBe("fixtures/pois/manifest.json");
+    expect(body).not.toHaveProperty("dataset");
+    expect(body.cost.range_reads).toBeGreaterThan(0);
+  });
+
+  it("leaves place names alone without types=", async () => {
+    const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent("スターバックス")}`, NO_CACHE)).json();
+    expect(body.results.every((r) => !r.source?.startsWith("overture-places:"))).toBe(true);
+    expect(body).not.toHaveProperty("types");
+    expect(body.results[0]?.type).toBeUndefined();
+  });
+
+  it("credits the datasets of the POIs returned, and no others", async () => {
+    // The Microsoft record alone: Overture and Microsoft.
+    const tower = await (await poi("東京タワ", "&limit=1")).json();
+    expect(tower.attribution).toEqual([
+      "Overture Maps Foundation, overturemaps.org",
+      "Data from Microsoft. Available under CDLA Permissive 2.0.",
+    ]);
+    expect(tower.license).toEqual(["CDLA-Permissive-2.0"]);
+    // Foursquare's records: its copyright line and NOTICE, under Apache-2.0.
+    const fsq = await (await poi("Starbucks", "&limit=3")).json();
+    expect(fsq.results.length).toBe(3);
+    expect(fsq.attribution[0]).toBe("Overture Maps Foundation, overturemaps.org");
+    expect(fsq.attribution[1]).toMatch(/^Data from Foursquare\. Copyright 2024 Foursquare Labs.*NOTICE/);
+    expect(fsq.attribution).toHaveLength(2);
+    expect(fsq.license).toEqual(["CDLA-Permissive-2.0", "Apache-2.0"]);
+    // AllThePlaces: CC0.
+    const atp = await (await poi("マクドナルド 倉敷")).json();
+    expect(atp.results[0].name).toBe("マクドナルド 倉敷エス・パーク店");
+    expect(atp.attribution).toContain("Data from AllThePlaces. Available under CC0 1.0.");
+    expect(atp.license).toContain("CC0-1.0");
+  });
+
+  it("ranks a landmark above shops of the same name, and a chain above a shop", async () => {
+    const tower = await (await poi("東京タワー")).json();
+    expect(tower.results.map((r) => r.category).slice(0, 2)).toEqual(["observatory", "historic_site"]);
+    const famima = await (await poi("ファミマ")).json();
+    // AllThePlaces' FamilyMart has a brand Wikidata knows; the others none.
+    expect(famima.results[0].name).toBe("ファミマ!!");
+    expect(famima.results[0].name_default).toBe("ファミマ!!");
+  });
+
+  it("shows a POI by its name in the language asked for", async () => {
+    const body = await (await poi("ファミマ!", "&lang=en")).json();
+    expect(body.results[0]).toMatchObject({ name: "Famima!!", name_default: "ファミマ!!", name_lang: "en" });
+  });
+
+  it("returns no POIs outside the countries asked for", async () => {
+    const body = await (await poi("東京タワ", "&countries=GB")).json();
+    expect(body.results).toEqual([]);
+  });
+
+  it("merges places and POIs, exact matches first, then one of each in turn", async () => {
+    const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タワー")}&types=poi,place&lang=ja`, NO_CACHE)).json();
+    expect(body.types).toEqual(["place", "poi"]);
+    const kinds = body.results.map((r) => `${r.type}:${r.match}`);
+    // Every leading exact place, then every leading exact POI.
+    const firstPoi = kinds.findIndex((k) => k.startsWith("poi"));
+    expect(kinds.slice(0, firstPoi).every((k) => k === "place:exact")).toBe(true);
+    expect(body.results[0]).toMatchObject({ type: "place", name: "東京タワー", source: "geonames:8030107" });
+    expect(body.results.find((r) => r.type === "poi")).toMatchObject({ name: "東京タワー", category: "observatory" });
+    expect(body.attribution).toContain("GeoNames (geonames.org), CC BY 4.0");
+    expect(body.attribution).toContain("Overture Maps Foundation, overturemaps.org");
+    expect(body.dataset.name).toBe("fixtures/manifest.json");
+    expect(body.pois_dataset.name).toBe("fixtures/pois/manifest.json");
+  });
+
+  it("keeps POI answers apart in the answer cache", async () => {
+    const q = `/v1/autocomplete?q=${encodeURIComponent("東京タ")}&lang=ja`;
+    const places = await call(q);
+    const pois = await call(`${q}&types=poi`);
+    expect(timing(pois, "answer")).toBe("miss");
+    const again = await call(`${q}&types=poi`);
+    expect(timing(again, "answer")).toBe("hit");
+    expect((await again.json()).results[0].type).toBe("poi");
+    expect((await places.json()).results[0].type).toBeUndefined();
+    const both = await call(`${q}&types=place,poi`);
+    expect(timing(both, "answer")).toBe("miss");
   });
 });
 
@@ -545,6 +648,16 @@ describe("helpers", () => {
     // A code file before labels: the seventh column is the country.
     expect(parsePlace(`${v2}\tJP`, { code: true })).toMatchObject({ country: "JP", labels: {} });
     expect(parsePlace(`${v2}\tja:東京タワー\tJP`, { code: true })).toMatchObject({ country: "JP", labels: { ja: "東京タワー" } });
+  });
+
+  it("reads a POI payload's category, city and attribution codes, and merges places with POIs", () => {
+    const p = parsePlace("ファミマ!!\t139.76\t35.66\t\t1204\toverture-places:x\tja:\x1fen:Famima!!\tconvenience_store\t\tao");
+    expect(p).toMatchObject({ rank: 1204, category: "convenience_store", city: null, codes: "ao", labels: { ja: "", en: "Famima!!" } });
+    expect(parsePlace("Tokyo Tower\t139.7\t35.6\t0\t60\tgeonames:1\t")).not.toHaveProperty("category");
+    const pl = (m, i) => ({ type: "place", match: m, i });
+    const po = (m, i) => ({ type: "poi", match: m, i });
+    expect(mergeTypes([pl("exact", 1), pl("prefix", 2), pl("prefix", 3)], [po("exact", 1), po("prefix", 2)], 5))
+      .toEqual([pl("exact", 1), po("exact", 1), pl("prefix", 2), po("prefix", 2), pl("prefix", 3)]);
   });
 
   it("reads Chinese by script, then region, and plain zh as Simplified", () => {

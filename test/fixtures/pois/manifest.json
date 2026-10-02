@@ -1,0 +1,16 @@
+{
+  "mokuji_manifest": "0.1",
+  "generation": 2,
+  "segments": [
+    {
+      "path": "JP.mokuji",
+      "content_hash": "sha2-256:c8b6d349ae4082d7f4e6351b660f9aa244e5a1729f83b018dd65c3ef65f9a5c3",
+      "length": 6905,
+      "region": {
+        "countries": [
+          "JP"
+        ]
+      }
+    }
+  ]
+}

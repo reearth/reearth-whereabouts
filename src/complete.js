@@ -54,6 +54,11 @@ export const PREFER_KEEP = 3;
 // the tokenizer drops spaces. Those stay where their own rank puts them.
 export const EXACT_RATIO = 0.5;
 export const EXACT_ASCII_MIN = 4;
+// For POIs, an exact match needs 0.8 of the best prefix match's rank: a
+// short name is exactly the name of many minor records (`新宿` is two
+// historic sites named so, at 0.66 of 新宿御苑前駅), and a POI's rank spans
+// less than a place's (pipeline/pois.py).
+export const POI_EXACT_RATIO = 0.8;
 
 /**
  * The payload these files carry: display name, longitude, latitude,
@@ -86,8 +91,20 @@ export function parsePlace(payload, { code = false } = {}) {
     labels: parseLabels(labelsAt >= 0 ? cols[labelsAt] : undefined),
   };
   if (code && cols.length >= 7) place.country = cols[cols.length - 1] || null;
+  if (!code && cols.length === POI_COLUMNS) {
+    // A POI file (pipeline/pois.py): the place columns, with population
+    // empty, then category, city and the attribution codes of the datasets
+    // the record came from.
+    place.category = cols[7] || null;
+    place.city = cols[8] || null;
+    place.codes = cols[9] ?? "";
+  }
   return place;
 }
+
+/** Payload columns of a POI file: the seven of a place file, then category,
+ * city and attribution codes (pipeline/pois.py). */
+export const POI_COLUMNS = 10;
 
 /** `ja:東京タワー\x1fen:` as { ja: "東京タワー", en: "" }; "" means the
  * display name is the name in that language. */

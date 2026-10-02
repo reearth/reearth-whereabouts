@@ -15,7 +15,7 @@ import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
 import { als, forgetHeads, head, keep, readRange, remember } from "./read.js";
 import { segmentsByCountry, soloFrom } from "./complete.js";
 
-export { complete, displayName, parsePlace } from "./complete.js";
+export { complete, displayName, parsePlace, POI_COLUMNS } from "./complete.js";
 
 const MANIFEST_TTL_MS = 60_000;
 
@@ -261,4 +261,27 @@ export function credits(dataset) {
     attribution: [...new Set(segments.map((s) => s.attribution).filter(Boolean))],
     license: [...new Set(segments.map((s) => s.license).filter(Boolean))],
   };
+}
+
+/**
+ * The credits of the POIs returned, not of the whole file. A POI file
+ * (pipeline/pois.py) gathers datasets under licenses of their own, and each
+ * result carries the codes of the datasets it came from; the file's metadata
+ * (`attrs`, SPEC.md §6) has each code's credit and license, as
+ * `attribution.<code>` and `license.<code>`. Code `o`, Overture itself, is
+ * every record's and comes first. A file without them answers with its own
+ * credits, all of them.
+ */
+export function poiCredits(dataset, places) {
+  const attrs = Object.assign({}, ...dataset.collection.segments.map((s) => s.meta?.attrs ?? {}));
+  if (!Object.keys(attrs).some((k) => k.startsWith("attribution."))) return credits(dataset);
+  const codes = new Set(["o"]);
+  for (const p of places) for (const c of p.codes ?? "") codes.add(c);
+  const attribution = [];
+  const license = [];
+  for (const c of codes) {
+    if (attrs[`attribution.${c}`]) attribution.push(attrs[`attribution.${c}`]);
+    if (attrs[`license.${c}`]) license.push(attrs[`license.${c}`]);
+  }
+  return { attribution: [...new Set(attribution)], license: [...new Set(license)] };
 }

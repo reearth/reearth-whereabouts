@@ -195,7 +195,7 @@ const SCRIPT = String.raw`
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var input = $("q"), countriesInput = $("countries"), limitSelect = $("limit"), langSelect = $("lang");
+  var input = $("q"), countriesInput = $("countries"), limitSelect = $("limit"), langSelect = $("lang"), typesSelect = $("types");
   var preferInput = $("prefer"), preferText = $("prefer-text"), preferChange = $("prefer-change");
   var list = $("results"), statsBox = $("stats"), logBody = $("logbody"), attribution = $("attribution");
   var DEBOUNCE_MS = 120, LOG_MAX = 12;
@@ -221,6 +221,9 @@ const SCRIPT = String.raw`
   if (params.has("countries")) countriesInput.value = params.get("countries");
   preferInput.value = params.has("prefer") ? params.get("prefer") : home;
   if (params.get("limit")) limitSelect.value = params.get("limit");
+  for (var t = 0; t < typesSelect.options.length; t++) {
+    if (typesSelect.options[t].value === params.get("types")) typesSelect.value = params.get("types");
+  }
   // A link may name one of the select's languages; anything else is Auto.
   for (var o = 0; o < langSelect.options.length; o++) {
     if (langSelect.options[o].value && langSelect.options[o].value === params.get("lang")) langSelect.value = params.get("lang");
@@ -251,6 +254,7 @@ const SCRIPT = String.raw`
     var pr = codes(preferInput.value);
     if (pr) p.set("prefer", pr);
     if (limitSelect.value !== "10") p.set("limit", limitSelect.value);
+    if (typesSelect.value !== "place") p.set("types", typesSelect.value);
     // Auto is the browser's language; the API shows names in it when it has them.
     p.set("lang", langSelect.value || navigator.language || "");
     if (!p.get("lang")) p.delete("lang");
@@ -347,11 +351,13 @@ const SCRIPT = String.raw`
     if (st.r2) stat(nums, "R2", st.r2 + " ms");
     stat(nums, "round trip", rtt + " ms");
     statsBox.appendChild(nums);
-    if (body.dataset) {
+    var ds = [body.dataset, body.pois_dataset].filter(Boolean);
+    if (ds.length) {
       var d = el("div", null,
         (st.answer === "hit" ? "Answer from edge cache" : st.chunk_miss ? "Edge cache miss" : "All from edge cache") + " · " +
-        body.dataset.name + " v" + body.dataset.version + " · opened " +
-        ((body.dataset.segments || []).join(", ") || "no segment"));
+        ds.map(function (x) {
+          return x.name + " v" + x.version + " · opened " + ((x.segments || []).join(", ") || "no segment");
+        }).join(" · "));
       statsBox.appendChild(d);
     }
   }
@@ -400,7 +406,8 @@ const SCRIPT = String.raw`
       if (p.source) meta.appendChild(el("span", "mono", p.source));
       meta.appendChild(el("span", "mono", fmt(p.lat) + ", " + fmt(p.lon)));
       if (p.country) meta.appendChild(el("span", null, p.country));
-      if (p.segment) meta.appendChild(el("span", null, p.segment));
+      if (p.type === "poi") meta.appendChild(el("span", null, [p.category, p.city].filter(Boolean).join(" · ") || "POI"));
+      else if (p.segment) meta.appendChild(el("span", null, p.segment));
       if (p.population) meta.appendChild(el("span", null, "pop. " + p.population.toLocaleString("en")));
       li.appendChild(meta);
       li.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -451,6 +458,7 @@ const SCRIPT = String.raw`
   showPrefer();
   limitSelect.addEventListener("change", schedule);
   langSelect.addEventListener("change", schedule);
+  typesSelect.addEventListener("change", schedule);
   $("form").addEventListener("submit", function (e) { e.preventDefault(); });
 
   // Map. Optional: the page stays whole if MapLibre, WebGL or the style fails.
@@ -574,6 +582,7 @@ const HTML = `<!doctype html>
         spellcheck="false" autocapitalize="off" enterkeyhint="search">
       <div class="opts">
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
+        <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (Japan)</option><option value="place,poi">Both</option></select></label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
         <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">日本語</option><option value="en">English</option><option value="ko">한국어</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label>
         <span class="prefer"><span id="prefer-text" aria-live="polite"></span> · <button type="button" class="linkish" id="prefer-change" aria-controls="prefer">change</button>

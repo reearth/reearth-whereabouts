@@ -6,14 +6,25 @@
 //   GET /files/<key>          the file itself, with Range support; what a
 //                             browser running mokuji.js reads directly
 //   GET /v1/autocomplete      the mokuji reader run inside the Worker, over
-//                             the collection PLACES_MANIFEST names
+//                             the collection PLACES_MANIFEST names, and
+//                             with types=poi the one POIS_MANIFEST names
 //   POST /v1/_warm            fills the chunk cache (warm.js); off by default
 //
 // src/vendor/mokuji/ is js/dist/ of @reearth/mokuji from the mokuji repository
 // at 755f7ff (reearth/mokuji#7), kept verbatim. It is vendored rather than a
 // git dependency because the mokuji repository is private for now.
 
-import { complete, credits, DatasetError, displayName, fileDataset, loadManifest, manifestDataset } from "./dataset.js";
+import {
+  complete,
+  credits,
+  DatasetError,
+  displayName,
+  fileDataset,
+  loadManifest,
+  manifestDataset,
+  poiCredits,
+} from "./dataset.js";
+import { POI_EXACT_RATIO } from "./complete.js";
 import { recordDemand } from "./demand.js";
 import { als, head, IMMUTABLE, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { page } from "./page.js";
@@ -146,8 +157,22 @@ export function parseAutocomplete(params) {
     if (prefer.length === 0) prefer = null;
   }
 
-  return { q, limit, countries, prefer, lang, file: params.get("file") || null };
+  // What to complete: place names (the default), POIs (shops, stations,
+  // landmarks; POIS_MANIFEST), or both. Kept apart, so that place names do
+  // not fill with convenience stores unless POIs are asked for.
+  let types = ["place"];
+  if (params.get("types")?.trim()) {
+    const asked = new Set(params.get("types").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean));
+    if (asked.size === 0 || [...asked].some((t) => !TYPES.includes(t))) {
+      return { error: `types must be ${TYPES.join(", ")} or both, comma separated` };
+    }
+    types = TYPES.filter((t) => asked.has(t));
+  }
+
+  return { q, limit, countries, prefer, lang, types, file: params.get("file") || null };
 }
+
+export const TYPES = ["place", "poi"];
 
 /** The language a BCP 47 tag asks names in: its primary subtag, lowercased,
  * except for Chinese, which the files have in two scripts: `zh-Hans` and
@@ -188,12 +213,38 @@ export function acceptLanguage(header) {
  * known only once a file is open, and a hit must not need one. The answer
  * echoes `q` anyway.
  */
-function answerKey(manifest, etag, { q, limit, countries, prefer }, lang) {
+function answerKey(manifests, { q, limit, countries, prefer, types }, lang) {
   const params = new URLSearchParams({ q, limit: String(limit) });
   if (countries) params.set("countries", countries.join(","));
   if (prefer) params.set("prefer", prefer.join(","));
   if (lang) params.set("lang", lang);
-  return `${ANSWER_ORIGIN}${encodeURIComponent(manifest)}/${encodeURIComponent(etag)}?${params}`;
+  // Place names alone keep the key they had before there were POIs.
+  if (types.join(",") !== "place") params.set("types", types.join(","));
+  const path = manifests.map(([key, etag]) => `${encodeURIComponent(key)}/${encodeURIComponent(etag)}`).join("/+/");
+  return `${ANSWER_ORIGIN}${path}?${params}`;
+}
+
+/** Places first, then POIs, each list in its own order: the leading exact
+ * matches of each list go first (places' before POIs'), then the rest
+ * alternate, a place then a POI. Their ranks are not on one scale: a
+ * place's comes from its names and population, a POI's from confidence and
+ * category (pipeline/pois.py). */
+export function mergeTypes(places, pois, limit) {
+  const lead = (list) => {
+    let n = 0;
+    while (n < list.length && list[n].match === "exact") n++;
+    return n;
+  };
+  const a = lead(places);
+  const b = lead(pois);
+  const out = [...places.slice(0, a), ...pois.slice(0, b)];
+  const restA = places.slice(a);
+  const restB = pois.slice(b);
+  for (let i = 0; i < Math.max(restA.length, restB.length); i++) {
+    if (i < restA.length) out.push(restA[i]);
+    if (i < restB.length) out.push(restB[i]);
+  }
+  return out.slice(0, limit);
 }
 
 /** A request that asks not to be answered from a cache: `Cache-Control:
@@ -220,65 +271,96 @@ async function autocomplete(request, url, env) {
   const stats = als.getStore().stats;
   const input = parseAutocomplete(url.searchParams);
   if (input.error) return json({ error: input.error }, 400);
-  const { q, limit, countries, prefer, file } = input;
+  const { q, limit, countries, prefer, types, file } = input;
   const lang = input.lang ?? acceptLanguage(request.headers.get("Accept-Language"));
+  const wantPlaces = Boolean(file) || types.includes("place");
+  const wantPois = !file && types.includes("poi");
 
-  let dataset;
+  let dataset = null;
+  let poiDataset = null;
   let cacheKey = null;
   if (file) {
     // Measurement: one file by key, as the measurement build took it.
     dataset = await fileDataset(env, file);
     if (!dataset) return json({ error: "file not found" }, 404);
   } else {
-    if (!env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
-    const { etag } = await loadManifest(env, env.PLACES_MANIFEST);
-    cacheKey = answerKey(env.PLACES_MANIFEST, etag, input, lang);
+    if (wantPlaces && !env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
+    if (wantPois && !env.POIS_MANIFEST) return json({ error: "no POI manifest configured" }, 503);
+    const keys = [...(wantPlaces ? [env.PLACES_MANIFEST] : []), ...(wantPois ? [env.POIS_MANIFEST] : [])];
+    const etags = await Promise.all(keys.map(async (k) => (await loadManifest(env, k)).etag));
+    cacheKey = answerKey(keys.map((k, i) => [k, etags[i]]), input, lang);
     if (!bypass(request)) {
       const cached = await caches.default.match(cacheKey);
       if (cached) return fromCache(request, env, cached, input, stats);
     }
-    dataset = await manifestDataset(env, env.PLACES_MANIFEST, countries);
+    [dataset, poiDataset] = await Promise.all([
+      wantPlaces ? manifestDataset(env, env.PLACES_MANIFEST, countries) : null,
+      wantPois ? manifestDataset(env, env.POIS_MANIFEST, countries) : null,
+    ]);
   }
 
-  const r = await complete(dataset, q, limit, { countries: file ? null : countries, prefer: file ? null : prefer });
-  const segments = dataset.segments;
+  // The two lookups run at once. A POI file is one country's, so a
+  // preference between countries does not apply to POIs.
+  const [r, poi] = await Promise.all([
+    dataset ? complete(dataset, q, limit, { countries: file ? null : countries, prefer: file ? null : prefer }) : null,
+    poiDataset ? complete(poiDataset, q, limit, { countries, exactRatio: POI_EXACT_RATIO }) : null,
+  ]);
+  const first = r ?? poi;
+  const normalized = r?.normalized ?? poi?.normalized ?? null;
   recordDemand(env, request, {
-    dataset: dataset.name,
-    version: dataset.version,
-    normalized: r.normalized,
+    dataset: (dataset ?? poiDataset).name,
+    version: (dataset ?? poiDataset).version,
+    normalized,
     countries: file ? null : countries,
-    fromTable: r.fromTable,
+    fromTable: first.fromTable,
     limit,
-    results: r.places.length,
+    results: (r?.places.length ?? 0) + (poi?.places.length ?? 0),
     stats,
   });
+
+  // `name` in the language asked for, when the place has a name in it;
+  // `name_default` is the display name either way.
+  const shown = (p) => {
+    const s = displayName(p, lang);
+    return { source: p.source, name: s.name, name_default: p.name, name_lang: s.lang, lat: p.lat, lon: p.lon };
+  };
+  const placeResults = (r?.places ?? []).map((p) => ({
+    ...(wantPois ? { type: "place" } : {}),
+    ...shown(p),
+    population: p.population,
+    match: p.match,
+    segment: p.segment,
+  }));
+  const poiResults = (poi?.places ?? []).map((p) => ({
+    type: "poi",
+    ...shown(p),
+    category: p.category ?? null,
+    city: p.city ?? null,
+    match: p.match,
+    segment: p.segment,
+  }));
+  const results = r && poi ? mergeTypes(placeResults, poiResults, limit) : r ? placeResults : poiResults;
+  // Place files are credited as opened; POIs by the datasets of those returned.
+  const none = { attribution: [], license: [] };
+  const placeCredits = dataset ? credits(dataset) : none;
+  const returned = new Set(results.filter((x) => x.type === "poi").map((x) => x.source));
+  const poiCreditsOf = poiDataset ? poiCredits(poiDataset, poi.places.filter((p) => returned.has(p.source))) : none;
+  const describe = (d, extra = {}) => ({ name: d.name, version: d.version, segments: d.segments, ...extra });
 
   const body = JSON.stringify(
     {
       q,
-      normalized: r.normalized,
-      // `name` in the language asked for, when the place has a name in it;
-      // `name_default` is the display name either way.
-      results: r.places.map((p) => {
-        const shown = displayName(p, lang);
-        return {
-          source: p.source,
-          name: shown.name,
-          name_default: p.name,
-          name_lang: shown.lang,
-          lat: p.lat,
-          lon: p.lon,
-          population: p.population,
-          match: p.match,
-          segment: p.segment,
-        };
-      }),
+      normalized,
+      results,
       lang,
+      ...(wantPois ? { types } : {}),
       // The preferred countries the bias was applied for: those with a country file.
-      prefer: r.prefer,
-      ...credits(dataset),
+      prefer: r?.prefer ?? [],
+      attribution: [...new Set([...placeCredits.attribution, ...poiCreditsOf.attribution])],
+      license: [...new Set([...placeCredits.license, ...poiCreditsOf.license])],
       // `planet` when the planet answered for the segments.
-      dataset: { name: dataset.name, version: dataset.version, segments, ...(r.planet ? { planet: dataset.planet.path } : {}) },
+      ...(dataset ? { dataset: describe(dataset, r.planet ? { planet: dataset.planet.path } : {}) } : {}),
+      ...(poiDataset ? { pois_dataset: describe(poiDataset) } : {}),
       cost: { range_reads: stats.reads },
     }
   );
@@ -293,7 +375,7 @@ async function autocomplete(request, url, env) {
             "Content-Type": "application/json; charset=utf-8",
             "Cache-Control": `public, max-age=${ANSWER_TTL_S}`,
             // What the demand point of a hit needs and the body does not say.
-            "X-Answer-From": r.fromTable ? "table" : "dictionary",
+            "X-Answer-From": first.fromTable ? "table" : "dictionary",
           },
         })
       )
@@ -309,8 +391,8 @@ async function fromCache(request, env, cached, input, stats) {
   const body = await cached.json();
   body.cost = { range_reads: 0 };
   recordDemand(env, request, {
-    dataset: body.dataset.name,
-    version: body.dataset.version,
+    dataset: (body.dataset ?? body.pois_dataset).name,
+    version: (body.dataset ?? body.pois_dataset).version,
     normalized: body.normalized,
     countries: input.countries,
     fromTable: cached.headers.get("X-Answer-From") === "table",

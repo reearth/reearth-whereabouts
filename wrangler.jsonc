@@ -13,7 +13,11 @@
   "vars": {
     // The collection /v1/autocomplete answers from, as a key in the bucket.
     // Segment paths in it resolve against this key (MANIFEST.md §2).
-    "PLACES_MANIFEST": "v3/manifest.countries.json"
+    "PLACES_MANIFEST": "v3/manifest.countries.json",
+    // The POI collection /v1/autocomplete?types=poi answers from
+    // (pipeline/pois.py). Until it is uploaded, types=poi answers 503 and
+    // place names are unaffected.
+    "POIS_MANIFEST": "pois-v1/manifest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset
   // on the first write; the trailing number is the schema version.
