@@ -757,12 +757,12 @@ v3/countries/XX.mokuji     one file per country, for prefer= (not yet built into
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
-pois-v4/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near
-pois-v4/JP.mokuji          Overture Places in Japan, 198 MiB, with JP as its region
-pois-v4/JP.near.mokuji     the near index for near=, 239 MiB
-pois-v4/sources.lock.json  what the POI build read
-pois-v4/attribution.json   credits for the datasets the POI build used
-pois-v3/…                  the previous POI version, kept for rolling back
+pois-v5/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near
+pois-v5/JP.mokuji          Overture Places in Japan, 197 MiB, with JP as its region
+pois-v5/JP.near.mokuji     the near index for near=, 239 MiB
+pois-v5/sources.lock.json  what the POI build read
+pois-v5/attribution.json   credits for the datasets the POI build used
+pois-v4/…                  the previous POI version, kept for rolling back
 ```
 
 POI versions are numbered apart from place-name versions (`pois-vN`, from
