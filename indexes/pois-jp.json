@@ -1,6 +1,6 @@
 {
   "id": "pois-jp",
-  "sources": ["overture-places", "jp-ksj-n02"],
+  "sources": ["overture-places", "jp-ksj-n02", "jp-ksj-facilities"],
   "tokenizer": "name-list",
   "shard": "country",
   "license_family": "permissive",
@@ -12,6 +12,7 @@
   "dedupe": true,
   "compact_ids": true,
   "stations": "jp-ksj-n02",
+  "facilities": ["jp-ksj-facilities"],
   "anchors": ["geonames"],
   "chains": true,
   "near": { "precisions": [5, 6] },

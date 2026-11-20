@@ -28,7 +28,11 @@ by build.py's place-name path. It reads the same intermediate records, but:
   N02) is indexed beside the others as landmarks ranked by ridership, and
   is where another source's station records are checked against: one near
   a station of its name is that station again and is left out, one far from
-  every station of its name is a misplaced copy (`Stations`).
+  every station of its name is a misplaced copy (`Stations`);
+- with `"facilities"`, sources of a country's schools and public offices
+  (国土数値情報 P29 and P05) are indexed under Overture's categories for
+  them (`as_facility`), and another source's record of the same name near
+  one of them is that facility again and is left out (`Facilities`).
 
 The corpus line:
 
@@ -113,7 +117,7 @@ STATION_CONFIDENCE = 0.9
 # AllThePlaces' facilities, most `library` records are companies and
 # universities. Any other dataset's record gets the bonus only when its name
 # agrees with the category (`name_agrees`).
-CATEGORY_TRUSTED = {"m", "f", "n"}
+CATEGORY_TRUSTED = {"m", "f", "n", "e", "c"}
 
 # The words a name of each tier category ends in: Japanese puts the kind of
 # place last (金沢21世紀美術館, 東京タワー, 大阪国際空港). Latin words match
@@ -633,6 +637,68 @@ def loose_station_names(name):
     return [x for x in out if _STATION_TAIL.search(x.casefold())]
 
 
+# A facilities source's categories (its own codes, as its normalize writes
+# them) as the Overture taxonomy nodes the tiers are of, with their paths:
+# a university is a landmark and a town hall a facility, as Overture's are.
+_SCHOOL = ["education", "place_of_learning", "school"]
+_SPECIALTY = ["education", "place_of_learning", "specialty_school"]
+_COLLEGE = ["education", "place_of_learning", "college_university"]
+_TOWN_HALL = ["community_and_government", "government_office", "town_hall"]
+_COMMUNITY = ["community_and_government", "social_or_community_service", "community_center"]
+FACILITY_KINDS = {
+    "P29-16001": _SCHOOL + ["elementary_school"],    # 小学校
+    "P29-16002": _SCHOOL + ["middle_school"],        # 中学校
+    "P29-16003": _SCHOOL,                            # 中等教育学校
+    "P29-16004": _SCHOOL + ["high_school"],          # 高等学校
+    "P29-16005": _COLLEGE,                           # 高等専門学校
+    "P29-16006": _COLLEGE,                           # 短期大学
+    "P29-16007": _COLLEGE,                           # 大学
+    "P29-16011": _SCHOOL + ["preschool"],            # 幼稚園
+    "P29-16012": _SCHOOL,                            # 特別支援学校
+    "P29-16013": _SCHOOL + ["preschool"],            # 幼保連携型認定こども園
+    "P29-16014": _SCHOOL,                            # 義務教育学校
+    "P29-16015": _SPECIALTY,                         # 各種学校
+    "P29-16016": _SPECIALTY + ["vocational_and_technical_school"],  # 専修学校
+    "P05-1": _TOWN_HALL,                             # 本庁
+    "P05-2": _TOWN_HALL,                             # 支所・出張所・連絡所
+    "P05-3": ["community_and_government", "government_office"],     # その他の行政サービス施設
+    "P05-4": _COMMUNITY,                             # 公立公民館
+    "P05-5": _COMMUNITY,                             # 集会施設
+}
+# As sure of a facility as of a station (STATION_CONFIDENCE): the authority
+# that lists it says it is there.
+FACILITY_CONFIDENCE = 0.9
+# Another source's record of a facility's name within this is that facility.
+FACILITY_KM = 1.0
+
+
+def as_facility(record):
+    """A facilities source's record as the index sees it, under the
+    Overture category its code maps to (FACILITY_KINDS)."""
+    path = FACILITY_KINDS.get(record.get("category"))
+    if path is None:
+        sys.exit(f"{record['id']}: no Overture category for {record.get('category')!r} (FACILITY_KINDS)")
+    return {**record, "category": path[-1], "category_path": path, "confidence": FACILITY_CONFIDENCE}
+
+
+class Facilities:
+    """A country's schools and offices from sources that list them all
+    (`"facilities"`; 国土数値情報 P29 and P05), by name as `dedupe_key` folds
+    it. Another source's record of one of their names within FACILITY_KM of
+    one of them, whatever its category, is that facility again: Overture has
+    a school as a school, a preschool or a community centre, and its point
+    is often the gate or the office across the road."""
+
+    def __init__(self, records):
+        self.points = {}
+        for r in records:
+            self.points.setdefault((r["country"], fold(r["name"])), []).append((r["lat"], r["lon"]))
+
+    def check(self, record):
+        points = self.points.get((record.get("country"), fold(record["name"])))
+        return bool(points) and min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points) <= FACILITY_KM
+
+
 def lines_column(record):
     return "\x1f".join(f"{policy.clean(x['name'])}\x1e{policy.clean(x['operator'])}" for x in record.get("lines", []))
 
@@ -789,6 +855,11 @@ def build(definition, args, binary, mokuji_info, sources):
     station_source = definition.get("stations")
     if station_source and station_source not in datasets_of:
         sys.exit(f"stations: {station_source} is not one of the index's sources")
+    facility_sources = set(definition.get("facilities", []))
+    if unknown := facility_sources - datasets_of.keys():
+        sys.exit(f"facilities: {sorted(unknown)} not among the index's sources")
+    # Sources whose records are kept over another's of the same name nearby.
+    authorities = facility_sources | ({station_source} if station_source else set())
     wanted = set(definition.get("countries", []))
     min_conf = definition.get("min_confidence", 0)
     exclude = set(definition.get("exclude_categories", []))
@@ -806,11 +877,13 @@ def build(definition, args, binary, mokuji_info, sources):
     counts = Counter()
 
     def all_records():
-        """(source id, record) of every source in turn, a stations source's
-        records as the index sees them (as_station)."""
+        """(source id, record) of every source in turn, a stations or
+        facilities source's records as the index sees them (as_station,
+        as_facility)."""
         for s in sources:
+            turn = as_station if s["id"] == station_source else as_facility if s["id"] in facility_sources else None
             for record in read_records(records_paths[s["id"]]):
-                yield s["id"], (as_station(record) if s["id"] == station_source else record)
+                yield s["id"], (turn(record) if turn else record)
 
     def record_codes(sid, record):
         return codes(record, datasets_of[sid])
@@ -836,6 +909,10 @@ def build(definition, args, binary, mokuji_info, sources):
     stations = None
     if station_source:
         stations = Stations(as_station(r) for r in read_records(records_paths[station_source]) if kept(as_station(r)))
+    facilities = None
+    if facility_sources:
+        facilities = Facilities(as_facility(r) for sid in sorted(facility_sources)
+                                for r in read_records(records_paths[sid]) if kept(as_facility(r)))
     station_checks = {}
 
     # Pass 1: the best record of every name and cell, the chains, and the
@@ -851,6 +928,9 @@ def build(definition, args, binary, mokuji_info, sources):
             station_checks[seq] = check
             if check == "same":
                 continue
+        if facilities is not None and sid not in authorities and facilities.check(record):
+            station_checks[seq] = "facility"
+            continue
         code = record_codes(sid, record)
         if dedupe:
             key = hash(dedupe_key(record))
@@ -858,7 +938,8 @@ def build(definition, args, binary, mokuji_info, sources):
             # record of its name in its cell, whatever their ranks: Overture
             # files 陶磁資料館南駅, a Linimo station, as a museum, at 1,959
             # against the station's 1,900.
-            r = (sid == station_source, rank(record, code))
+            # So is a facility of a facilities source.
+            r = (sid in authorities, rank(record, code))
             if key not in best or r > best[key][0]:
                 best[key] = (r, seq)
         if chains is not None:
@@ -879,6 +960,9 @@ def build(definition, args, binary, mokuji_info, sources):
         counts[f"station records of other sources near one of {station_source}"] = sum(
             1 for c in station_checks.values() if c == "same")
         counts[f"misplaced copies ({station_source})"] = len(copies)
+    if facility_sources:
+        counts["records of other sources named as a facility near it"] = sum(
+            1 for c in station_checks.values() if c == "facility")
     anchor_files = []
     for a in anchor_sources:
         path = work / a / "records.ndjson.gz"
@@ -918,6 +1002,9 @@ def build(definition, args, binary, mokuji_info, sources):
             continue
         if station_checks.get(seq) == "same":
             counts[f"dropped: the same station as one of {station_source}"] += 1
+            continue
+        if station_checks.get(seq) == "facility":
+            counts["dropped: the same facility as one of the facilities sources"] += 1
             continue
         if dedupe and best[hash(dedupe_key(record))][1] != seq:
             counts["dropped: same name within a cell"] += 1

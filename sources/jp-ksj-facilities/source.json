@@ -1,0 +1,39 @@
+{
+  "id": "jp-ksj-facilities",
+  "name": "国土数値情報 学校データ (P29)、市町村役場等及び公的集会施設データ (P05)",
+  "producer": "国土交通省",
+  "website": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P29-2023.html",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "「国土数値情報（学校データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P29-2023.html）、「国土数値情報（市町村役場等及び公的集会施設データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P05-2022.html）を加工して作成, CC BY 4.0",
+  "datasets": [
+    {
+      "dataset": "P29",
+      "code": "e",
+      "license": "CC-BY-4.0",
+      "attribution": "「国土数値情報（学校データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P29-2023.html）を加工して作成, CC BY 4.0"
+    },
+    {
+      "dataset": "P05",
+      "code": "c",
+      "license": "CC-BY-4.0",
+      "attribution": "「国土数値情報（市町村役場等及び公的集会施設データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P05-2022.html）を加工して作成, CC BY 4.0"
+    }
+  ],
+  "kind": [
+    "poi"
+  ],
+  "coverage": [
+    "JP"
+  ],
+  "fetch": [
+    "https://nlftp.mlit.go.jp/ksj/gml/data/P29/P29-23/P29-23_GML.zip",
+    "https://nlftp.mlit.go.jp/ksj/gml/data/P05/P05-22/P05-22_GML.zip",
+    "https://nlftp.mlit.go.jp/ksj/gml/codelist/AdminiBoundary_CD.xlsx",
+    "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P29-2023.html",
+    "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P05-2022.html",
+    "https://nlftp.mlit.go.jp/ksj/other/agreement.html"
+  ],
+  "update": "yearly",
+  "accessed": "2026-11-21"
+}

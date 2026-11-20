@@ -172,6 +172,9 @@ def main():
                         problems.append(f"{where}: code {d['code']} is both {owner[d['code']]}'s and {s}'s")
         if "stations" in index and index["stations"] not in index.get("sources", []):
             problems.append(f"{where}: stations {index['stations']} is not one of its sources")
+        for f in index.get("facilities", []):
+            if f not in index.get("sources", []):
+                problems.append(f"{where}: facilities {f} is not one of its sources")
 
     if args.check_urls:
         for s in sources.values():
