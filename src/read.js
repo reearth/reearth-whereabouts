@@ -24,22 +24,40 @@ export function newStats() {
   return { reads: 0, hits: 0, misses: 0, r2ms: 0, r2meta: 0, r2metaMs: 0, open: 0, answer: null, start: Date.now() };
 }
 
+/**
+ * `make()`'s promise, kept in `map` under `key` so that later requests in
+ * the isolate share what it settles to.
+ *
+ * Only a settled promise is shared between requests. One still pending
+ * belongs to the request that made it: the Workers runtime settles a promise
+ * only in the request that created it, and drops it when that request ends
+ * first, which a client that gives up on a request makes it do (the page
+ * aborts a request at every keystroke). Awaited from another request, such
+ * a promise fails with "This promise was created by a request that has since
+ * ended". So a request that finds another's pending promise makes its own,
+ * and that one is kept instead.
+ */
 export function remember(map, key, make) {
-  let p = map.get(key);
-  if (!p) {
-    p = make();
-    map.set(key, p);
+  const owner = als.getStore() ?? null;
+  const known = map.get(key);
+  if (known && (known.settled || known.owner === owner)) return known.promise;
+  const entry = { promise: make(), owner, settled: false };
+  map.set(key, entry);
+  entry.promise.then(
+    () => (entry.settled = true),
     // A failure is not remembered, so the next request tries again.
-    p.catch(() => map.delete(key));
-  }
-  return p;
+    () => map.get(key) === entry && map.delete(key)
+  );
+  return entry.promise;
 }
 
 // key -> Promise<{ size, etag }>. Safe to keep forever: objects are immutable.
 const heads = new Map();
-// cache key -> Promise<bytes> for chunks being fetched right now, so that
-// reads landing in one chunk at once (neighbouring payload blocks, a warm
-// batch) cost one R2 read rather than one each.
+// cache key -> { promise: Promise<bytes>, owner } for chunks being fetched
+// right now, so that reads of one request landing in one chunk at once
+// (neighbouring payload blocks, a warm batch) cost one R2 read rather than
+// one each. Never shared with another request, for the reason `remember`
+// gives: a pending fetch belongs to the request that started it.
 const inflight = new Map();
 
 /** Drops the heads this isolate holds (dataset.js forgetIsolate). For tests. */
@@ -103,9 +121,11 @@ async function chunk(env, key, meta, i) {
     return new Uint8Array(await cached.arrayBuffer());
   }
 
-  const shared = inflight.get(cacheKey);
+  const store = als.getStore();
+  const shared = inflight.get(cacheKey)?.owner === store ? inflight.get(cacheKey).promise : null;
   if (shared) {
-    // Someone else's R2 read: no read of our own, so it counts with the hits.
+    // Another read of this request is fetching it: no R2 read of its own,
+    // so it counts with the hits.
     stats.hits += 1;
     return shared;
   }
@@ -129,11 +149,12 @@ async function chunk(env, key, meta, i) {
     keep(put);
     return bytes;
   })();
-  inflight.set(cacheKey, fetching);
+  const entry = { promise: fetching, owner: store };
+  inflight.set(cacheKey, entry);
   try {
     return await fetching;
   } finally {
-    inflight.delete(cacheKey);
+    if (inflight.get(cacheKey) === entry) inflight.delete(cacheKey);
   }
 }
 

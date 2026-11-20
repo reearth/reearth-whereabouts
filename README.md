@@ -669,8 +669,12 @@ Fills the chunk cache. Off unless `WARM_SECRET` is set; see
 
 Both paths read R2 in aligned 64 KiB chunks and keep each chunk in the edge
 cache (`caches.default`), keyed by object key, ETag and chunk number. Objects
-are immutable, so a chunk never goes stale. Reads that land in a chunk already
-being fetched share that fetch.
+are immutable, so a chunk never goes stale. Reads of one request that land in
+a chunk already being fetched share that fetch. What an isolate keeps
+(opened files, sizes and ETags, the manifest) is shared between requests
+once it has settled, and not before: the runtime settles a promise only in
+the request that made it, and drops it if that request ends first, as one
+does when the client gives up on it.
 
 Opened segments stay in isolate memory, so a segment's resident set is read
 once per isolate. A data center runs many isolates, and from Tokyo most

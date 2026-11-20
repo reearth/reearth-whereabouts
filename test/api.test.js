@@ -6,7 +6,7 @@ import { forgetIsolate, parsePlace, resolveKey } from "../src/dataset.js";
 import { expandId, nearCovers, nearKeys } from "../src/complete.js";
 import { cellSize, cellsAround, encode } from "../src/geohash.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
-import { CHUNK, parseRange } from "../src/read.js";
+import { als, CHUNK, parseRange, remember } from "../src/read.js";
 import { chomeReading, postalDigits } from "../src/jp.js";
 
 // Three chunks and a bit, with every byte telling where it is.
@@ -62,6 +62,23 @@ describe("parseRange", () => {
     expect(parseRange("bytes=0-1,5-6", 100)).toBeUndefined();
     expect(parseRange("items=0-1", 100)).toBeUndefined();
     expect(parseRange("bytes=-", 100)).toBeUndefined();
+  });
+});
+
+describe("remember", () => {
+  it("shares a settled promise between requests, and never a pending one", async () => {
+    const map = new Map();
+    const a = { stats: {} };
+    const b = { stats: {} };
+    // A's promise never settles, as when A ends first and the runtime drops it.
+    const stuck = als.run(a, () => remember(map, "k", () => new Promise(() => {})));
+    expect(als.run(a, () => remember(map, "k", () => Promise.resolve("again")))).toBe(stuck);
+    const mine = als.run(b, () => remember(map, "k", () => Promise.resolve("b")));
+    expect(mine).not.toBe(stuck);
+    expect(await mine).toBe("b");
+    await Promise.resolve();
+    // Settled, B's is everyone's.
+    expect(als.run(a, () => remember(map, "k", () => Promise.resolve("x")))).toBe(mine);
   });
 });
 
