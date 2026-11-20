@@ -712,6 +712,48 @@ def codes(record, datasets):
     return "".join(sorted(out, key=order.index))
 
 
+# A name's tail from where a word may start, for completing from the middle
+# of a name (docs/datasets.md, "Names from the middle"): after a space, and
+# where the script changes, since Japanese runs words together and the
+# change from kanji to kana or kana to katakana is where one often begins
+# (東京たらこスパゲティ 渋谷店: たらこスパゲティ 渋谷店, スパゲティ 渋谷店,
+# 渋谷店). Not inside a run of one script: 渚西保育所 is not found by
+# 西保育所, which would take bigrams. A tail starts with a letter and has
+# at least SUFFIX_MIN characters, not a digit first (渋谷1丁目店 is not
+# 1丁目店); a name gives at most SUFFIX_MAX, the longest first. They go to
+# the near index too, so 近くのたらこ finds the shop.
+SUFFIX_MIN = 2
+SUFFIX_MAX = 6
+
+
+def _script(c):
+    o = ord(c)
+    if 0x3041 <= o <= 0x309F:
+        return "hiragana"
+    if 0x30A1 <= o <= 0x30FA or c == "ー":
+        return "katakana"
+    if 0x4E00 <= o <= 0x9FFF or 0x3400 <= o <= 0x4DBF or c in "々〆ヶ":
+        return "han"
+    if c.isalnum():
+        return "latin" if c.isascii() else "other"
+    return None
+
+
+def name_suffixes(name):
+    """The tails of a name a reader may start typing it from (above)."""
+    s = unicodedata.normalize("NFKC", name)
+    out = []
+    prev = None
+    for i, c in enumerate(s):
+        cur = _script(c)
+        if i and cur is not None and cur != prev and not c.isdigit() and len(s) - i >= SUFFIX_MIN:
+            tail = s[i:].strip()
+            if len(tail) >= SUFFIX_MIN and tail not in out:
+                out.append(tail)
+        prev = cur
+    return out[:SUFFIX_MAX]
+
+
 def city(record):
     a = record.get("address") or {}
     return policy.clean(a.get("locality") or a.get("region") or "")
@@ -892,6 +934,14 @@ def build(definition, args, binary, mokuji_info, sources):
         brand = policy.clean((record.get("brand") or {}).get("name", ""))
         if brand and brand not in main and brand not in other:
             other.append(brand)
+        # Tails of the names, ranked as other names are, below the whole.
+        have = set(main) | set(other)
+        for n in list(main):
+            for tail in name_suffixes(n):
+                if tail not in have:
+                    other.append(tail)
+                    have.add(tail)
+                    counts["names from the middle"] += 1
         tail = [policy.clean(record.get("category", "")), city(record), code, lines_column(record)]
 
         def doc(names, r):
