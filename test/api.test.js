@@ -176,6 +176,12 @@ describe("/files", () => {
   it("answers 404 for a missing key", async () => {
     expect((await call("/files/fixtures/nope.bin")).status).toBe(404);
   });
+
+  it("never serves a key under _private/", async () => {
+    await env.reearth_places.put("_private/tools/secret.bin", blob);
+    expect((await call("/files/_private/tools/secret.bin")).status).toBe(404);
+    expect((await call("/files/%5Fprivate/tools/secret.bin")).status).toBe(404);
+  });
 });
 
 describe("a file rewritten under its key", () => {

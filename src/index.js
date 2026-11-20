@@ -60,6 +60,8 @@ const ANSWER_TTL_S = 7 * 86400;
 // manifest changes.
 const CLIENT_MAX_AGE_S = 300;
 const ANSWER_ORIGIN = "https://places.reearth.land/__answer/";
+// Bucket keys /files never serves.
+const PRIVATE_PREFIX = "_private/";
 // How long a reader of /files may keep a file's bytes without asking again.
 const FILES_MAX_AGE_S = 300;
 
@@ -478,7 +480,10 @@ async function route(request, env) {
   }
   if (url.pathname.startsWith("/files/")) {
     const key = decodeURIComponent(url.pathname.slice("/files/".length));
-    if (!key) return json({ error: "not found" }, 404);
+    // Keys under PRIVATE_PREFIX are the build's own (the mokuji binary the
+    // POI update runs), in the bucket for CI to read with its keys and not
+    // published: the Worker is the bucket's only public door.
+    if (!key || key.startsWith(PRIVATE_PREFIX)) return json({ error: "not found" }, 404);
     return files(request, env, key);
   }
   if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
