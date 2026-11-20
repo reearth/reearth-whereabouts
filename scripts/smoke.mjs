@@ -86,7 +86,8 @@ await check("jp-address, fuzzy", `/v1/jp-address?q=${q("和光市")}`, json((b) 
   b.results[0]?.address === "埼玉県和光市" && b.results[0].match === "fuzzy" ? null : JSON.stringify(b.results[0])
 ));
 await check("jp-reverse, Tokyo Tower", `/v1/jp-reverse?lat=35.658581&lon=139.745433`, json((b) =>
-  b.results.map((r) => r.address).join() === "東京都港区芝公園四丁目" ? null : JSON.stringify(b.results)
+  b.results.map((r) => r.address).join() === "東京都港区芝公園4丁目" && b.results[0].municipality_code === "13103"
+    ? null : JSON.stringify(b.results)
 ));
 await check("jp-reverse, at sea", `/v1/jp-reverse?lat=35.62&lon=139.83`, json((b) =>
   b.results.length === 0 ? null : JSON.stringify(b.results)

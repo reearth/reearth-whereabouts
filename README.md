@@ -714,19 +714,44 @@ The 町丁目 a point is in, from the census's small-area boundaries
   "lat": 35.658581,
   "lon": 139.745433,
   "cell": "xn76ggr",
-  "results": [{ "address": "東京都港区芝公園四丁目" }],
+  "results": [
+    { "address": "東京都港区芝公園4丁目", "address_from": "registry", "prefecture": "東京都",
+      "municipality": "港区", "area": "芝公園4丁目", "municipality_code": "13103",
+      "area_code": "13103009004" }
+  ],
   "candidates": 3,
   "attribution": ["出典：政府統計の総合窓口(e-Stat)（令和2年国勢調査 小地域境界）を加工して作成。アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
   "license": [],
-  "dataset": { "name": "jp-reverse-v1/manifest.json", "version": "2" },
+  "dataset": { "name": "jp-reverse-v2/manifest.json", "version": "2" },
   "cost": { "range_reads": 3 }
 }
 ```
 
-`address` is the 町丁目 as the census names it, prefecture, municipality
-and 町丁目, without the 郡 (`北海道松前町字小島`), chome in kanji numerals
-(`芝公園四丁目`). `results` is empty when no 町丁目 holds the point: at sea,
-in the 351 lakes and bays the census draws apart, or outside Japan.
+`address` is written as [`/v1/jp-address`](#get-v1jp-addressqlimit) writes
+one, so that the one's answer is the other's key:
+
+- `address_from` is `registry` when the census area's name matched exactly
+  one 町字 of the Address Base Registry (mokuji demo/reverse `link.py`, "the
+  name"): `address` is that 町字's address, as the registry writes it. This
+  is 171,225 of the census's 220,625 areas, 78%.
+- Otherwise it is `census`: the census's 町丁目 name after the registry's
+  name for the municipality, 郡 included (`北海道松前郡松前町`, where the
+  census writes `松前町`). That is where the two disagree on what an area is
+  called (`愛知県豊田市小原大倉町`), or where the census's municipality no
+  longer exists: Hamamatsu's seven wards of 2020, which the registry has
+  replaced with three, keep their census names (`静岡県浜松市中区元城町`).
+- Either way it is normalized by `ja-address`, chome in Arabic numerals
+  (`芝公園4丁目`, not the census's `芝公園四丁目`).
+
+Over 2,993 areas sampled, `address` was a key of `/v1/jp-address` for 82.7%
+of them, against 71.9% for the census's own names.
+
+`prefecture`, `municipality` and `area` are its parts, the municipality as
+the registry writes it. `municipality_code` is the census's 5-digit code
+(PREF and CITY), the first five digits of the registry's `lg_code`, and
+`area_code` the census's `KEY_CODE` for the small area. `results` is empty
+when no 町丁目 holds the point: at sea, in the 351 lakes and bays the census
+draws apart, or outside Japan.
 
 The file is mokuji demo/reverse's (`src/reverse.js`): each polygon is
 covered by geohash cells, coarse inside it and fine along its boundary, and
@@ -1023,8 +1048,9 @@ jp-address-v2/manifest.json the addresses JP_ADDRESS_MANIFEST names (/v1/jp-addr
 jp-address-v2/town.mokuji  the Address Base Registry's towns and municipalities of 2026-11-15, 4.7 MB
 jp-address-v2/fuzzy.mokuji the same as bigrams, for the fuzzy search, 17.6 MB
 jp-address-v1/…            the towns alone, kept for rolling back
-jp-reverse-v1/manifest.json the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse)
-jp-reverse-v1/chome.mokuji the census's 2020 small areas, the 1 m edition, 91.5 MB
+jp-reverse-v2/manifest.json the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse)
+jp-reverse-v2/chome.mokuji the census's 2020 small areas, the 1 m edition, with the registry's names, 93.3 MB
+jp-reverse-v1/…            the census's names alone, kept for rolling back
 ```
 
 POI versions are numbered apart from place-name versions (`pois-vN`, from
@@ -1146,11 +1172,16 @@ pnpm exec wrangler r2 object put reearth-places/$V/manifest.json --file build/$V
 ```
 
 `jp-postal-v1` went up the same way, with `postal.mokuji` and no listed
-file, and so did `jp-reverse-v1`, with `chome.mokuji`: demo/reverse's
-national index, `covering.py --max-precision 7 --key --terms links.tsv
---decimals 5 --skip HCODE=8154` over the census's 2020 small-area
-boundaries, built with `--meta geohash-precisions=5,6,7 --meta
-geometry=delta-int-1e5` (`tmp/reverse-jp-2020-1m.mokuji`).
+file, and so did `jp-reverse-v2`, with `chome.mokuji`: demo/reverse's
+national index over the census's 2020 small-area boundaries,
+`link.py` and then `covering.py --max-precision 7 --key --terms links.tsv
+--decimals 5 --skip HCODE=8154 --payload-fields
+KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS --municipalities
+mt_town_fullset_all.csv`, built with `--meta geohash-precisions=5,6,7 --meta
+geometry=delta-int-1e5 --meta payload-fields=…`
+(`tmp/reverse-jp-2020-1m-fields.mokuji`). `jp-reverse-v1` is the same
+without the fields, its label the census's names joined; the Worker reads
+either.
 
 ## Deploying
 
@@ -1186,9 +1217,8 @@ route.
 - API keys, rate limiting and usage accounting.
 - `/v1/search`, `/v1/geocode`, `/v1/reverse`, `/v1/place/{id}`, as the
   concept memo lists them.
-- `/v1/jp-reverse` answering with the registry's address as well, which the
-  file carries as terms (demo/reverse, "Linked to the address registry")
-  but not per polygon.
+- `/v1/jp-reverse` naming a Hamamatsu area by its ward since 2024, and an
+  area the registry names differently by the 町字 whose point it holds.
 - Recipes for the Japan files in `sources/`, as the place names have; they
   are built in the mokuji repository today ([Japan](#japan)).
 - A daily demand digest kept beyond Analytics Engine's three months.

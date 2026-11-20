@@ -1029,7 +1029,10 @@ describe("/v1/jp-reverse", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.cell).toBe("xn76urx");
-    expect(body.results).toEqual([{ address: "東京都千代田区丸の内一丁目" }]);
+    expect(body.results).toEqual([{
+      address: "東京都千代田区丸の内1丁目", address_from: "registry", prefecture: "東京都", municipality: "千代田区",
+      area: "丸の内1丁目", municipality_code: "13101", area_code: "13101001001",
+    }]);
     expect(body.candidates).toBeGreaterThanOrEqual(1);
     expect(body.attribution[0]).toMatch(/^出典：政府統計の総合窓口/);
   });
@@ -1037,7 +1040,7 @@ describe("/v1/jp-reverse", () => {
   it("settles a boundary cell's candidates by the polygon, and gives it", async () => {
     // Tokyo Tower: its cell names three 町丁目.
     const body = await (await call("/v1/jp-reverse?lat=35.658581&lon=139.745433&geometry=1")).json();
-    expect(body.results.map((r) => r.address)).toEqual(["東京都港区芝公園四丁目"]);
+    expect(body.results.map((r) => r.address)).toEqual(["東京都港区芝公園4丁目"]);
     expect(body.candidates).toBeGreaterThan(1);
     const [ring] = body.results[0].rings;
     expect(ring[0]).toEqual(ring[ring.length - 1]);
@@ -1047,8 +1050,28 @@ describe("/v1/jp-reverse", () => {
   it("answers far from Tokyo, and nothing at sea", async () => {
     const chichi = await (await call("/v1/jp-reverse?lat=27.094&lon=142.192")).json();
     expect(chichi.results.map((r) => r.address)).toEqual(["東京都小笠原村父島字西町"]);
+    expect(chichi.results[0].municipality).toBe("小笠原村");
     const sea = await (await call("/v1/jp-reverse?lat=30&lon=140")).json();
     expect(sea.results).toEqual([]);
+  });
+
+  it("writes a 郡 as the registry does, and the census's names where the registry has none", async () => {
+    const { reverseResult } = await import("../src/jp.js");
+    const { jaAddress } = await import("../src/vendor/mokuji/index.js");
+    const fields = ["KEY_CODE", "PREF_NAME", "MUNICIPALITY", "S_NAME", "LINKED_ADDRESS"];
+    const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json();
+    expect(matsumae.results[0]).toMatchObject({
+      address: "北海道松前郡松前町字小島", prefecture: "北海道", municipality: "松前郡松前町", area: "字小島",
+      municipality_code: "01331", address_from: "registry",
+    });
+    // No 町字 of the registry is named so: the census's names, normalized.
+    expect(reverseResult("232113070\x1f愛知県\x1f豊田市\x1f小原大倉町\x1f", fields, jaAddress)).toEqual({
+      address: "愛知県豊田市小原大倉町", address_from: "census", prefecture: "愛知県", municipality: "豊田市",
+      area: "小原大倉町", municipality_code: "23211", area_code: "232113070",
+    });
+    expect(reverseResult("13103010004\x1f東京都\x1f港区\x1f芝公園四丁目\x1f", fields, jaAddress).address).toBe("東京都港区芝公園4丁目");
+    // A file without the fields: its label as it is.
+    expect(reverseResult("東京都港区芝公園四丁目", null, jaAddress)).toEqual({ address: "東京都港区芝公園四丁目" });
   });
 
   it("refuses a point that is not one", async () => {

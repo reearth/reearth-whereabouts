@@ -24,7 +24,7 @@
     "JP_POSTAL_MANIFEST": "jp-postal-v1/manifest.json",
     "JP_ADDRESS_MANIFEST": "jp-address-v2/manifest.json",
     // The 町丁目 boundaries /v1/jp-reverse answers from (src/reverse.js).
-    "JP_REVERSE_MANIFEST": "jp-reverse-v1/manifest.json"
+    "JP_REVERSE_MANIFEST": "jp-reverse-v2/manifest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset
   // on the first write; the trailing number is the schema version.

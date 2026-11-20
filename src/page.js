@@ -299,7 +299,8 @@ const SCRIPT = String.raw`
     var j = jp();
     if (j === "jp-reverse") return items.map(function (r) {
       return { name: r.address, match: "inside", lat: body.lat, lon: body.lon, rings: r.rings,
-        note: body.candidates + " candidate" + (body.candidates === 1 ? "" : "s") + " · cell " + body.cell };
+        note: [r.address_from ? "from the " + r.address_from : null, r.municipality_code,
+          body.candidates + " candidate" + (body.candidates === 1 ? "" : "s"), "cell " + body.cell].filter(Boolean).join(" · ") };
     });
     if (j === "jp-postal") return items.map(function (r) {
       return { name: "〒" + r.code.slice(0, 3) + "-" + r.code.slice(3) + " " + r.address, match: r.match, lat: null, lon: null };

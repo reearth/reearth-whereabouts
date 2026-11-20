@@ -30,6 +30,14 @@ export function scaleOf(index) {
   return m ? 10 ** Number(m[1]) : null;
 }
 
+/** The names of the fields a payload's label is cut into, at U+001F, from
+ * the file's metadata (`--meta payload-fields=KEY_CODE,PREF_NAME,…`, from
+ * covering.py --payload-fields), or null when the label is one name. */
+export function fieldsOf(index) {
+  const declared = index.meta?.attrs?.["payload-fields"];
+  return typeof declared === "string" && declared ? declared.split(",").map((f) => f.trim()) : null;
+}
+
 /** The rings covering.py encodes: `;` between rings, each `x,y` then the
  * differences from the vertex before, in integers of 1/scale degree, without
  * the repeated closing vertex, which is put back. [[[lon, lat], …], …]. */

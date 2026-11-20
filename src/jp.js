@@ -13,7 +13,8 @@
 
 import { credits, DatasetError, loadManifest, manifestDataset, openListed } from "./dataset.js";
 import { als, serverTiming } from "./read.js";
-import { locate, precisionsOf, scaleOf } from "./reverse.js";
+import { jaAddress } from "./vendor/mokuji/index.js";
+import { fieldsOf, locate, precisionsOf, scaleOf } from "./reverse.js";
 
 const Q_MAX = 100;
 const LIMIT_DEFAULT = 10;
@@ -234,12 +235,46 @@ export function parseReverse(params) {
 }
 
 /**
+ * A 町丁目 as /v1/jp-reverse answers it, from the fields of its payload
+ * (covering.py --payload-fields), written as /v1/jp-address writes an
+ * address, so the one's answer is the other's key.
+ *
+ * `address` is the Address Base Registry's for the area, when link.py
+ * matched the area's name to exactly one of its 町字 (LINKED_ADDRESS), and
+ * otherwise the census's names joined, with the municipality as the registry
+ * writes it, 郡 included (MUNICIPALITY), both normalized by `ja-address`, so
+ * `四丁目` is `4丁目`. `address_from` says which. A file without the fields
+ * answers with its label as it is.
+ */
+export function reverseResult(label, fields, normalize) {
+  if (!fields) return { address: label };
+  const values = label.split("\x1f");
+  const f = Object.fromEntries(fields.map((name, i) => [name, values[i] ?? ""]));
+  const prefecture = f.PREF_NAME;
+  const municipality = normalize(f.MUNICIPALITY);
+  const head = normalize(prefecture + f.MUNICIPALITY);
+  const linked = f.LINKED_ADDRESS || null;
+  const address = linked ?? normalize(prefecture + f.MUNICIPALITY + f.S_NAME);
+  return {
+    address,
+    address_from: linked ? "registry" : "census",
+    prefecture,
+    municipality,
+    // What follows the municipality, as `address` writes it.
+    area: address.startsWith(head) ? address.slice(head.length) : normalize(f.S_NAME),
+    // The census's: its PREF and CITY, which are the first five digits of
+    // the registry's lg_code, and its KEY_CODE for the small area.
+    municipality_code: f.KEY_CODE.slice(0, 5),
+    area_code: f.KEY_CODE,
+  };
+}
+
+/**
  * GET /v1/jp-reverse?lat=&lon=&geometry=: the 町丁目 holding a point, from
- * the census's small-area boundaries (令和2年国勢調査 小地域境界), each named
- * as the census names it, prefecture, municipality and 町丁目. None when the
- * point is in no 町丁目: at sea, in a lake the census draws apart, or outside
- * Japan. `geometry=1` adds the polygon, as the rings the point was tested
- * against.
+ * the census's small-area boundaries (令和2年国勢調査 小地域境界), named as
+ * reverseResult says. None when the point is in no 町丁目: at sea, in a lake
+ * the census draws apart, or outside Japan. `geometry=1` adds the polygon,
+ * as the rings the point was tested against.
  */
 export async function jpReverse(url, env, json) {
   const input = parseReverse(url.searchParams);
@@ -251,9 +286,10 @@ export async function jpReverse(url, env, json) {
   if (!precisions || !scale) {
     throw new DatasetError(503, `${dataset.segments[0]} does not say its geohash precisions and geometry scale`);
   }
+  const fields = fieldsOf(index);
   const found = await locate(index, input.lat, input.lon, precisions, scale);
   const results = found.inside.map((c) => ({
-    address: c.label,
+    ...reverseResult(c.label, fields, jaAddress),
     // Even-odd rings, [lon, lat], holes and islands alike: GeoJSON's
     // polygons say which ring is a hole, and the census does not.
     ...(input.geometry ? { rings: c.rings } : {}),
