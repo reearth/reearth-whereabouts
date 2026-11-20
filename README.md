@@ -1063,12 +1063,13 @@ v3/countries/XX.mokuji     one file per country, for prefer=
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
-pois-v5/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near (pois-v6 is built, not yet uploaded)
-pois-v5/JP.mokuji          Overture Places in Japan, 197 MiB, with JP as its region
-pois-v5/JP.near.mokuji     the near index for near=, 239 MiB
-pois-v5/sources.lock.json  what the POI build read
-pois-v5/attribution.json   credits for the datasets the POI build used
-pois-v4/…                  the previous POI version, kept for rolling back
+pois-v6/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near and the stations' source under pois_stations
+pois-v6/JP.mokuji          Overture Places and 国土数値情報's stations in Japan, 198 MiB, with JP as its region
+pois-v6/JP.near.mokuji     the near index for near=, 239 MiB
+pois-v6/sources.lock.json  what the POI build read
+pois-v6/attribution.json   credits for the datasets the POI build used
+pois-v5/…                  the previous POI version, kept for rolling back
+pois-v4/…                  the one before, to be deleted
 jp-postal-v1/manifest.json the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal)
 jp-postal-v1/postal.mokuji Japan Post's table of 2026-10-30, 2.2 MB
 jp-address-v2/manifest.json the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy

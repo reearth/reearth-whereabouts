@@ -4,9 +4,10 @@ Status (2026-11-20): the GeoNames source, the pipeline, the schemas and the
 `places-world` index definition have built v1 to v3; v3 is served, with its
 [planet](#the-planet) and [country files](#country-files), and v2 is kept
 for rolling back. Overture Places, for Japan, and the `pois-jp` index have
-built pois-v1 to pois-v5 ([POI indexes](#poi-indexes)); pois-v5 is served,
-and pois-v4 kept. pois-v6 adds 国土数値情報's railway stations (N02), ranked
-by their ridership (S12), beside them ([Stations](#stations)) and is built, not yet uploaded. Japan's postal codes and addresses are served too, but
+built pois-v1 to pois-v6 ([POI indexes](#poi-indexes)), the last of which
+adds 国土数値情報's railway stations (N02), ranked by their ridership (S12),
+with their municipalities (N03) ([Stations](#stations)); pois-v6 is served,
+and pois-v5 kept. Japan's postal codes and addresses are served too, but
 built in the mokuji repository rather than from a source folder here
 (README.md, "Japan"). The other sources in [First sources](#first-sources)
 are still proposals.
