@@ -90,20 +90,30 @@ jobs:
         if: steps.changed.outputs.build == 'true'
         run: |
           set -eux
+          # Each source's downloads go once it is normalized: the build reads
+          # only records.ndjson.gz and fetch.lock.json, and the disk is short
+          # (the permits' CSVs, which hold operators' names, go first of all).
+          tidy() { find "work/$1" -maxdepth 1 -type f ! -name records.ndjson.gz ! -name fetch.lock.json ! -name records.stats.json -delete; }
           python3 -m venv work/venv && work/venv/bin/pip install -q duckdb
           python3 sources/geonames/fetch.py --out work/geonames
           python3 sources/geonames/normalize.py --dir work/geonames --out work/geonames/records.ndjson.gz
+          tidy geonames
           work/venv/bin/python sources/overture-places/fetch.py --out work/overture-places
           python3 sources/overture-places/normalize.py --dir work/overture-places --out work/overture-places/records.ndjson.gz
+          tidy overture-places
           for s in jp-ksj-n02 jp-ksj-facilities jp-mhlw-food; do
             python3 sources/$s/fetch.py --out work/$s
             python3 sources/$s/normalize.py --dir work/$s --out work/$s/records.ndjson.gz
+            tidy $s
           done
           df -h .
+          free -m
 
       - name: Build
         if: steps.changed.outputs.build == 'true'
-        run: python3 pipeline/build.py indexes/pois-jp.json --out build/pois --work work
+        # One mokuji build at a time: the file and its near index take up to
+        # 3.2 GB each, and two at once ran the runner out (2026-11-20).
+        run: python3 pipeline/build.py indexes/pois-jp.json --out build/pois --work work --jobs 1
 
       - name: Check answers
         if: steps.changed.outputs.build == 'true'
