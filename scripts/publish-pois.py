@@ -29,6 +29,11 @@ Steps, each stopping the publish when it fails:
    put back.
 5. Dated folders beyond the KEEP newest are deleted.
 
+A second publish on one day writes the same folder again: a build found
+broken can be replaced the same day. Its files are read by their hashes
+(src/read.js), so the switch is as safe as to a new folder, and what it
+rolls back to is the day before's.
+
 `--inputs` is what the next build would read that changes: Overture's latest
 release, the 厚生労働省 permits' month, the 国土数値情報 files source.json
 names, and the tree of pipeline/, sources/ and indexes/pois-jp.json. The
@@ -133,6 +138,15 @@ def publish(build, label, dry_run):
             sys.exit(f"{path} is not the size the build's manifest says")
 
     served = remote_json(f"{PREFIX}/manifest.json")
+    # Rebuilt on the day of the build served: the same folder is written
+    # again (a build found broken is replaced), and what to roll back to is
+    # what that build would have rolled back to, not itself, whose files
+    # are about to be replaced.
+    rollback = served
+    if served and served.get("pois_inputs", {}).get("label") == label:
+        rollback = remote_json(f"{PREFIX}/{label}/previous-manifest.json")
+        print(f"{label} is served already; replacing it, rolling back to "
+              f"{(rollback or {}).get('pois_inputs', {}).get('label', 'nothing')} if need be", file=sys.stderr)
     if served:
         before = {s["path"].rsplit("/", 1)[-1]: s["length"] for s in served["segments"]}
         before |= {e["path"].rsplit("/", 1)[-1]: e["length"] for e in served.get("pois_near", {}).values()}
@@ -166,19 +180,19 @@ def publish(build, label, dry_run):
 
     local_new = build / "manifest.published.json"
     local_new.write_text(json.dumps(new, indent=2, ensure_ascii=False) + "\n")
-    if served:
+    if rollback:
         prev = build / "previous-manifest.json"
-        prev.write_text(json.dumps(served, indent=2, ensure_ascii=False) + "\n")
+        prev.write_text(json.dumps(rollback, indent=2, ensure_ascii=False) + "\n")
         rclone("copyto", str(prev), f"{dest}/previous-manifest.json", "--header-upload", "Content-Type: application/json")
     rclone("copyto", str(local_new), f"{REMOTE}/{PREFIX}/manifest.json", "--header-upload", "Content-Type: application/json")
     print(f"pois/manifest.json now names {label}; waiting {MANIFEST_WAIT_S} s for the Worker", file=sys.stderr)
     time.sleep(MANIFEST_WAIT_S)
     smoke = subprocess.run(["node", str(ROOT / "scripts" / "smoke.mjs")])
     if smoke.returncode != 0:
-        if served:
+        if rollback:
             rclone("copyto", str(build / "previous-manifest.json"), f"{REMOTE}/{PREFIX}/manifest.json",
                    "--header-upload", "Content-Type: application/json")
-            sys.exit(f"smoke test failed; pois/manifest.json is back at {served.get('pois_inputs', {}).get('label', 'the previous build')}")
+            sys.exit(f"smoke test failed; pois/manifest.json is back at {rollback.get('pois_inputs', {}).get('label', 'the previous build')}")
         sys.exit("smoke test failed, with no previous manifest to put back")
 
     labels = sorted(d.rstrip("/") for d in rclone("lsf", "--dirs-only", f"{REMOTE}/{PREFIX}", capture=True).split())

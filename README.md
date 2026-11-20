@@ -1212,6 +1212,11 @@ and `indexes/pois-jp.json`). It fetches and normalizes every source of
    it fails the previous manifest is put back;
 4. dated folders beyond the three newest are deleted.
 
+The folder is the UTC date the run published on. A second run that day
+writes the same folder again, so a build found broken can be replaced the
+same day; the switch is as safe as to a new folder (files are read by their
+hashes), and the rollback is to the day before's build.
+
 A failure opens an issue. Rolling back by hand is copying a
 `previous-manifest.json`, or another folder's `manifest.json` with its paths
 prefixed by the folder, to `pois/manifest.json`; no deploy is needed.
