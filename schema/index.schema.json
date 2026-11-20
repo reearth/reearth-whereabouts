@@ -44,6 +44,11 @@
       "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
       "description": "Sources whose features say where a landmark is, read to find its misplaced copies and not indexed (pipeline/pois.py, docs/datasets.md \"Misplaced copies\")."
     },
+    "stations": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "One of the sources: a country's railway stations, every one of them (国土数値情報 N02). Its records are indexed as train stations ranked by their ridership (importance.ridership), and other sources' station records near a station of their name are left out as the same station, those far from all of them lowered as misplaced copies (pipeline/pois.py Stations, docs/datasets.md \"Stations\")."
+    },
     "chains": { "type": "boolean", "description": "Give no landmark bonus to a chain's branch filed as a mall or department store, chains being told by the brand field (pipeline/pois.py, docs/datasets.md \"Chains\")." },
     "near": {
       "type": "object",

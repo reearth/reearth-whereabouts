@@ -158,6 +158,20 @@ def main():
                 problems.append(f"{where}: no anchor source {s}")
         if index.get("payload") == "poi" and index.get("shard") != "country":
             problems.append(f"{where}: a POI index is built a file per country (\"shard\": \"country\")")
+        if index.get("payload") == "poi":
+            # The payload names a record's credits by code (pipeline/pois.py),
+            # so every source has codes and no code is two sources'.
+            owner = {}
+            for s in index.get("sources", []):
+                if s not in sources:
+                    continue
+                if not sources[s].get("datasets"):
+                    problems.append(f"{where}: {s} lists no datasets with codes, which a POI index needs")
+                for d in sources[s].get("datasets", []):
+                    if owner.setdefault(d["code"], s) != s:
+                        problems.append(f"{where}: code {d['code']} is both {owner[d['code']]}'s and {s}'s")
+        if "stations" in index and index["stations"] not in index.get("sources", []):
+            problems.append(f"{where}: stations {index['stations']} is not one of its sources")
 
     if args.check_urls:
         for s in sources.values():

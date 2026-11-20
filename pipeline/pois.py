@@ -23,11 +23,19 @@ by build.py's place-name path. It reads the same intermediate records, but:
   cells it has POIs in (`cover`), so that a reader skips it far from them;
 - with `"exclude_names"`, records named as an ATM or a parcel locker under
   another category are left out, as exclude_categories leaves out those
-  filed as one (`NAMED_KINDS`).
+  filed as one (`NAMED_KINDS`);
+- with `"stations"`, a source of a country's railway stations (国土数値情報
+  N02) is indexed beside the others as landmarks ranked by ridership, and
+  is where another source's station records are checked against: one near
+  a station of its name is that station again and is left out, one far from
+  every station of its name is a misplaced copy (`Stations`).
 
 The corpus line:
 
-    names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes
+    names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes ⇥ lines
+
+`lines` (from pois-v6) is a station's lines, U+001F between them, each its
+name and its operator with U+001E between: `山手線␞東日本旅客鉄道␟京王線␞京王電鉄`.
 
 The first seven columns are the places' (population is empty), so the
 Worker's completion code reads them unchanged, except the id: from pois-v2 a
@@ -80,6 +88,19 @@ FACILITY = {
 LOW = {"services_and_business", "parking"}
 TIER = {"landmark": 1.0, "facility": 0.5, "low": -0.25, "unknown": -0.25}
 BRAND = 0.25
+# A station's ridership (`importance.ridership`, people a day, from a
+# stations source; 国土数値情報 S12): RIDERSHIP for every factor of ten above
+# RIDERSHIP_FROM, on top of STATION_CONFIDENCE. 新宿駅 (2.7 million) is
+# 2,243, 札幌駅 (172,084) 2,124, 上野駅 (529,457) 2,172; 上野幌駅 (4,516)
+# 1,965 and a station with no number 1,900, among Overture's landmarks of good
+# confidence (東京タワー 1,990, 上野の森美術館 1,994) rather than above them.
+# Lines were tried first and say little of a station's size: 札幌駅 is one
+# line in N02 (the subway's is さっぽろ), and with confidence below 1 it was
+# not in the first 15 for `札幌`; at 1 every station of one line came before
+# every landmark (`上野`: 上野幌駅 and 上野目駅 before 上野の森美術館).
+RIDERSHIP = 0.1
+RIDERSHIP_FROM = 1000
+STATION_CONFIDENCE = 0.9
 
 # Datasets, by attribution code, whose category earns the landmark and
 # facility bonus by itself. Measured in release 2026-09-23.1 (docs/datasets.md,
@@ -92,7 +113,7 @@ BRAND = 0.25
 # AllThePlaces' facilities, most `library` records are companies and
 # universities. Any other dataset's record gets the bonus only when its name
 # agrees with the category (`name_agrees`).
-CATEGORY_TRUSTED = {"m", "f"}
+CATEGORY_TRUSTED = {"m", "f", "n"}
 
 # The words a name of each tier category ends in: Japanese puts the kind of
 # place last (金沢21世紀美術館, 東京タワー, 大阪国際空港). Latin words match
@@ -304,14 +325,18 @@ def rank(record, code=None, chains=None, copy=False):
     hospitals, temples...) where the category is to be trusted (tier_bonus),
     0.25 for a brand Wikidata knows (a chain), and 0.25 less for a business
     with nothing to visit or no category, or a landmark's misplaced copy;
-    times 1,000. A station at 0.7 confidence (1,700) outranks a chain store
-    at 0.99 (1,240), which outranks an unbranded shop at 0.99 (990). `code`
+    and 0.1 for every factor of ten of a station's ridership above 1,000 a
+    day (RIDERSHIP); times 1,000. A station at 0.7 confidence (1,700)
+    outranks a chain store at 0.99 (1,240), which outranks an unbranded shop at 0.99 (990). `code`
     is the record's attribution codes (`codes`); `chains` and `copy` as for
     tier_bonus."""
     score = record.get("confidence", 0.5)
     score += tier_bonus(record, code, chains, copy)[0]
     if (record.get("brand") or {}).get("wikidata"):
         score += BRAND
+    riders = (record.get("importance") or {}).get("ridership")
+    if riders:
+        score += RIDERSHIP * max(0.0, math.log10(riders / RIDERSHIP_FROM))
     return max(0, int(round(1000 * score)))
 
 
@@ -482,6 +507,93 @@ def misplaced_copies(candidates, anchors):
     return copies, names
 
 
+# A stations source's records, as the index sees them: railway stations of
+# the Overture taxonomy, so that the tiers, the payload's category and the
+# Worker treat them as any station, at STATION_CONFIDENCE.
+STATION_CATEGORY = "train_station"
+STATION_PATH = ["travel_and_transportation", "ground_transport_facility_or_service", "rail_facility_or_service",
+                "train_station"]
+
+
+# Operators N02 puts in front of a station's name, where another operator's
+# station shares the rest of it (京王永山 beside 小田急永山, 京成八幡 near 本八幡).
+# Not old provinces (会津, 土佐, 伊豆): 会津坂本 is not 坂本. JR is dropped by
+# anchor_key already.
+OPERATOR_PREFIXES = ("京成", "京急", "京王", "小田急", "東武", "西武", "相鉄", "東急", "近鉄", "京阪", "阪急", "阪神",
+                     "南海", "山陽", "神鉄", "名鉄", "西鉄", "嵐電", "地下鉄")
+
+
+def as_station(record):
+    """A stations source's record as the index sees it, and named without
+    its operator too (OPERATOR_PREFIXES): 京王永山駅 is found by 永山駅, as
+    Overture's record of it was, which Stations leaves out. Its short
+    names (新宿, without 駅) are left out: a prefix of 新宿駅 finds it as well,
+    and as names they are exact matches for words (公園 for 公園駅, 800 km
+    from a reader in 東京 asking for parks near them)."""
+    names = [n for n in record["names"] if not n.get("short")]
+    have = {n["name"] for n in names}
+    for n in list(names):
+        if n.get("lang") != "ja":
+            continue
+        for prefix in OPERATOR_PREFIXES:
+            rest = n["name"][len(prefix):]
+            if n["name"].startswith(prefix) and _STATION_TAIL.sub("", rest) and rest not in have:
+                names.append({**n, "name": rest})
+                have.add(rest)
+    return {**record, "names": names, "category": STATION_CATEGORY, "category_path": STATION_PATH,
+            "confidence": STATION_CONFIDENCE}
+
+
+class Stations:
+    """A country's railway stations from a source that has every one of them
+    (`"stations"`; 国土数値情報 N02), by station name as anchors are matched
+    (anchor_key). Another source's station record (a train or metro station
+    by its category) of a name the stations have is:
+
+    - within CONFIRM_KM of one of them, that station again (`same`), and left
+      out: Overture's 新宿駅 records beside N02's;
+    - more than COPY_KM from all of them, a misplaced copy (`copy`), lowered
+      as one found by GeoNames is, however many there are: N02 has the
+      namesakes GeoNames lacks (荒井駅 in 仙台市), which kept a lone copy
+      from being acted on;
+    - in between, left alone.
+
+    A name the stations do not have (新大阪駅 20番線ホーム, 渋谷駅 ハチ公口) is
+    left to the anchors.
+
+    A station named with its operator in front (京王永山, 小田急永山, 京成八幡,
+    近鉄郡山; OPERATOR_PREFIXES) is also known without it, since that is how
+    other sources name it: Overture's 永山駅 in 多摩市 is 京王永山 and 小田急永山,
+    not a copy of 旭川市's 永山."""
+
+    def __init__(self, records):
+        self.points = {}
+        for r in records:
+            # The record's names, its operator-less ones among them (as_station).
+            keys = {anchor_key(n["name"], True) for n in r["names"]}
+            for k in keys - {None}:
+                self.points.setdefault((r["country"], k), []).append((r["lat"], r["lon"]))
+
+    def check(self, record):
+        """None, "same" or "copy", for a record of another source."""
+        if tier_node(record)[1] not in STATION_NODES:
+            return None
+        k = anchor_key(record["name"], True)
+        points = self.points.get((record.get("country"), k)) if k else None
+        if not points:
+            return None
+        d = min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points)
+        if d <= CONFIRM_KM:
+            return "same"
+        if d > COPY_KM:
+            return "copy"
+        return None
+
+
+def lines_column(record):
+    return "\x1f".join(f"{policy.clean(x['name'])}\x1e{policy.clean(x['operator'])}" for x in record.get("lines", []))
+
+
 def compact_id(record_id, prefix):
     """`<prefix><uuid>` as the UUID's bytes in unpadded base64url (RFC 4648
     §5): 22 characters, none of them a tab, U+001F or a colon. Anything else
@@ -572,10 +684,23 @@ def build(definition, args, binary, mokuji_info, sources):
     out.mkdir(parents=True, exist_ok=True)
     tsv_dir = work / "build" / definition["id"]
     tsv_dir.mkdir(parents=True, exist_ok=True)
-    if definition["shard"] != "country" or len(sources) != 1:
-        sys.exit("a POI index has one source and one file per country (\"shard\": \"country\")")
-    source = sources[0]
-    datasets = {d["dataset"]: d for d in source["datasets"]}
+    if definition["shard"] != "country":
+        sys.exit("a POI index has one file per country (\"shard\": \"country\")")
+    # Each source's datasets by name, and every code once across sources, so
+    # that a code in the payload names one credit.
+    datasets_of = {}
+    code_owner = {}
+    for s in sources:
+        if not s.get("datasets"):
+            sys.exit(f"{s['id']}: a POI index's sources list their datasets with codes (source.json datasets)")
+        datasets_of[s["id"]] = {d["dataset"]: d for d in s["datasets"]}
+        for d in s["datasets"]:
+            if code_owner.setdefault(d["code"], s["id"]) != s["id"]:
+                sys.exit(f"code {d['code']} is both {code_owner[d['code']]}'s and {s['id']}'s")
+    datasets = {(s, name): d for s, ds in datasets_of.items() for name, d in ds.items()}
+    station_source = definition.get("stations")
+    if station_source and station_source not in datasets_of:
+        sys.exit(f"stations: {station_source} is not one of the index's sources")
     wanted = set(definition.get("countries", []))
     min_conf = definition.get("min_confidence", 0)
     exclude = set(definition.get("exclude_categories", []))
@@ -585,10 +710,22 @@ def build(definition, args, binary, mokuji_info, sources):
     dedupe = definition.get("dedupe", False)
     languages = {"JP": "ja"}  # a country's first language, for policy.split_names
     build_params = definition.get("build", {})
-    records_path = work / source["id"] / "records.ndjson.gz"
-    # Ids are written compact (compact_id) when the definition asks.
-    id_prefix = f"{source['id']}:" if definition.get("compact_ids") else None
+    records_paths = {s["id"]: work / s["id"] / "records.ndjson.gz" for s in sources}
+    # Ids are written compact (compact_id) when the definition asks: the
+    # first source's, whose ids are UUIDs; the others' have a colon and are
+    # written out.
+    id_prefix = f"{sources[0]['id']}:" if definition.get("compact_ids") else None
     counts = Counter()
+
+    def all_records():
+        """(source id, record) of every source in turn, a stations source's
+        records as the index sees them (as_station)."""
+        for s in sources:
+            for record in read_records(records_paths[s["id"]]):
+                yield s["id"], (as_station(record) if s["id"] == station_source else record)
+
+    def record_codes(sid, record):
+        return codes(record, datasets_of[sid])
 
     def kept(record):
         if wanted and record.get("country") not in wanted:
@@ -606,24 +743,39 @@ def build(definition, args, binary, mokuji_info, sources):
             return False
         return True
 
+    # The stations, read first: pass 1 checks other sources' stations
+    # against them.
+    stations = None
+    if station_source:
+        stations = Stations(as_station(r) for r in read_records(records_paths[station_source]) if kept(as_station(r)))
+    station_checks = {}
+
     # Pass 1: the best record of every name and cell, the chains, and the
     # landmarks that may be misplaced copies.
     best = {}
     chains = Chains() if definition.get("chains") else None
     anchor_sources = definition.get("anchors", [])
     candidates = []
-    for seq, record in enumerate(read_records(records_path)):
+    for seq, (sid, record) in enumerate(all_records()):
         if not kept(record):
             continue
-        code = codes(record, datasets)
+        if stations is not None and sid != station_source and (check := stations.check(record)):
+            station_checks[seq] = check
+            if check == "same":
+                continue
+        code = record_codes(sid, record)
         if dedupe:
             key = hash(dedupe_key(record))
-            r = rank(record, code)
+            # A station of the stations source is kept over any other
+            # record of its name in its cell, whatever their ranks: Overture
+            # files 陶磁資料館南駅, a Linimo station, as a museum, at 1,959
+            # against the station's 1,900.
+            r = (sid == station_source, rank(record, code))
             if key not in best or r > best[key][0]:
                 best[key] = (r, seq)
         if chains is not None:
             chains.add(record)
-        if anchor_sources:
+        if anchor_sources and seq not in station_checks:
             t, node = tier_node(record)
             if t == "landmark" and node not in COPY_SKIP and tier_bonus(record, code)[0] == TIER["landmark"]:
                 k = anchor_key(record["name"], node in STATION_NODES)
@@ -634,7 +786,11 @@ def build(definition, args, binary, mokuji_info, sources):
         chains.finish()
         counts["chains"] = len(chains.chains)
         counts["chains running malls"] = sum(1 for _, malls in chains.chains.values() if malls)
-    copies = set()
+    copies = {seq for seq, check in station_checks.items() if check == "copy"}
+    if station_source:
+        counts[f"station records of other sources near one of {station_source}"] = sum(
+            1 for c in station_checks.values() if c == "same")
+        counts[f"misplaced copies ({station_source})"] = len(copies)
     anchor_files = []
     for a in anchor_sources:
         path = work / a / "records.ndjson.gz"
@@ -667,14 +823,18 @@ def build(definition, args, binary, mokuji_info, sources):
     if near and cover_precision > precisions[0]:
         sys.exit("near: cover_precision must be no finer than the coarsest of the precisions")
     near_cover = {}
-    for seq, record in enumerate(read_records(records_path)):
+    for seq, (sid, record) in enumerate(all_records()):
         counts["records"] += 1
+        counts[f"records: {sid}"] += 1
         if not kept(record):
+            continue
+        if station_checks.get(seq) == "same":
+            counts[f"dropped: the same station as one of {station_source}"] += 1
             continue
         if dedupe and best[hash(dedupe_key(record))][1] != seq:
             counts["dropped: same name within a cell"] += 1
             continue
-        code = codes(record, datasets)
+        code = record_codes(sid, record)
         if code is None:
             counts["dropped: dataset not in source.json"] += 1
             continue
@@ -686,7 +846,7 @@ def build(definition, args, binary, mokuji_info, sources):
         brand = policy.clean((record.get("brand") or {}).get("name", ""))
         if brand and brand not in main and brand not in other:
             other.append(brand)
-        tail = [policy.clean(record.get("category", "")), city(record), code]
+        tail = [policy.clean(record.get("category", "")), city(record), code, lines_column(record)]
 
         def doc(names, r):
             return "\t".join([
@@ -725,6 +885,8 @@ def build(definition, args, binary, mokuji_info, sources):
                 counts[f"places with a {part.split(':', 1)[0]} label"] += 1
         if city(record):
             counts["with a city"] += 1
+        if record.get("lines"):
+            counts["with lines"] += 1
     for f in [*files.values(), *near_files.values()]:
         f.close()
     t_read = time.time() - t0
@@ -738,9 +900,9 @@ def build(definition, args, binary, mokuji_info, sources):
     for d in datasets.values():
         if counts[f"code: {d['code']}"]:
             by_code.setdefault(d["code"], d)
+    used_of = {sid: [d for d in ds.values() if counts[f"code: {d['code']}"]] for sid, ds in datasets_of.items()}
     # Overture's own credit first, as the Worker gives it.
     by_code = dict(sorted(by_code.items(), key=lambda kv: (kv[0] != "o", kv[0])))
-    used = [d for d in datasets.values() if counts[f"code: {d['code']}"]]
     license = " AND ".join(sorted({d["license"] for d in by_code.values()}))
     attribution = "; ".join(dict.fromkeys(d["attribution"] for d in by_code.values()))
     meta = ["--meta", f"id_prefix={id_prefix}"] if id_prefix else []
@@ -813,18 +975,29 @@ def build(definition, args, binary, mokuji_info, sources):
             for c in sorted(near_files)
         }
         manifest.write_text(json.dumps(m, indent=2) + "\n")
+    if station_source:
+        # Which records are the stations, for a reader that spreads them out
+        # among the rest (src/complete.js, spreadStations; from pois-v6).
+        m = json.loads(manifest.read_text())
+        m["pois_stations"] = station_source
+        manifest.write_text(json.dumps(m, indent=2) + "\n")
 
     (out / "sources").mkdir(exist_ok=True)
-    dst = out / "sources" / f"{source['id']}.ndjson.gz"
-    if dst.exists():
-        dst.unlink()
-    try:
-        os.link(records_path, dst)
-    except OSError:
-        import shutil  # noqa: PLC0415
-        shutil.copyfile(records_path, dst)
-    stats_path = work / source["id"] / "records.stats.json"
-    normalize = json.loads(stats_path.read_text()) if stats_path.exists() else {}
+    record_files = []
+    for s in sources:
+        src = records_paths[s["id"]]
+        dst = out / "sources" / f"{s['id']}.ndjson.gz"
+        if dst.exists():
+            dst.unlink()
+        try:
+            os.link(src.resolve(), dst)
+        except OSError:
+            import shutil  # noqa: PLC0415
+            shutil.copyfile(src, dst)
+        stats_path = work / s["id"] / "records.stats.json"
+        normalize = json.loads(stats_path.read_text()) if stats_path.exists() else {}
+        record_files.append({"source": s["id"], "file": f"sources/{dst.name}", "sha256": sha256(dst),
+                             "bytes": dst.stat().st_size, "count": normalize.get("records", counts[f"records: {s['id']}"])})
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     peak_mb = peak / (1 << 20) if sys.platform == "darwin" else peak / 1024
     self_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -834,9 +1007,8 @@ def build(definition, args, binary, mokuji_info, sources):
         "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "pipeline": git_state(ROOT),
         "mokuji": mokuji_info,
-        "files": json.loads((work / source["id"] / "fetch.lock.json").read_text()),
-        "records": [{"source": source["id"], "file": f"sources/{dst.name}", "sha256": sha256(dst),
-                     "bytes": dst.stat().st_size, "count": normalize.get("records")}],
+        "files": [f for s in sources for f in json.loads((work / s["id"] / "fetch.lock.json").read_text())],
+        "records": record_files,
         # Read to find misplaced copies, not indexed: nothing of them is in the file.
         "anchors": anchor_files,
         "counts": dict(counts),
@@ -848,8 +1020,9 @@ def build(definition, args, binary, mokuji_info, sources):
                             "bytes": (out / f"{c}.near.mokuji").stat().st_size} for c in sorted(near_files)}
     (out / "sources.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
     (out / "attribution.json").write_text(json.dumps([
-        {**{k: source[k] for k in ("id", "name", "producer", "website", "license", "license_url", "attribution")},
-         "datasets": [{k: d[k] for k in ("dataset", "code", "license", "attribution") if k in d} for d in used]}
+        {**{k: s[k] for k in ("id", "name", "producer", "website", "license", "license_url", "attribution")},
+         "datasets": [{k: d[k] for k in ("dataset", "code", "license", "attribution") if k in d} for d in used_of[s["id"]]]}
+        for s in sources
     ], indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({
         "seconds": {"corpora": round(t_read), "sort_and_build": round(t_build), "near": round(t_build - t_main),

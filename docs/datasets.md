@@ -5,7 +5,8 @@ Status (2026-11-20): the GeoNames source, the pipeline, the schemas and the
 [planet](#the-planet) and [country files](#country-files), and v2 is kept
 for rolling back. Overture Places, for Japan, and the `pois-jp` index have
 built pois-v1 to pois-v5 ([POI indexes](#poi-indexes)); pois-v5 is served,
-and pois-v4 kept. Japan's postal codes and addresses are served too, but
+and pois-v4 kept. pois-v6 adds 国土数値情報's railway stations (N02), ranked
+by their ridership (S12), beside them ([Stations](#stations)) and is built, not yet uploaded. Japan's postal codes and addresses are served too, but
 built in the mokuji repository rather than from a source folder here
 (README.md, "Japan"). The other sources in [First sources](#first-sources)
 are still proposals.
@@ -49,6 +50,8 @@ sources/
     sample.ndjson        a few records, checked by CI
   overture-places/       the same, plus LICENSE-*.pdf, ATTRIBUTION.pdf and
                          NOTICE-foursquare.txt for the datasets it gathers
+  jp-ksj-n02/            国土数値情報's railway stations and their ridership,
+                         plus DATASET-*.pdf, the pages that state the license
 indexes/
   places-world.json      which sources, tokenizer, shard rule, license family
   pois-jp.json           the POI index of Japan
@@ -187,6 +190,9 @@ following `schema/record.schema.json`:
   (`freeform`, `locality`, `region`, `postcode`, as the source gives them)
   and `sources`, the datasets the record came from with their licenses
   (`{ "dataset": "Foursquare", "license": "Apache-2.0", "record_id": "…" }`).
+- A station adds `lines`, the lines that stop there with the company that
+  runs each, as the source names them (`{ "name": "山手線", "operator":
+  "東日本旅客鉄道" }`; 国土数値情報 N02).
 
 ## Index definitions
 
@@ -541,7 +547,7 @@ convenience stores. `indexes/pois-jp.json`:
 ```json
 {
   "id": "pois-jp",
-  "sources": ["overture-places"],
+  "sources": ["overture-places", "jp-ksj-n02"],
   "tokenizer": "name-list",
   "shard": "country",
   "license_family": "permissive",
@@ -552,6 +558,7 @@ convenience stores. `indexes/pois-jp.json`:
   "exclude_names": ["atm", "package_locker"],
   "dedupe": true,
   "compact_ids": true,
+  "stations": "jp-ksj-n02",
   "anchors": ["geonames"],
   "chains": true,
   "near": { "precisions": [5, 6] },
@@ -591,6 +598,11 @@ mokuji collection, which mokuji.js can read in a browser too.
 - `anchors` names the sources read to find landmarks' misplaced copies, and
   `chains` takes the landmark bonus from chains' branches filed as malls
   (below, "Misplaced copies" and "Chains"); from pois-v3.
+- `stations` names a source of every railway station in the country, which
+  is indexed beside the others and is where their station records are
+  checked against (below, "Stations"; from pois-v6). Every source of a POI
+  index lists its datasets with codes, and no code is two sources' (`n` is
+  N02's), which `scripts/validate.py` checks.
 
 **The prior** (`pois.rank`) is the confidence, plus 1 for a landmark
 (`airport`, `train_station`, `metro_station`, `stadium_arena`, `museum`,
@@ -604,8 +616,9 @@ centres, lighthouses), each where the category can be believed (below), 0.25
 for a brand with a Wikidata id, and −0.25 for a business with nothing to
 visit (`services_and_business`: companies, contractors), a parking lot
 (三井のリパーク alone is 30,000, named by block) or a record with no category;
-times 1,000. A station at 0.7 (1,700) outranks a chain store at 0.99 (1,240),
-which outranks an unbranded shop at 0.99 (990). In Japan, in pois-v2: 46,434
+and for a station of 国土数値情報, 0.1 for every factor of ten of its
+ridership above 1,000 a day (below, "Stations"); times 1,000. A station at 0.7 (1,700) outranks a chain store
+at 0.99 (1,240), which outranks an unbranded shop at 0.99 (990). In Japan, in pois-v2: 46,434
 landmarks and 218,208 facilities with the bonus, 363 landmarks and 999
 facilities whose category alone was not believed, 255 and 2,455 named as
 shops, 1,913,106 shops and others, 379,198 low, 55,504 with no category. In
@@ -891,6 +904,130 @@ taken for a copy, a namesake GeoNames lacks, still completes when typed in
 full. None of the 137 read was one, but the rule's guard against it is only
 `MIN_COPIES`.
 
+### Stations
+
+Overture has a station many times, and seldom where it is: Meta's pages
+named after it where people checked in (above, "Misplaced copies"), its
+exits and platforms (新宿駅 東南口, 新宿駅5・6番線ホーム待合室), and none
+named 渋谷駅 at Shibuya Station. 国土数値情報's 鉄道データ (N02,
+`sources/jp-ksj-n02`) is the registry: every passenger station of every
+operator, at its platforms, with its lines; its 駅別乗降客数データ (S12) says
+how many people use each. From pois-v6 (`"stations": "jp-ksj-n02"`;
+`pois.Stations`) they are indexed beside Overture, and Overture's stations
+are checked against them.
+
+- **Its records** are N02's station groups, 9,046 (one per station name
+  within 300 m, as N02 groups them), as train stations of the Overture
+  taxonomy (`train_station`, so that the tiers, the payload's category and
+  the Worker treat them as any station), at a confidence of 0.9
+  (`STATION_CONFIDENCE`), plus 0.1 for every factor of ten of ridership
+  above 1,000 a day (`RIDERSHIP`, `RIDERSHIP_FROM`; S12, every operator's
+  together, 8,339 stations): 新宿駅 (2,713,386 a day) at 2,243, 上野駅
+  (529,457) 2,172, 札幌駅 (172,084) 2,124, 上野幌駅 (4,516) 1,965, and a
+  station without a number, or of fewer than 1,000 (3,796 of those with
+  one), at 1,900, among Overture's landmarks of good confidence (東京タワー
+  1,990, 上野の森美術館 1,994) rather than above them.
+- **Lines were tried first**, at confidence 1 and 0.1 a line beyond the
+  first, and tell a big station from a small one badly. A station of one
+  line came before every landmark (`上野`: 上野駅, then 上野幌駅, 上野目駅 and
+  上野尻駅, with 上野の森美術館 and 上野城 out of the first five); at
+  confidence 0.9, a big station N02 gives one line fell below its city's
+  landmarks: 札幌駅 (JR's 函館線; the subway's station is さっぽろ) was not in
+  the first 15 for `札幌`, and 梅田駅 (御堂筋線) fifth for `梅田`. With
+  ridership both are first. Lines are kept for the answer (below, "The
+  payload").
+- **Their names** are N02's with 駅, and without the operator N02 puts in
+  front where another operator's station shares the rest
+  (`OPERATOR_PREFIXES`: 京王永山駅 is also 永山駅, 小田急相模原駅 相模原駅,
+  地下鉄成増駅 成増駅); not old provinces, which are part of the name
+  (会津坂本 is not 坂本). Not their names without 駅: a prefix of 新宿駅 finds
+  it anyway, and as names they made 公園駅, 800 km away, the exact match
+  that came first for `公園` near Shibuya. In `dedupe` a station is kept
+  over any other record of its name in its cell (Overture files
+  陶磁資料館南駅, a Linimo station, as a museum, ranked above it); three are
+  left out beside a station of the same name, the tram stops of 富山駅,
+  横川駅 and 松山市駅.
+- **Overture's station records** (a `train_station` or `metro_station`
+  category, 15,550 in release 2026-09-23.1) are matched to N02's by name as
+  anchors are (`anchor_key`: 駅, Station, Eki and a leading JR dropped). One
+  within 3 km of a station of its name (`CONFIRM_KM`) is that station again
+  and is left out: 7,228, the 新宿駅, 仙台駅 and 東京駅 records at the
+  stations. One more than 5 km from every station of its name (`COPY_KM`)
+  is a misplaced copy and is lowered, however many copies the name has:
+  268 records of 187 names, 266 of them Meta's (新大阪駅 in 墨田区 and
+  近江八幡市, 広島駅 in 藤沢市, 京都駅 in 豊中市, 新宿駅 in 練馬区), against
+  137 of 31 names that GeoNames found in pois-v3 to pois-v5. GeoNames lacks
+  namesakes N02 has, which is why a name copied once was left alone there;
+  N02 has them all, so the guard is not needed here. The rest, between 3
+  and 5 km, and names N02 does not have (新宿駅 東南口, 新大阪駅 20番線ホーム,
+  Tokyo Station), are left as they were, and GeoNames is still the anchor
+  for them and for every other landmark.
+- Reading the copies: nearly all are pages named after a big station far
+  from it. The doubtful ones are named after a station where there is none
+  today (Meta's 臼井駅 in 嘉麻市, 柳沢駅 in 六戸町), where lowering does no
+  harm. Before `OPERATOR_PREFIXES`, Overture's 永山駅 in 多摩市 was taken
+  for a copy of 旭川市's, N02 having it only as 京王永山 and 小田急永山; with
+  the prefixes it is the same station as those, and left out, and 永山駅
+  finds all three.
+- **Credits**: a station's codes are `n` (N02), and `j` (S12) when its rank
+  used S12's number; an answer of stations alone carries 国土数値情報's
+  credits and not Overture's.
+
+What changed, first results of `types=poi` without `near=`, from files on
+disk, as the Worker answers POIs (`scripts/compare-builds.mjs --before
+current --exact-ratio 0.8 --spread-stations`; pois-v5 against pois-v6, 31
+queries, 26 first results changed):
+
+| Query | pois-v5 | pois-v6 |
+|---|---|---|
+| `渋谷` | 渋谷区立松濤美術館 | 渋谷駅, then the same museum and malls |
+| `新宿` | 新宿御苑前駅 | 新宿駅, 新宿歴史博物館, 新宿三丁目駅, 新宿ミロード, 西武新宿駅 |
+| `新宿駅` | 新宿駅 in 練馬区 (a copy), then exits | 新宿駅, 西武新宿駅, then exits |
+| `東京` | 東京ミッドタウン日比谷 | 東京駅, 東京ミッドタウン日比谷, 東京テレポート駅, 東京ジョイポリス |
+| `東京駅` | five records named 東京駅, in 中央区, 台東区, 千代田区 | 東京駅, one of Overture's 3 to 5 km off, 東京駅 (京葉線) |
+| `仙台駅` | three records named 仙台駅, one in 太白区 | 仙台駅 |
+| `上野` | 上野マルイ | 上野駅, 上野マルイ, 京成上野駅, 上野城, 上野御徒町駅 |
+| `札幌`, `梅田` | 札幌国際大学, 梅田つるんつるん | 札幌駅, 梅田駅 |
+| `横浜`, `京都`, `博多`, `名古屋`, `大宮`, `品川`, `池袋` | a mall, a museum, a street or a minor historic site | the station |
+| `岡本駅` | 高松市's, 神戸市's | the three: 神戸市's (阪急), 宇都宮市's, 高松市's |
+| `永山駅` | 旭川市's, 多摩市's | 旭川市's, 京王永山駅, 小田急永山駅 |
+| `東京タ`, `セブン`, `スタバ`, `shinjuku`, `tokyo station` | | unchanged |
+
+**Spread out.** Ranked alone, busy stations come before every landmark of
+their prefix: `上野` was 上野駅, 京成上野駅, 上野御徒町駅, 上野広小路駅 and
+上野毛駅, and `東京` 東京駅 and four stations of one line. Ranks cannot fix
+it: a station's comes from ridership and a landmark's from Overture's
+confidence, which is near 0.99 for most of them, and lowering stations to
+let landmarks through put 札幌駅 below fifteen (above, "lines"). So the
+Worker spreads them out (`src/complete.js`, `spreadStations`): after the
+leading exact matches and the first result, 国土数値情報's stations take
+every other place, each kind in its own order, and when one runs out the
+other follows. Overture's station records are not spread (渋谷駅地下 and
+品川駅東口 would take the stations' turns above shops that outrank them),
+and a query ending in 駅, えき or station, which asks for stations, is
+answered by rank. The manifest names the stations' source
+(`"pois_stations": "jp-ksj-n02"`), whose ids tell a station from the rest;
+a collection without it (pois-v5) is answered as before. To have both kinds
+to alternate, twice the limit is looked up and the list is cut after: over every prefix of the 31 queries
+(89 keystrokes, `scripts/measure-cost.mjs --spread-stations`), 15.6 range
+reads at the mean (p99 39), against 10.7 (p99 21), in the same round trips
+(2.8); 1.5 times the limit read 13.3 but ran out of landmarks (`上野`'s
+fourth was the minor historic site 上野, 1,075, rather than 上野城). The
+reads are of 64 KiB chunks, which the edge cache keeps.
+
+`near=` is unchanged over README "Near a point"'s 140 pairs
+(`scripts/measure-near.mjs --spread-stations`: 113 first results within
+2 km and 68 nearest first, as with pois-v5, and 127 nearest in the first
+ten, against 125). Of the ten famous places, 9 are first, against 8.
+
+Left for later: N02 has no address, so a station's `city` is empty, and
+three 岡本駅 are told apart only by their lines (阪急神戸線, 東北線,
+琴平線) and their points; a station longer than 300 m is two groups
+(東京駅's 京葉線 platforms, 池袋駅's 副都心線); English names (`tokyo
+station`) still find Overture's records only; ridership is each operator's
+latest year with data (2024 for 7,738 stations, older for the rest);
+and an N02 id is not stable across editions (`sources/jp-ksj-n02/README.md`).
+
 ### The near index
 
 A POI file completes a prefix with the best-ranked POIs in the whole
@@ -988,16 +1125,21 @@ reads) and with payload blocks of 64 rather than 256 (267.7 MB, 49.6 reads).
 ### The payload
 
 **The payload** is the place payload with the population empty, then three
-columns:
+columns, and from pois-v6 a fourth:
 
 ```
-names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes
+names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes ⇥ lines
 ```
 
 `category` is the taxonomy's primary category, `city` the address's
-locality (or region), and `codes` the record's attribution codes. Ten
-columns tell a POI payload from a place payload (seven, or eight in a code
-file or the planet), so the Worker's completion code reads both.
+locality (or region), and `codes` the record's attribution codes. `lines`
+is a station's lines, U+001F between them, each its name and its operator
+with U+001E between (`山手線␞東日本旅客鉄道␟京王線␞京王電鉄`), and empty for
+any other POI. Ten columns or more tell a POI payload from a place payload
+(seven, or eight in a code file or the planet), so the Worker's completion
+code reads both. A Worker from before pois-v6 takes an eleven-column
+payload for a place's and loses its category, city and codes, so it must
+be deployed first.
 
 `id` is the GERS id, `overture-places:<uuid>`, in pois-v1. From pois-v2
 (`compact_ids`) it is the UUID's 16 bytes in unpadded base64url (RFC 4648
@@ -1022,7 +1164,8 @@ needs no Foursquare NOTICE. So:
   one-letter code: `o` Overture (its own confidence, on every record), `m`
   Meta, `s` Microsoft, `p` PinMeTo, `k` Krick, `r` RenderSEO, `d` DAC, `b`
   BrightQuery (CDLA-Permissive-2.0), `f` Foursquare (Apache-2.0), `a`
-  AllThePlaces (CC0-1.0).
+  AllThePlaces (CC0-1.0); and from pois-v6 `n`, 国土数値情報 N02, and `j`,
+  its S12 (CC-BY-4.0).
 - A record's `codes` column is its datasets' codes, sorted (`mo`, `fo`,
   `ao`). A record from a dataset not listed, or under another license than
   listed, is left out and counted, so that nothing is published without its
@@ -1032,9 +1175,11 @@ needs no Foursquare NOTICE. So:
   `notice.f=…`), so the credits travel with the file and a reader needs
   nothing else. The file's own `attribution` and `license` are all of them,
   for a reader that does not look at the codes (mokuji.js, the CLI).
-- The Worker answers with Overture's credit and the credit of each code among
-  the results it returns, and their licenses (`src/dataset.js`,
-  `poiCredits`). Foursquare's credit names its NOTICE, which the README
+- The Worker answers with the credit of each code among the results it
+  returns, Overture's first, and their licenses (`src/dataset.js`,
+  `poiCredits`). Every Overture record has `o`; from pois-v6 a station of
+  N02 has `n` (and `j`), and an answer of stations alone carries
+  国土数値情報's credits and not Overture's. Foursquare's credit names its NOTICE, which the README
   links as Foursquare asks of an API.
 
 SPEC.md §6 suggests keeping sources that are credited differently in separate
@@ -1103,6 +1248,14 @@ machine shared with other work), peaks of 695 MB in Python and 3.1 GB in
 as ATMs and 63 as parcel lockers.
 `JP.mokuji` is 2,835,540 documents, 207,014,627 bytes; `JP.near.mokuji`
 5,874,334 terms, 250,130,431 bytes; `cover` lists 66 cells.
+
+pois-v6, from the same Overture records and anchors, with N02-25's 9,046
+stations and S12-25's ridership: `build.py` took 3:45 (2:46 writing the
+corpora), peaks of 772 MB in Python and 2.9 GB in `mokuji build`.
+2,616,216 POIs kept: 9,043 stations, 7,228 of Overture's station records
+fewer. `JP.mokuji` is 2,837,148 documents, 207,223,116 bytes;
+`JP.near.mokuji` 5,877,772 terms, 250,419,609 bytes; `cover` lists 66
+cells.
 
 ## What a build publishes
 
@@ -1208,9 +1361,10 @@ commercial or not, with a credit line as the only obligation.
 | id | What | Status |
 |---|---|---|
 | `geonames` | 13.47M features, 12.85M of them in `places-world`; alternate names | in `sources/geonames`; v1 to v3 built from it. v0 was built in the mokuji repository with `demo/poi/geonames.py`, `sort` and `mokuji build` (`demo/web/README.md`, "Shards") |
-| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 to pois-v5 built from release 2026-09-23.1 |
+| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 to pois-v6 built from release 2026-09-23.1 |
 | `jp-abr` | アドレス・ベース・レジストリ | served as `jp-address-v2`, built in mokuji `demo/addresses` and `demo/fuzzy` from the town master of 2026-11-15; no source folder yet |
 | `jp-postal` | 日本郵便 KEN_ALL | served as `jp-postal-v1`, built in mokuji `demo/postal` from the table of 2026-10-30; no source folder yet |
+| `jp-ksj-n02` | 国土数値情報 鉄道データ and 駅別乗降客数データ: 9,046 stations, with their lines and ridership | in `sources/jp-ksj-n02`; pois-v6 built from N02-25 (2025年度) and S12-25 |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
 | `wikidata` | multilingual names, sitelinks | measured coverage only (concept memo, Wikidata でどこまで埋まるか) |
 

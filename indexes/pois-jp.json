@@ -1,6 +1,6 @@
 {
   "id": "pois-jp",
-  "sources": ["overture-places"],
+  "sources": ["overture-places", "jp-ksj-n02"],
   "tokenizer": "name-list",
   "shard": "country",
   "license_family": "permissive",
@@ -11,6 +11,7 @@
   "exclude_names": ["atm", "package_locker"],
   "dedupe": true,
   "compact_ids": true,
+  "stations": "jp-ksj-n02",
   "anchors": ["geonames"],
   "chains": true,
   "near": { "precisions": [5, 6] },
