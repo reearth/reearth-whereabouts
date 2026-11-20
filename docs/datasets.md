@@ -1,11 +1,14 @@
 # Datasets
 
-Status: the GeoNames source, the pipeline, the schemas and the `places-world`
-index definition exist and have built v1 and, with the ranking below, v2
-(2026-10-01; v2 is not uploaded yet). Overture Places, for Japan, and the
-`pois-jp` index have built pois-v1 and pois-v2 ([POI indexes](#poi-indexes),
-2026-10-02; pois-v1 is served, pois-v2 not uploaded yet). The other sources in
-[First sources](#first-sources) are still proposals.
+Status (2026-11-20): the GeoNames source, the pipeline, the schemas and the
+`places-world` index definition have built v1 to v3; v3 is served, with its
+[planet](#the-planet) and [country files](#country-files), and v2 is kept
+for rolling back. Overture Places, for Japan, and the `pois-jp` index have
+built pois-v1 to pois-v5 ([POI indexes](#poi-indexes)); pois-v5 is served,
+and pois-v4 kept. Japan's postal codes and addresses are served too, but
+built in the mokuji repository rather than from a source folder here
+(README.md, "Japan"). The other sources in [First sources](#first-sources)
+are still proposals.
 
 Re:Earth Places builds its search indexes from open data. This document fixes
 how the repository records which data went in, so that anyone can rebuild an
@@ -1204,10 +1207,10 @@ commercial or not, with a credit line as the only obligation.
 
 | id | What | Status |
 |---|---|---|
-| `geonames` | 13.47M features, 12.85M of them in `places-world`; alternate names | in `sources/geonames`; v1 built from it. v0 was built in the mokuji repository with `demo/poi/geonames.py`, `sort` and `mokuji build` (`demo/web/README.md`, "Shards") |
-| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 and pois-v2 built from release 2026-09-23.1 |
-| `jp-abr` | アドレス・ベース・レジストリ | measured for Tokyo in mokuji `demo/addresses` |
-| `jp-postal` | 日本郵便 KEN_ALL | measured in mokuji `demo/postal` |
+| `geonames` | 13.47M features, 12.85M of them in `places-world`; alternate names | in `sources/geonames`; v1 to v3 built from it. v0 was built in the mokuji repository with `demo/poi/geonames.py`, `sort` and `mokuji build` (`demo/web/README.md`, "Shards") |
+| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 to pois-v5 built from release 2026-09-23.1 |
+| `jp-abr` | アドレス・ベース・レジストリ | served as `jp-address-v2`, built in mokuji `demo/addresses` and `demo/fuzzy` from the town master of 2026-11-15; no source folder yet |
+| `jp-postal` | 日本郵便 KEN_ALL | served as `jp-postal-v1`, built in mokuji `demo/postal` from the table of 2026-10-30; no source folder yet |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
 | `wikidata` | multilingual names, sitelinks | measured coverage only (concept memo, Wikidata でどこまで埋まるか) |
 
