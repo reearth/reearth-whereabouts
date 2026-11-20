@@ -4,10 +4,11 @@ Status (2026-11-20): the GeoNames source, the pipeline, the schemas and the
 `places-world` index definition have built v1 to v3; v3 is served, with its
 [planet](#the-planet) and [country files](#country-files), and v2 is kept
 for rolling back. Overture Places, for Japan, and the `pois-jp` index have
-built pois-v1 to pois-v6 ([POI indexes](#poi-indexes)), the last of which
+built pois-v1 to pois-v7 ([POI indexes](#poi-indexes)); pois-v6
 adds 国土数値情報's railway stations (N02), ranked by their ridership (S12),
-with their municipalities (N03) ([Stations](#stations)); pois-v6 is served,
-and pois-v5 kept. Japan's postal codes and addresses are served too, but
+with their municipalities (N03) ([Stations](#stations)), and pois-v7
+leaves out more of Overture's duplicates of them; pois-v6 is served, and
+pois-v5 kept, pois-v7 built and not yet uploaded. Japan's postal codes and addresses are served too, but
 built in the mokuji repository rather than from a source folder here
 (README.md, "Japan"). The other sources in [First sources](#first-sources)
 are still proposals.
@@ -1280,6 +1281,16 @@ stations, S12-25's ridership and N03-2026's municipalities: `build.py` took
 station records fewer. `JP.mokuji` is 2,837,148 documents, 207,258,182
 bytes; `JP.near.mokuji` 5,877,772 terms, 250,426,170 bytes; `cover` lists
 66 cells.
+
+pois-v7, from the same records, leaves out Overture's station records
+named with notes, a line or an operator (`loose_station_names`): 3:43
+(2:44 writing the corpora), peaks of 817 MB in Python. 2,614,140 POIs
+kept, 2,076 fewer than pois-v6, 9,305 of Overture's station records left
+out in all. `JP.mokuji` is 2,835,071 documents, 207,096,906 bytes;
+`JP.near.mokuji` 5,873,618 terms, 250,246,418 bytes. Of 12 station
+queries none changes its first result; those notes no longer follow
+the station (岡本駅 (Okamoto sta.) (HK11), 志津駅 (Shizu Sta.) (KS32),
+門田屋敷停留場), and exits and platforms stay (溝の口駅 西口).
 
 ## What a build publishes
 
