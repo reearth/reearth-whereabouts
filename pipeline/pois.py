@@ -683,8 +683,8 @@ def as_facility(record):
 
 class Facilities:
     """A country's schools and offices from sources that list them all
-    (`"facilities"`; 国土数値情報 P29 and P05), by name as `dedupe_key` folds
-    it. Another source's record of one of their names within FACILITY_KM of
+    (`"facilities"`; 国土数値情報 P29 and P05), by their names as `dedupe_key`
+    folds them. Another source's record of one of their names within FACILITY_KM of
     one of them, whatever its category, is that facility again: Overture has
     a school as a school, a preschool or a community centre, and its point
     is often the gate or the office across the road."""
@@ -692,7 +692,9 @@ class Facilities:
     def __init__(self, records):
         self.points = {}
         for r in records:
-            self.points.setdefault((r["country"], fold(r["name"])), []).append((r["lat"], r["lon"]))
+            # Every name: Overture's 麻布小学校 is P29's 港区立麻布小学校.
+            for name in {fold(n["name"]) for n in r["names"]}:
+                self.points.setdefault((r["country"], name), []).append((r["lat"], r["lon"]))
 
     def check(self, record):
         points = self.points.get((record.get("country"), fold(record["name"])))

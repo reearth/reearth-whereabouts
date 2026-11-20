@@ -30,6 +30,7 @@ import gzip
 import io
 import json
 import pathlib
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -43,6 +44,12 @@ SCHOOL_CLASS = {
     "16012": "特別支援学校", "16013": "幼保連携型認定こども園", "16014": "義務教育学校",
     "16015": "各種学校", "16016": "専修学校",
 }
+# The establisher in front of a public school's official name (港区立麻布小学校,
+# 福島県立小高産業技術高等学校, 東京都立南多摩中等教育学校), which nobody types:
+# the school is also named without it. Not a name that starts with 市立 or
+# 県立, the establisher alone, as 市立船橋高等学校 is known.
+ESTABLISHER = re.compile(r"^.{1,12}?[都道府県市区町村]立(?=.{2})")
+
 # P05_002, 施設分類コード (codelist/PubOfficeCd.html).
 OFFICE_CLASS = {"1": "本庁", "2": "支所・出張所・連絡所", "3": "その他の行政サービス施設", "4": "公立公民館", "5": "集会施設"}
 # P29_007, 休校コード: 0 調査なし, 1 開校中, 2 休校中; 9 is in the data and
@@ -125,6 +132,9 @@ def schools(directory, codes, stats):
                     "country": "JP",
                     "sources": [{"dataset": "P29", "license": "CC-BY-4.0"}],
                 }
+                if m := ESTABLISHER.match(name):
+                    record["names"].append({"name": name[m.end():], "lang": "ja"})
+                    stats["schools also named without their establisher"] += 1
                 if a := address(codes, p["P29_001"], p["P29_005"], stats):
                     record["address"] = a
                 stats[f"school: {SCHOOL_CLASS[cls]}"] += 1
