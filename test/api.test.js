@@ -883,7 +883,8 @@ describe("helpers", () => {
     };
     const dataset = { collection: { segments: [{ meta: { attrs } }] } };
     expect(poiCredits(dataset, [{ codes: "n" }])).toEqual({ attribution: [attrs["attribution.n"]], license: ["CC-BY-4.0"] });
-    // Overture's own credit first, whatever the order of the results.
+    // Overture's own credit first, then in the order the results' codes
+    // give them.
     expect(poiCredits(dataset, [{ codes: "n" }, { codes: "ao" }]).attribution)
       .toEqual([attrs["attribution.o"], attrs["attribution.n"], attrs["attribution.a"]]);
   });

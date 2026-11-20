@@ -322,7 +322,10 @@ export function poiCredits(dataset, places) {
   if (!Object.keys(attrs).some((k) => k.startsWith("attribution."))) return credits(dataset);
   const seen = new Set();
   for (const p of places) for (const c of p.codes ?? "") seen.add(c);
-  const codes = [...seen].sort((a, b) => (a === "o" ? -1 : b === "o" ? 1 : 0));
+  // Overture's first, then as the results' codes list them: a record's
+  // codes are in its source's order (pipeline/pois.py, N02 before S12 and
+  // N03), since a file's metadata keeps no order of its own.
+  const codes = [...seen].sort((a, b) => (b === "o") - (a === "o"));
   const attribution = [];
   const license = [];
   for (const c of codes) {

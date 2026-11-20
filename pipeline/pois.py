@@ -654,16 +654,19 @@ def dedupe_key(record):
 
 
 def codes(record, datasets):
-    """The record's attribution codes, sorted, from its sources' datasets;
-    None if one is a dataset the source does not list, so that no record is
-    published without the credit its license asks for."""
+    """The record's attribution codes, from its sources' datasets, in the
+    order the source lists them (N02, S12, N03 for a station: `njg`), which
+    is the order a reader credits them in; None if one is a dataset the
+    source does not list, so that no record is published without the
+    credit its license asks for."""
     out = set()
     for s in record.get("sources", []):
         d = datasets.get(s["dataset"])
         if d is None or d["license"] != s["license"]:
             return None
         out.add(d["code"])
-    return "".join(sorted(out))
+    order = list(dict.fromkeys(d["code"] for d in datasets.values()))
+    return "".join(sorted(out, key=order.index))
 
 
 def city(record):
@@ -901,8 +904,9 @@ def build(definition, args, binary, mokuji_info, sources):
         if counts[f"code: {d['code']}"]:
             by_code.setdefault(d["code"], d)
     used_of = {sid: [d for d in ds.values() if counts[f"code: {d['code']}"]] for sid, ds in datasets_of.items()}
-    # Overture's own credit first, as the Worker gives it.
-    by_code = dict(sorted(by_code.items(), key=lambda kv: (kv[0] != "o", kv[0])))
+    # Overture's own credit first, then the datasets in the order the
+    # sources list them, for the file's own attribution.
+    by_code = dict(sorted(by_code.items(), key=lambda kv: kv[0] != "o"))
     license = " AND ".join(sorted({d["license"] for d in by_code.values()}))
     attribution = "; ".join(dict.fromkeys(d["attribution"] for d in by_code.values()))
     meta = ["--meta", f"id_prefix={id_prefix}"] if id_prefix else []
