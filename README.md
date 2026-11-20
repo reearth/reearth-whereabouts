@@ -331,7 +331,10 @@ landmarks) instead of place names: for now the 2.6 million places of
 [Overture Maps Places](sources/overture-places/README.md) in Japan, and
 from pois-v6 Japan's 9,043 railway stations from
 [国土数値情報](sources/jp-ksj-n02/README.md) (鉄道データ, ranked by its
-駅別乗降客数データ) in place of Overture's records of them, from a
+駅別乗降客数データ) in place of Overture's records of them, and its 56,807
+schools and 79,532 municipal offices and halls
+([学校データ, 市町村役場等及び公的集会施設データ](sources/jp-ksj-facilities/README.md))
+in place of Overture's records of the same name nearby, from a
 collection of their own (`POIS_MANIFEST`; built by `pipeline/pois.py`,
 [docs/datasets.md](docs/datasets.md#poi-indexes)). They are kept out of
 place-name completion, which stays the default, so that `セブン` or `渋` do not

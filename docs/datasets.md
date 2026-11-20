@@ -1091,6 +1091,40 @@ station`) still find Overture's records only; ridership is each operator's
 latest year with data (2024 for 7,738 stations, older for the rest);
 and an N02 id is not stable across editions (`sources/jp-ksj-n02/README.md`).
 
+### Schools and public offices
+
+`"facilities": ["jp-ksj-facilities"]` adds 国土数値情報's schools (P29-23,
+56,807, kindergartens to universities, a record per campus) and municipal
+offices and public halls (P05-22, 79,532), CC BY 4.0, as
+[their README](../sources/jp-ksj-facilities/README.md) says.
+
+- **Categories**: their own codes map to Overture's nodes
+  (`FACILITY_KINDS`): 小学校 `elementary_school`, 中学校 `middle_school`, 高等学校
+  `high_school`, 幼稚園 and 認定こども園 `preschool`, 大学, 短期大学 and 高専
+  `college_university` (a landmark, as Overture's universities are), 専修学校
+  `vocational_and_technical_school`, 各種学校 `specialty_school`, the rest of
+  the schools `school`; 本庁 and 支所 `town_hall` (a facility), other
+  offices `government_office`, 公民館 and 集会施設 `community_center`. Their
+  codes `e` and `c` are trusted for their category (`CATEGORY_TRUSTED`), and
+  their confidence is a station's, 0.9 (`FACILITY_CONFIDENCE`).
+- **Names**: a public school's official name has its establisher in front
+  (港区立南山小学校), which nobody types, and all in kanji, so no tail of it
+  starts at 南山 ("Names from the middle"). `normalize` names 35,534
+  schools without it too (南山小学校), as a second main name.
+- **Overture's records of them**: one whose name, folded as `dedupe_key`
+  folds it, is a name of a facility within 1 km (`FACILITY_KM`) is that
+  facility again and is left out, whatever its category: 35,901, mostly
+  schools (12,352 `elementary_school`, 6,758 `high_school`, 3,668
+  `preschool`), town halls (1,411) and community centres (1,746), and a few
+  filed otherwise (的場池体育館 as a `baseball_field`). In `dedupe`, a
+  facility is kept over another record of its name in its cell, as a
+  station is. Records named otherwise stay (東京大学総合研究博物館,
+  札幌市役所 展望回廊).
+- What changed: `開成高等学校` finds 開成高等学校 in 荒川区 first, which came
+  after five other 開成 schools; `札幌市役所` finds the city hall first;
+  `南山小学校` finds the four of that name. `東京`, `上野` and `新宿` are
+  unchanged. `公民館` is now a list of halls named just that, a city apart.
+
 ### The near index
 
 A POI file completes a prefix with the best-ranked POIs in the whole
@@ -1322,7 +1356,11 @@ station records fewer. `JP.mokuji` is 2,837,148 documents, 207,258,182
 bytes; `JP.near.mokuji` 5,877,772 terms, 250,426,170 bytes; `cover` lists
 66 cells.
 
-pois-v6 was rebuilt in place a second time, with the tails of names
+pois-v6 was rebuilt in place a third time, adding the schools and public
+offices ("Schools and public offices"): 5:03, 2,714,584 POIs kept (9,043
+stations, 136,305 schools and offices), 35,901 of Overture's records left
+out as one of them; `JP.mokuji` 334,671,967 bytes, `JP.near.mokuji`
+407,615,362 bytes. Before that it was rebuilt a second time, with the tails of names
 ("Names from the middle"): 5:17, 3,108,417 tails, 4,323,915 documents in
 `JP.mokuji`, 331,078,455 bytes; `JP.near.mokuji` 12,090,344 terms,
 398,689,853 bytes. Before that, it was rebuilt in place (README, "Data"),
