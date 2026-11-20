@@ -50,8 +50,9 @@ sources/
     sample.ndjson        a few records, checked by CI
   overture-places/       the same, plus LICENSE-*.pdf, ATTRIBUTION.pdf and
                          NOTICE-foursquare.txt for the datasets it gathers
-  jp-ksj-n02/            国土数値情報's railway stations and their ridership,
-                         plus DATASET-*.pdf, the pages that state the license
+  jp-ksj-n02/            国土数値情報's railway stations, their ridership and
+                         municipalities, plus DATASET-*.pdf, the pages that
+                         state the licenses
 indexes/
   places-world.json      which sources, tokenizer, shard rule, license family
   pois-jp.json           the POI index of Japan
@@ -969,9 +970,18 @@ are checked against them.
   for a copy of 旭川市's, N02 having it only as 京王永山 and 小田急永山; with
   the prefixes it is the same station as those, and left out, and 永山駅
   finds all three.
-- **Credits**: a station's codes are `n` (N02), and `j` (S12) when its rank
-  used S12's number; an answer of stations alone carries 国土数値情報's
-  credits and not Overture's.
+- **Cities**: a station's `city` is the municipality its point is in, by
+  国土数値情報's 行政区域データ (N03, 1 January 2026), as Overture writes a
+  locality (神戸市東灘区, 上北郡六戸町); 9,045 of 9,046 (not 大井競馬場前駅,
+  over a canal). The three 岡本駅 are 宇都宮市's, 神戸市東灘区's and
+  高松市's. Of 6,806 stations whose Overture record within 500 m had a
+  Japanese locality, 238 disagree, at municipal boundaries, and N03 is the
+  one that matches where the station is (井の頭公園駅 in 三鷹市, 桜上水駅 in
+  世田谷区, 浜松市's wards renamed in 2024).
+- **Credits**: a station's codes are `n` (N02), `j` (S12) when its rank
+  used S12's number, and `g` (N03) when its city came from it, in that
+  order; an answer of stations alone carries 国土数値情報's credits and not
+  Overture's.
 
 What changed, first results of `types=poi` without `near=`, from files on
 disk, as the Worker answers POIs (`scripts/compare-builds.mjs --before
@@ -1020,9 +1030,7 @@ reads are of 64 KiB chunks, which the edge cache keeps.
 2 km and 68 nearest first, as with pois-v5, and 127 nearest in the first
 ten, against 125). Of the ten famous places, 9 are first, against 8.
 
-Left for later: N02 has no address, so a station's `city` is empty, and
-three 岡本駅 are told apart only by their lines (阪急神戸線, 東北線,
-琴平線) and their points; a station longer than 300 m is two groups
+Left for later: a station longer than 300 m is two groups
 (東京駅's 京葉線 platforms, 池袋駅's 副都心線); English names (`tokyo
 station`) still find Overture's records only; ridership is each operator's
 latest year with data (2024 for 7,738 stations, older for the rest);
@@ -1164,10 +1172,12 @@ needs no Foursquare NOTICE. So:
   one-letter code: `o` Overture (its own confidence, on every record), `m`
   Meta, `s` Microsoft, `p` PinMeTo, `k` Krick, `r` RenderSEO, `d` DAC, `b`
   BrightQuery (CDLA-Permissive-2.0), `f` Foursquare (Apache-2.0), `a`
-  AllThePlaces (CC0-1.0); and from pois-v6 `n`, 国土数値情報 N02, and `j`,
-  its S12 (CC-BY-4.0).
-- A record's `codes` column is its datasets' codes, sorted (`mo`, `fo`,
-  `ao`). A record from a dataset not listed, or under another license than
+  AllThePlaces (CC0-1.0); and from pois-v6 `n`, 国土数値情報 N02, `j`, its
+  S12, and `g`, its N03 (CC-BY-4.0).
+- A record's `codes` column is its datasets' codes, sorted to pois-v5
+  (`mo`, `fo`, `ao`) and from pois-v6 in the order its source lists them
+  (`om`, `of`, `oa`, `njg`), the order a reader credits them in: a file's
+  metadata keeps its keys sorted, so it cannot carry an order of its own. A record from a dataset not listed, or under another license than
   listed, is left out and counted, so that nothing is published without its
   credit (none in release 2026-09-23.1).
 - The file's metadata carries each code's credit and license in `attrs`
@@ -1250,12 +1260,12 @@ as ATMs and 63 as parcel lockers.
 5,874,334 terms, 250,130,431 bytes; `cover` lists 66 cells.
 
 pois-v6, from the same Overture records and anchors, with N02-25's 9,046
-stations and S12-25's ridership: `build.py` took 3:45 (2:46 writing the
-corpora), peaks of 772 MB in Python and 2.9 GB in `mokuji build`.
-2,616,216 POIs kept: 9,043 stations, 7,228 of Overture's station records
-fewer. `JP.mokuji` is 2,837,148 documents, 207,223,116 bytes;
-`JP.near.mokuji` 5,877,772 terms, 250,419,609 bytes; `cover` lists 66
-cells.
+stations, S12-25's ridership and N03-2026's municipalities: `build.py` took
+3:34 (2:39 writing the corpora), peaks of 787 MB in Python and 3.2 GB in
+`mokuji build`. 2,616,216 POIs kept: 9,043 stations, 7,228 of Overture's
+station records fewer. `JP.mokuji` is 2,837,148 documents, 207,258,182
+bytes; `JP.near.mokuji` 5,877,772 terms, 250,426,170 bytes; `cover` lists
+66 cells.
 
 ## What a build publishes
 
@@ -1364,7 +1374,7 @@ commercial or not, with a credit line as the only obligation.
 | `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 to pois-v6 built from release 2026-09-23.1 |
 | `jp-abr` | アドレス・ベース・レジストリ | served as `jp-address-v2`, built in mokuji `demo/addresses` and `demo/fuzzy` from the town master of 2026-11-15; no source folder yet |
 | `jp-postal` | 日本郵便 KEN_ALL | served as `jp-postal-v1`, built in mokuji `demo/postal` from the table of 2026-10-30; no source folder yet |
-| `jp-ksj-n02` | 国土数値情報 鉄道データ and 駅別乗降客数データ: 9,046 stations, with their lines and ridership | in `sources/jp-ksj-n02`; pois-v6 built from N02-25 (2025年度) and S12-25 |
+| `jp-ksj-n02` | 国土数値情報 鉄道データ, 駅別乗降客数データ and 行政区域データ: 9,046 stations, with their lines, ridership and municipality | in `sources/jp-ksj-n02`; pois-v6 built from N02-25 (2025年度), S12-25 and N03-2026 |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
 | `wikidata` | multilingual names, sitelinks | measured coverage only (concept memo, Wikidata でどこまで埋まるか) |
 

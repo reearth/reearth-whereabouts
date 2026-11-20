@@ -372,8 +372,8 @@ as "POIs (beta, Japan)". Place names are not affected.
   sometimes romanized: `Sapporo`), or `null`. It has no `population`.
 - From pois-v6 a station of 国土数値情報 has `source`
   `jp-ksj-n02:<code>` (the code is not stable across the data's yearly
-  editions), `category` `train_station`, `city` `null` (the data has no
-  address), and `lines`, the lines that stop there with the company running
+  editions), `category` `train_station`, `city` the municipality its point
+  is in (国土数値情報's 行政区域データ: `神戸市東灘区`), and `lines`, the lines that stop there with the company running
   each, as the data names them:
   `[{ "name": "山手線", "operator": "東日本旅客鉄道" }, …]`. Other POIs have
   no `lines`.
@@ -385,8 +385,9 @@ as "POIs (beta, Japan)". Place names are not affected.
   under CDLA Permissive 2.0.`). A result from Foursquare adds Foursquare's
   copyright line and its NOTICE, under Apache-2.0; one from AllThePlaces adds
   CC0-1.0. A station of 国土数値情報 adds 「国土数値情報（鉄道データ）」
-  （国土交通省）…を加工して作成 and, when its rank used the ridership, the
-  same for 駅別乗降客数データ, under CC-BY-4.0; an answer of stations alone
+  （国土交通省）…を加工して作成 and the same for 駅別乗降客数データ, when its
+  rank used the ridership, and for 行政区域データ, for its city, under
+  CC-BY-4.0; an answer of stations alone
   carries no Overture credit. Show them with the results.
 - `countries` filters POIs as it does places (only `JP` has any); `prefer`
   does not apply to them, since a POI file is one country's.

@@ -1,20 +1,22 @@
-# 国土数値情報 鉄道データ (N02) と駅別乗降客数データ (S12)
+# 国土数値情報 鉄道データ (N02)、駅別乗降客数データ (S12)、行政区域データ (N03)
 
 Japan's passenger railway stations, from 国土交通省's 国土数値情報: every
 station of every operator's line, as of the data's 年度, with how many
-people use it a day. N02-25 (2025年度, the zip dated 2026-04-07) has 10,234
-station features, which `normalize` turns into 9,046 stations; S12-25 (the
-zip dated 2026-04-09, ridership from 2011 to 2024) gives 8,339 of them a
-ridership.
+people use it a day and the municipality it is in. N02-25 (2025年度, the
+zip dated 2026-04-07) has 10,234 station features, which `normalize` turns
+into 9,046 stations; S12-25 (the zip dated 2026-04-09, ridership from 2011
+to 2024) gives 8,339 of them a ridership, and N03-2026 (municipalities as
+of 2026-01-01) 9,045 a municipality.
 
 ## License
 
 Each dataset page states the terms under このデータの使用許諾条件. N02's:
 「2020年（令和2年）以降：オープンデータ（CC_BY_4.0）」, and earlier editions
-商用可 under the old terms, so N02-25 is CC BY 4.0. S12's: 「オープンデータ
-（CC_BY_4.0）」, without the 一部制限 that would point to other terms.
-`DATASET-N02.pdf` and `DATASET-S12.pdf` are those pages as printed on
-2026-11-20.
+商用可 under the old terms, so N02-25 is CC BY 4.0. S12's and N03-2026's:
+「オープンデータ（CC_BY_4.0）」, without the 一部制限 that would point to
+other terms. `DATASET-N02.pdf`, `DATASET-S12.pdf` and `DATASET-N03.pdf` are
+those pages as printed on 2026-11-20, kept up to the page with the terms
+(the rest lists every past edition's downloads) and recompressed.
 
 The site's 利用規約 (`LICENSE.pdf`, the same day; in force from 2026-03-23)
 puts its content under 公共データ利用規約（第1.0版）, which is written to be
@@ -22,12 +24,16 @@ compatible with CC BY 4.0, and asks a user who edits the data to say which
 content was used and that it was edited, in addition to the source. The
 credits in `source.json` follow its example for 国土数値情報:
 「国土数値情報（鉄道データ）」（国土交通省）（the page's URL）を加工して作成,
-and the same for 駅別乗降客数データ. Neither may be presented as made by the
-government; the credits say they were edited.
+and the same for 駅別乗降客数データ and 行政区域データ. None may be presented
+as made by the government; the credits say they were edited. N03's page
+also gives the approval under which it copies 国土地理院's maps
+(国土地理院長承認（複製）R 7JHf 351), which is 国土交通省's, for making the
+data, and not a term on using it.
 
-The two are datasets of this source (`source.json` `datasets`), `N02` and
-`S12`, so that a POI index credits S12 only for the stations it ranked by
-S12's number (docs/datasets.md, "Stations").
+The three are datasets of this source (`source.json` `datasets`), `N02`,
+`S12` and `N03`, so that a POI index credits S12 only for the stations it
+ranked by S12's number and N03 for those it gave a city (docs/datasets.md,
+"Stations").
 
 ## Obtaining
 
@@ -36,13 +42,17 @@ python3 sources/jp-ksj-n02/fetch.py --out work/jp-ksj-n02
 python3 sources/jp-ksj-n02/normalize.py --dir work/jp-ksj-n02 --out work/jp-ksj-n02/records.ndjson.gz
 ```
 
-`fetch.py` downloads `N02-25_GML.zip` (14.9 MB), `S12-25_GML.zip` (6.9 MB)
-and the three pages above, and writes `fetch.lock.json`. The zips' URLs name
+`fetch.py` downloads `N02-25_GML.zip` (14.9 MB), `S12-25_GML.zip` (6.9 MB),
+N03-2026's 47 prefecture files (`N03-20260101_01_GML.zip` to `_47`, 467 MB
+in all; the national file is one 766 MB zip of a single GeoJSON, which
+would not fit in memory as Python reads it), and the four pages above, and
+writes `fetch.lock.json` (about a minute). The zips' URLs name
 the editions; a new 年度 is a new URL in `source.json`, along with the
 pages'. Take the editions of one year together: S12 numbers its stations as
 N02 of the same edition does. `normalize.py` reads the UTF-8 GeoJSON in the
-zips (standard library only, about a second) and writes
-`records.stats.json` beside the records.
+zips (standard library only, 17 seconds and 870 MB, one prefecture's
+areas in memory at a time) and writes `records.stats.json` beside the
+records.
 
 ## What normalize does with the data
 
@@ -87,6 +97,18 @@ zips (standard library only, about a second) and writes
   泉北高速鉄道, 南海電気鉄道), and count. The latest year is 2024 for 7,738
   stations, 2023 for 355, 2018 for 288, older for the rest. A record with a
   ridership lists `S12` among its `sources`.
+- `address` is the municipality the station's point is in, by N03's areas:
+  `region` the prefecture, `locality` the 郡, municipality and ward of a
+  designated city together, as Overture writes a locality (上北郡六戸町,
+  大阪市北区, 港区). A point in no area (over water, or in land N03 leaves
+  unassigned, 所属未定地) takes the area of the first of its platforms'
+  ends that is in one; none needed it in N03-2026. 9,045 stations have one;
+  大井競馬場前駅, a monorail station over a canal, has none. Where
+  Overture's record of the station has a Japanese locality (6,806 within
+  500 m), 238 differ, at municipal boundaries: N03 places the point, an
+  address may be the station's office across the line (井の頭公園駅 is in
+  三鷹市, 桜上水駅 in 世田谷区), and Overture still has 浜松市's wards before
+  2024's. A record with an address lists `N03` among its `sources`.
 
 ## Caveats
 
@@ -102,7 +124,7 @@ zips (standard library only, about a second) and writes
   operators' stations of one name, which N02 does not say. A tram stop named
   after the station in front of it is a third (富山駅, 0.03 km).
 - **Namesakes are common**: 429 names are on more than one group (市役所前
-  on 8, 岡本 on 3, in 栃木県, 神戸市 and 高松市). N02 has no address; the
+  on 8, 岡本 on 3, in 宇都宮市, 神戸市東灘区 and 高松市). The city, the
   lines and the point tell them apart.
 - No readings (kana) and no English names.
 - `sample.ndjson` is five records from a normalize run, which CI checks

@@ -3,7 +3,7 @@
 
     python3 sources/jp-ksj-n02/fetch.py --out work/jp-ksj-n02
 
-The zip is the data; the two pages are where its license is stated (the
+The zips are the data; the pages are where their licenses are stated (each
 dataset page's 使用許諾条件 and the site's 利用規約), kept so that a build
 records the terms as they read when it ran.
 
