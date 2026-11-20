@@ -14,7 +14,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export const CHUNK = 64 * 1024;
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 const CHUNK_ORIGIN = "https://places.reearth.land/__chunk/";
-const HEAD_ORIGIN = "https://places.reearth.land/__head/";
+// v2: heads before it were kept a day, and would outlast a rewrite.
+const HEAD_ORIGIN = "https://places.reearth.land/__head/v2/";
 // A head is the ETag of an object at a key, which a rewrite changes: kept
 // for minutes, so a rewritten file is served as it is within them.
 const HEAD_TTL_S = 300;
