@@ -30,7 +30,8 @@
       "additionalProperties": false,
       "properties": {
         "population": { "type": "integer", "minimum": 0 },
-        "names_count": { "type": "integer", "minimum": 0, "description": "Distinct names that are neither colloquial nor historic." }
+        "names_count": { "type": "integer", "minimum": 0, "description": "Distinct names that are neither colloquial nor historic." },
+        "ridership": { "type": "integer", "minimum": 0, "description": "For a station: people boarding and alighting a day, every operator's together (国土数値情報 S12)." }
       }
     },
     "links": {
@@ -68,6 +69,20 @@
         "locality": { "type": "string", "minLength": 1 },
         "region": { "type": "string", "minLength": 1 },
         "postcode": { "type": "string", "minLength": 1 }
+      }
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "description": "For a station: the lines that stop there, each with the company that runs it, as the source names them (国土数値情報 N02: 山手線, 東日本旅客鉄道).",
+      "items": {
+        "type": "object",
+        "required": ["name", "operator"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "operator": { "type": "string", "minLength": 1 }
+        }
       }
     },
     "sources": {

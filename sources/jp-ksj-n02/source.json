@@ -1,0 +1,24 @@
+{
+  "id": "jp-ksj-n02",
+  "name": "国土数値情報 鉄道データ (N02) と駅別乗降客数データ (S12)",
+  "producer": "国土交通省",
+  "website": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "「国土数値情報（鉄道データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html）、「国土数値情報（駅別乗降客数データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html）を加工して作成, CC BY 4.0",
+  "datasets": [
+    { "dataset": "N02", "code": "n", "license": "CC-BY-4.0", "attribution": "「国土数値情報（鉄道データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html）を加工して作成, CC BY 4.0" },
+    { "dataset": "S12", "code": "j", "license": "CC-BY-4.0", "attribution": "「国土数値情報（駅別乗降客数データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html）を加工して作成, CC BY 4.0" }
+  ],
+  "kind": ["poi"],
+  "coverage": ["JP"],
+  "fetch": [
+    "https://nlftp.mlit.go.jp/ksj/gml/data/N02/N02-25/N02-25_GML.zip",
+    "https://nlftp.mlit.go.jp/ksj/gml/data/S12/S12-25/S12-25_GML.zip",
+    "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+    "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html",
+    "https://nlftp.mlit.go.jp/ksj/other/agreement.html"
+  ],
+  "update": "yearly",
+  "accessed": "2026-11-20"
+}
