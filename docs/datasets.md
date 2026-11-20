@@ -1459,13 +1459,19 @@ commercial or not, with a credit line as the only obligation.
 
 | Accepted | Accepted in a separate `odbl` index | Not accepted |
 |---|---|---|
-| CC0, CC-BY-4.0, Apache-2.0, CDLA-Permissive-2.0, 政府標準利用規約 (Japanese Government Standard Terms of Use) version 2.0 | ODbL | non-commercial, no-derivatives, revocable licenses, no license |
+| CC0, CC-BY-4.0, Apache-2.0, CDLA-Permissive-2.0, 政府標準利用規約 (Japanese Government Standard Terms of Use) version 2.0, 公共データ利用規約 version 1.0 after a check | ODbL | non-commercial, no-derivatives, revocable licenses, no license |
 
 - **政府標準利用規約 2.0** is written to be compatible with CC BY 4.0, which
   covers most Japanese government data (ABR, 国土数値情報, e-Stat boundaries).
   Its `source.json` uses the attribution string that the terms require, and
   sources under version 1.0 or under ministry-specific terms are checked one
   by one before they are accepted.
+- **公共データ利用規約 第1.0版 (PDL1.0)** is accepted as
+  `LicenseRef-JP-PDL-1.0` where a source's terms put its data under it and
+  nothing else of the terms restricts it, checked for that source: so far
+  厚生労働省's food business permits, whose site also has a clause against
+  commercial reuse of its articles and images
+  ([the reasoning and the pages](../sources/jp-mhlw-food/README.md#license-and-how-we-decided-it)).
 - **ODbL** (OpenStreetMap, Overture Divisions) is accepted because it is kept
   in separate index files. Our reading of ODbL is that search results shown in
   an application are a Produced Work, which needs a credit line only, while the

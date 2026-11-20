@@ -1,0 +1,32 @@
+{
+  "id": "jp-mhlw-food",
+  "name": "食品衛生申請等システム オープンデータ（食品等営業許可・届出一覧）、飲食店営業",
+  "producer": "厚生労働省",
+  "website": "https://i2fas.mhlw.go.jp/faspub/IO_S011001.do",
+  "license": "LicenseRef-JP-PDL-1.0",
+  "license_url": "https://i2fas.mhlw.go.jp/termsofuse.htm",
+  "attribution": "「食品衛生申請等システム」（厚生労働省）（https://i2fas.mhlw.go.jp/faspub/IO_S011001.do）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）",
+  "datasets": [
+    {
+      "dataset": "MHLW",
+      "code": "w",
+      "license": "LicenseRef-JP-PDL-1.0",
+      "attribution": "「食品衛生申請等システム」（厚生労働省）（https://i2fas.mhlw.go.jp/faspub/IO_S011001.do）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"
+    }
+  ],
+  "kind": [
+    "poi"
+  ],
+  "coverage": [
+    "JP"
+  ],
+  "fetch": [
+    "https://i2fas.mhlw.go.jp/faspub/IO_S011001.do",
+    "https://i2fas.mhlw.go.jp/faspub/page/opendatadownload.jsp?param=<code>_food_business_all.csv",
+    "https://i2fas.mhlw.go.jp/termsofuse.htm",
+    "https://i2fas.mhlw.go.jp/faq.htm",
+    "https://nlftp.mlit.go.jp/ksj/gml/codelist/AdminiBoundary_CD.xlsx"
+  ],
+  "update": "monthly",
+  "accessed": "2026-11-21"
+}

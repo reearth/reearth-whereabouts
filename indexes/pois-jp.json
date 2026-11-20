@@ -1,6 +1,6 @@
 {
   "id": "pois-jp",
-  "sources": ["overture-places", "jp-ksj-n02", "jp-ksj-facilities"],
+  "sources": ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "jp-mhlw-food"],
   "tokenizer": "name-list",
   "shard": "country",
   "license_family": "permissive",
@@ -13,6 +13,7 @@
   "compact_ids": true,
   "stations": "jp-ksj-n02",
   "facilities": ["jp-ksj-facilities"],
+  "supplements": ["jp-mhlw-food"],
   "anchors": ["geonames"],
   "chains": true,
   "near": { "precisions": [5, 6] },

@@ -49,6 +49,11 @@
       "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
       "description": "Some of the sources: a country's schools and public offices, as an authority lists them (国土数値情報 P29 and P05). Their records are indexed under the Overture categories their codes map to, and other sources' records of the same name within 1 km of one are left out as the same facility (pipeline/pois.py Facilities, docs/datasets.md \"Schools and public offices\")."
     },
+    "supplements": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+      "description": "The last of the sources, in order: ones that add what the others lack (厚生労働省's restaurant permits). A record of one is left out where another source has a place of its name within 300 m (pipeline/pois.py Supplements, docs/datasets.md \"Restaurants from permits\")."
+    },
     "stations": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",

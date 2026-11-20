@@ -172,6 +172,9 @@ def main():
                         problems.append(f"{where}: code {d['code']} is both {owner[d['code']]}'s and {s}'s")
         if "stations" in index and index["stations"] not in index.get("sources", []):
             problems.append(f"{where}: stations {index['stations']} is not one of its sources")
+        sup = index.get("supplements", [])
+        if sup and index.get("sources", [])[-len(sup):] != sup:
+            problems.append(f"{where}: supplements must be the last of its sources, in the same order")
         for f in index.get("facilities", []):
             if f not in index.get("sources", []):
                 problems.append(f"{where}: facilities {f} is not one of its sources")

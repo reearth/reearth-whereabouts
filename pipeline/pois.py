@@ -32,7 +32,11 @@ by build.py's place-name path. It reads the same intermediate records, but:
 - with `"facilities"`, sources of a country's schools and public offices
   (国土数値情報 P29 and P05) are indexed under Overture's categories for
   them (`as_facility`), and another source's record of the same name near
-  one of them is that facility again and is left out (`Facilities`).
+  one of them is that facility again and is left out (`Facilities`);
+- with `"supplements"`, sources that add what the others lack (厚生労働省's
+  restaurant permits): a record of one is left out where another source has
+  a place of its name within 300 m (`Supplements`), and indexed under the
+  category its kind maps to (`as_supplement`) otherwise.
 
 The corpus line:
 
@@ -117,7 +121,7 @@ STATION_CONFIDENCE = 0.9
 # AllThePlaces' facilities, most `library` records are companies and
 # universities. Any other dataset's record gets the bonus only when its name
 # agrees with the category (`name_agrees`).
-CATEGORY_TRUSTED = {"m", "f", "n", "e", "c"}
+CATEGORY_TRUSTED = {"m", "f", "n", "e", "c", "w"}
 
 # The words a name of each tier category ends in: Japanese puts the kind of
 # place last (金沢21世紀美術館, 東京タワー, 大阪国際空港). Latin words match
@@ -701,6 +705,78 @@ class Facilities:
         return bool(points) and min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points) <= FACILITY_KM
 
 
+# A supplements source's kinds (厚生労働省's 業態, free text each
+# municipality writes its own way: 居酒屋, 一般食堂A, 味噌らーめん店(飲食店)),
+# by the first pattern that matches, as Overture's nodes; a restaurant
+# otherwise. None of them is in a tier.
+_BAR = ["food_and_drink", "alcoholic_beverage_venue", "bar"]
+SUPPLEMENT_KINDS = [
+    (re.compile(r"居酒屋|酒場|焼鳥|やきとり|焼き鳥"), _BAR + ["sake_bar"]),
+    (re.compile(r"スナック|バー|パブ|ラウンジ|クラブ"), _BAR),
+    (re.compile(r"カフェ|喫茶|珈琲|コーヒー"), ["food_and_drink", "casual_eatery", "cafe"]),
+    (re.compile(r"ラーメン|らーめん|拉麺|そば|蕎麦|うどん|寿司|すし|鮨|焼肉|和食|定食|天ぷら|とんかつ|割烹|料亭"),
+     ["food_and_drink", "restaurant", "asian_restaurant", "east_asian_restaurant", "japanese_restaurant"]),
+]
+SUPPLEMENT_DEFAULT = ["food_and_drink", "restaurant"]
+# A permit says the place is open as of the data's month, but nothing of
+# how well known it is: below a station's or a facility's 0.9.
+SUPPLEMENT_CONFIDENCE = 0.85
+# Another source's place of a supplement's name within this is the same
+# place (a measurement on 2026-10's permits: of those Overture has, the
+# median is 10 m and nine in ten are within 98 m).
+SUPPLEMENT_KM = 0.3
+# A name inside another's counts as the same from this many characters:
+# 炉ばた is not 炉ばた 大将, while 田所商店 関内店 is 麺場 田所商店 関内店.
+SUPPLEMENT_CONTAINS = 3
+
+
+def as_supplement(record):
+    """A supplements source's record as the index sees it, under the
+    Overture category its kind maps to (SUPPLEMENT_KINDS)."""
+    kind = (record.get("category") or "").partition(":")[2]
+    path = next((p for rx, p in SUPPLEMENT_KINDS if rx.search(kind)), SUPPLEMENT_DEFAULT)
+    return {**record, "category": path[-1], "category_path": path, "confidence": SUPPLEMENT_CONFIDENCE}
+
+
+def _supplement_fold(name):
+    s = fold(name)
+    for w in _LEGAL:
+        s = s.replace(fold(w), "")
+    return "".join(c for c in s if c not in _CHAIN_FOLD_DROP and c not in "()（）「」『』【】[]")
+
+
+class Supplements:
+    """The names of the other sources' places, by cell of 0.005°, for a
+    supplements source's record to be left out where one is the same place
+    (SUPPLEMENT_KM): the same name, folded without legal forms and
+    punctuation, or one inside the other (SUPPLEMENT_CONTAINS)."""
+
+    CELL = 200
+
+    def __init__(self):
+        self.cells = {}
+
+    def add(self, record):
+        k = (int(record["lat"] * self.CELL), int(record["lon"] * self.CELL))
+        self.cells.setdefault(k, []).append((_supplement_fold(record["name"]), record["lat"], record["lon"]))
+
+    def check(self, record):
+        name = _supplement_fold(record["name"])
+        if len(name) < 2:
+            return False
+        y, x = int(record["lat"] * self.CELL), int(record["lon"] * self.CELL)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                for other, lat, lon in self.cells.get((y + dy, x + dx), ()):
+                    if not other:
+                        continue
+                    same = other == name or (min(len(other), len(name)) >= SUPPLEMENT_CONTAINS
+                                             and (other in name or name in other))
+                    if same and km(record["lat"], record["lon"], lat, lon) <= SUPPLEMENT_KM:
+                        return True
+        return False
+
+
 def lines_column(record):
     return "\x1f".join(f"{policy.clean(x['name'])}\x1e{policy.clean(x['operator'])}" for x in record.get("lines", []))
 
@@ -860,6 +936,12 @@ def build(definition, args, binary, mokuji_info, sources):
     facility_sources = set(definition.get("facilities", []))
     if unknown := facility_sources - datasets_of.keys():
         sys.exit(f"facilities: {sorted(unknown)} not among the index's sources")
+    supplement_sources = definition.get("supplements", [])
+    if unknown := set(supplement_sources) - datasets_of.keys():
+        sys.exit(f"supplements: {sorted(unknown)} not among the index's sources")
+    # Last, so that pass 1 has every other source's names when it reaches them.
+    if supplement_sources and [s["id"] for s in sources][-len(supplement_sources):] != supplement_sources:
+        sys.exit("supplements: list them last among the sources, in the same order")
     # Sources whose records are kept over another's of the same name nearby.
     authorities = facility_sources | ({station_source} if station_source else set())
     wanted = set(definition.get("countries", []))
@@ -883,7 +965,8 @@ def build(definition, args, binary, mokuji_info, sources):
         facilities source's records as the index sees them (as_station,
         as_facility)."""
         for s in sources:
-            turn = as_station if s["id"] == station_source else as_facility if s["id"] in facility_sources else None
+            turn = (as_station if s["id"] == station_source else as_facility if s["id"] in facility_sources
+                    else as_supplement if s["id"] in supplement_sources else None)
             for record in read_records(records_paths[s["id"]]):
                 yield s["id"], (turn(record) if turn else record)
 
@@ -916,6 +999,9 @@ def build(definition, args, binary, mokuji_info, sources):
         facilities = Facilities(as_facility(r) for sid in sorted(facility_sources)
                                 for r in read_records(records_paths[sid]) if kept(as_facility(r)))
     station_checks = {}
+    # The other sources' names, filled in pass 1 before the supplements,
+    # which come last, are checked against them.
+    supplements = Supplements() if supplement_sources else None
 
     # Pass 1: the best record of every name and cell, the chains, and the
     # landmarks that may be misplaced copies.
@@ -930,6 +1016,13 @@ def build(definition, args, binary, mokuji_info, sources):
             station_checks[seq] = check
             if check == "same":
                 continue
+        if supplements is not None:
+            if sid in supplement_sources:
+                if supplements.check(record):
+                    station_checks[seq] = "supplement"
+                    continue
+            else:
+                supplements.add(record)
         if facilities is not None and sid not in authorities and facilities.check(record):
             station_checks[seq] = "facility"
             continue
@@ -965,6 +1058,8 @@ def build(definition, args, binary, mokuji_info, sources):
     if facility_sources:
         counts["records of other sources named as a facility near it"] = sum(
             1 for c in station_checks.values() if c == "facility")
+    if supplements is not None:
+        supplements = None  # what pass 1 needed of it, freed
     anchor_files = []
     for a in anchor_sources:
         path = work / a / "records.ndjson.gz"
@@ -1007,6 +1102,9 @@ def build(definition, args, binary, mokuji_info, sources):
             continue
         if station_checks.get(seq) == "facility":
             counts["dropped: the same facility as one of the facilities sources"] += 1
+            continue
+        if station_checks.get(seq) == "supplement":
+            counts["dropped: a supplement another source has"] += 1
             continue
         if dedupe and best[hash(dedupe_key(record))][1] != seq:
             counts["dropped: same name within a cell"] += 1
