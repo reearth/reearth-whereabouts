@@ -886,13 +886,14 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 The bucket holds immutable mokuji files and one manifest per dataset version:
 
 ```
-v3/manifest.shards.json    the collection PLACES_MANIFEST names today (v3 without the planet)
-v3/manifest.json           v3 with places_planet; uploaded with planet.mokuji
-v3/planet.mokuji           every shard in one file, for queries without countries= (not yet uploaded)
+v3/manifest.json           the collection PLACES_MANIFEST names today: v3 with places_planet and places_countries (since 2026-11-20)
+v3/manifest.countries.json v3 with places_countries and no planet, served until 2026-11-20, kept for rolling back
+v3/manifest.shards.json    v3 with neither
+v3/planet.mokuji           every shard in one file, for queries without countries=, 546 MiB
 v3/AF.mokuji … SA.mokuji   seven continent shards, each with a region
 v3/iata.mokuji             airport codes, listed under places_codes
 v3/JP.mokuji               Japan alone, for measurement with file=
-v3/countries/XX.mokuji     one file per country, for prefer= (not yet built into v3)
+v3/countries/XX.mokuji     one file per country, for prefer=
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
@@ -947,12 +948,21 @@ version being served and the one before it, so a deploy can roll back by
 pointing `PLACES_MANIFEST` at the older manifest. Older versions are deleted
 once nothing serves them (v0 and v1 were deleted on 2026-10-02).
 
-The normalized records (`sources/geonames.ndjson.gz`, 562 MB) are not in the
-bucket yet, nor is the planet (546 MiB in v3): Wrangler uploads at most
-300 MiB per object, so both go through R2's S3 API with a multipart upload
-(rclone, or `aws s3 cp` with R2's endpoint). For rclone, copy
-`rclone.conf.example` to `rclone.conf` (ignored by git), fill in an R2 API
-token's keys, and pass it with `--config rclone.conf`.
+Wrangler uploads at most 300 MiB per object, so the planet (546 MiB in v3)
+went up through R2's S3 API with a multipart upload, with rclone, and so
+will the normalized records (`sources/geonames.ndjson.gz`, 562 MB), which are
+not in the bucket yet. `rclone.conf.example` is the remote, `r2`, without
+keys; with 1Password, copy `.env.rclone.example` to `.env.rclone`, which git
+ignores, point it at the item holding an R2 API token's keys, and run rclone
+under `op run`:
+
+```sh
+op run --env-file=.env.rclone -- rclone --config rclone.conf.example \
+  copyto build/v3/planet.mokuji r2:reearth-places/v3/planet.mokuji \
+  --header-upload "Content-Type: application/octet-stream" --s3-upload-concurrency 8
+```
+
+Without it, copy `rclone.conf.example` to `rclone.conf` and fill in the keys.
 
 Upload the segments first and the manifest last (MANIFEST.md §6): a manifest
 that names a missing segment fails every query that opens it. The same holds

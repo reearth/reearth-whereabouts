@@ -1,9 +1,13 @@
 # rclone's remote for the R2 bucket, for objects over Wrangler's 300 MiB
-# upload limit (README.md, "Data"). Copy it to rclone.conf, which git
-# ignores, and fill in an R2 API token's keys:
+# upload limit (README.md, "Data"). It holds no keys: rclone reads them from
+# RCLONE_CONFIG_R2_ACCESS_KEY_ID and RCLONE_CONFIG_R2_SECRET_ACCESS_KEY,
+# which `op run` fills from the 1Password references in .env.rclone
+# (.env.rclone.example is its template):
 #
-#   cp rclone.conf.example rclone.conf
-#   rclone --config rclone.conf lsd r2:reearth-places
+#   op run --env-file=.env.rclone -- rclone --config rclone.conf.example lsf r2:reearth-places
+#
+# Without 1Password, copy this file to rclone.conf, which git ignores, and
+# fill in the keys below.
 #
 # The token needs Object Read & Write on reearth-places alone. With a token
 # scoped to objects, rclone must not check or create the bucket, hence
