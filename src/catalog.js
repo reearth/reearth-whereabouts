@@ -54,8 +54,12 @@ export async function jsonObject(request, env, key, cors, json) {
     "Cache-Control": `public, max-age=${JSON_TTL_S}`,
     ETag: etag,
   };
+  // Weak comparison, as RFC 9110 has If-None-Match use: Cloudflare weakens
+  // the ETag of a response it compresses (W/"…"), and that is what a
+  // browser sends back.
+  const opaque = (t) => t.trim().replace(/^W\//, "");
   const match = request.headers.get("If-None-Match");
-  if (match && match.split(",").some((t) => t.trim() === etag || t.trim() === "*")) {
+  if (match && match.split(",").some((t) => t.trim() === "*" || opaque(t) === opaque(etag))) {
     return new Response(null, { status: 304, headers });
   }
   const body = request.method === "HEAD" ? null : await cached.text();

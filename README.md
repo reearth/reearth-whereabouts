@@ -1097,10 +1097,26 @@ file.
 
 ## Deploying
 
+A push to `main` deploys (`.github/workflows/deploy.yml`): the tests, then
+`wrangler deploy` in the `production` environment with the organization's
+`CLOUDFLARE_API_TOKEN`, then `scripts/smoke.mjs`, which asks every endpoint
+one question with a known answer and reads the first bytes of every file
+`/v1/datasets` lists. A red smoke test leaves the new version serving; roll
+back with `git revert`, or `pnpm exec wrangler rollback` for the version
+before. `workflow_dispatch` deploys `main` again by hand. Pull requests run
+the tests and `wrangler deploy --dry-run` (`.github/workflows/ci.yml`).
+
+By hand, from a committed tree:
+
 ```sh
 pnpm exec wrangler secret put WARM_SECRET   # only to turn warming on
 pnpm run deploy
+pnpm run smoke
 ```
+
+Data is not deployed by either: files go up to the bucket as
+[Data](#data) says, and a manifest is switched in `wrangler.jsonc`, which
+the push then deploys.
 
 The Worker needs the R2 bucket `reearth-places` (binding `reearth_places`), the
 Analytics Engine dataset `places_query_demand_1` (binding `query_demand`,

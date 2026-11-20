@@ -96,6 +96,9 @@ describe("/files, JSON", () => {
     expect(etag).toMatch(/^"/);
     const again = await call("/files/fixtures/jp/address.manifest.json", { headers: { "If-None-Match": etag } });
     expect(again.status).toBe(304);
+    // As a browser sends it back from a compressed response.
+    const weak = await call("/files/fixtures/jp/address.manifest.json", { headers: { "If-None-Match": `W/${etag}` } });
+    expect(weak.status).toBe(304);
   });
 
   it("answers 404 for a missing one", async () => {
