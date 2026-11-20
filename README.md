@@ -1202,6 +1202,11 @@ pnpm run deploy
 pnpm run smoke
 ```
 
+For up to five minutes after a deploy, a URL asked before it can still be
+answered by the version before: the edge keeps an API answer for as long
+as its `Cache-Control` says (`max-age=300`), whatever the request's own
+`Cache-Control` asks. The smoke test asks under URLs of its own.
+
 Data is not deployed by either: files go up to the bucket as
 [Data](#data) says, and a manifest is switched in `wrangler.jsonc`, which
 the push then deploys.

@@ -3,9 +3,10 @@
 // fails, so the Deploy workflow goes red instead of leaving a broken Worker
 // in production.
 //
-// Each endpoint is asked one question whose answer is known, with
-// `Cache-Control: no-cache` so that the answer cache does not stand in for
-// the read path, and /v1/datasets is followed to every manifest and to the
+// Each endpoint is asked one question whose answer is known, under a URL of
+// its own and with `Cache-Control: no-cache`, so that neither the edge's
+// copy of an answer nor the Worker's answer cache stands in for the read
+// path, and /v1/datasets is followed to every manifest and to the
 // first bytes of every segment, so a manifest that names a missing file fails
 // here rather than on a user's query.
 //
@@ -29,11 +30,18 @@ const fail = (label, why) => {
   failures.push(label);
 };
 
+// The edge keeps an answer for as long as its Cache-Control says (five minutes
+// for an API answer), whatever a request's own Cache-Control asks, so a
+// version just deployed is asked under a URL no one has asked before. The
+// Worker ignores the parameter.
+const RUN = `smoke-${Date.now()}`;
+const bust = (path) => `${path}${path.includes("?") ? "&" : "?"}_smoke=${RUN}`;
+
 async function get(path, headers = {}) {
   let last;
   for (let i = 0; i < ATTEMPTS; i++) {
     try {
-      const res = await fetch(BASE + path, { headers: { "Cache-Control": "no-cache", ...headers } });
+      const res = await fetch(BASE + bust(path), { headers: { "Cache-Control": "no-cache", ...headers } });
       if (res.status < 500) return res;
       last = new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     } catch (e) {
