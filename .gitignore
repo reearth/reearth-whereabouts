@@ -1,6 +1,8 @@
 node_modules/
 .wrangler/
 .dev.vars
+# R2 keys for rclone; rclone.conf.example is the template.
+rclone.conf
 # Downloads, normalized records and builds; never in git (docs/datasets.md).
 work/
 build/

@@ -905,7 +905,9 @@ once nothing serves them (v0 and v1 were deleted on 2026-10-02).
 The normalized records (`sources/geonames.ndjson.gz`, 562 MB) are not in the
 bucket yet, nor is the planet (546 MiB in v3): Wrangler uploads at most
 300 MiB per object, so both go through R2's S3 API with a multipart upload
-(rclone, or `aws s3 cp` with R2's endpoint).
+(rclone, or `aws s3 cp` with R2's endpoint). For rclone, copy
+`rclone.conf.example` to `rclone.conf` (ignored by git), fill in an R2 API
+token's keys, and pass it with `--config rclone.conf`.
 
 Upload the segments first and the manifest last (MANIFEST.md §6): a manifest
 that names a missing segment fails every query that opens it. The same holds

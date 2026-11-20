@@ -1,0 +1,19 @@
+# rclone's remote for the R2 bucket, for objects over Wrangler's 300 MiB
+# upload limit (README.md, "Data"). Copy it to rclone.conf, which git
+# ignores, and fill in an R2 API token's keys:
+#
+#   cp rclone.conf.example rclone.conf
+#   rclone --config rclone.conf lsd r2:reearth-places
+#
+# The token needs Object Read & Write on reearth-places alone. With a token
+# scoped to objects, rclone must not check or create the bucket, hence
+# no_check_bucket.
+
+[r2]
+type = s3
+provider = Cloudflare
+access_key_id =
+secret_access_key =
+endpoint = https://6bec0134af3a47eff814c2581f42993f.r2.cloudflarestorage.com
+region = auto
+no_check_bucket = true
