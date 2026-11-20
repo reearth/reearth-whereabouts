@@ -8,11 +8,13 @@
 //   GET /v1/autocomplete      the mokuji reader run inside the Worker, over
 //                             the collection PLACES_MANIFEST names, and
 //                             with types=poi the one POIS_MANIFEST names
+//   GET /v1/jp-postal         Japan's postal codes, both directions (jp.js)
+//   GET /v1/jp-address        Japan's addresses, to the town (jp.js)
 //   POST /v1/_warm            fills the chunk cache (warm.js); off by default
 //
 // src/vendor/mokuji/ is js/dist/ of @reearth/mokuji from the mokuji repository
-// at 755f7ff (reearth/mokuji#7), kept verbatim. It is vendored rather than a
-// git dependency because the mokuji repository is private for now.
+// at f2bd9c1, kept verbatim. It is vendored rather than a git dependency
+// because the mokuji repository is private for now.
 
 import {
   complete,
@@ -28,6 +30,7 @@ import { POI_EXACT_RATIO } from "./complete.js";
 import { recordDemand } from "./demand.js";
 import { cellSize, metres } from "./geohash.js";
 import { als, head, IMMUTABLE, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
+import { jpAddress, jpPostal } from "./jp.js";
 import { page } from "./page.js";
 import { warm } from "./warm.js";
 
@@ -466,6 +469,8 @@ async function route(request, env) {
     return files(request, env, key);
   }
   if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
+  if (url.pathname === "/v1/jp-postal") return jpPostal(url, env, json);
+  if (url.pathname === "/v1/jp-address") return jpAddress(url, env, json);
   if (url.pathname === "/") return page(request);
   return json({ error: "not found" }, 404);
 }

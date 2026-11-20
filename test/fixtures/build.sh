@@ -125,3 +125,16 @@ m["places_planet"] = entry("planet.mokuji")
 m["places_countries"] = {"JP": entry("countries/JP.mokuji")}
 open("manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
+# jp/postal.tsv and jp/address.tsv: lines of the corpora the mokuji
+# repository builds for Japan (demo/postal, from Japan Post's table, and
+# demo/addresses, abr.py town --pos-level), built with the options those
+# demos build them with, each with a manifest of its own
+# (JP_POSTAL_MANIFEST, JP_ADDRESS_MANIFEST).
+"$MOKUJI" build jp/postal.tsv jp/postal.mokuji --tokenizer space-split --no-doc-lengths \
+  --docs-per-payload-block 16 --attribution "郵便番号データ（日本郵便株式会社）"
+"$MOKUJI" build jp/address.tsv jp/address.mokuji --tokenizer ja-address --payload ints:6 \
+  --attribute pos_level --docs-per-payload-block 16 \
+  --license CC-BY-4.0 --attribution "アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"
+for f in postal address; do
+  (cd jp && rm -f $f.manifest.json && "$MOKUJI" manifest new $f.manifest.json $f.mokuji && "$MOKUJI" manifest region $f.manifest.json $f.mokuji JP)
+done

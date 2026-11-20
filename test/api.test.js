@@ -7,6 +7,7 @@ import { expandId, nearCovers, nearKeys } from "../src/complete.js";
 import { cellSize, cellsAround, encode } from "../src/geohash.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { CHUNK, parseRange } from "../src/read.js";
+import { chomeReading, postalDigits } from "../src/jp.js";
 
 // Three chunks and a bit, with every byte telling where it is.
 const BLOB_SIZE = 3 * CHUNK + 1234;
@@ -22,6 +23,10 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/pois/manifest.json", env.FIXTURE_POIS_MANIFEST);
   await env.reearth_places.put("fixtures/pois/JP.mokuji", env.FIXTURE_POIS_JP);
   await env.reearth_places.put("fixtures/pois/JP.near.mokuji", env.FIXTURE_POIS_JP_NEAR);
+  await env.reearth_places.put("fixtures/jp/postal.manifest.json", env.FIXTURE_JP_POSTAL_MANIFEST);
+  await env.reearth_places.put("fixtures/jp/postal.mokuji", env.FIXTURE_JP_POSTAL);
+  await env.reearth_places.put("fixtures/jp/address.manifest.json", env.FIXTURE_JP_ADDRESS_MANIFEST);
+  await env.reearth_places.put("fixtures/jp/address.mokuji", env.FIXTURE_JP_ADDRESS);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -834,5 +839,98 @@ describe("helpers", () => {
     expect(p.doubles.slice(0, 5)).toEqual([1, 3, 2, 1, 150]);
     expect(p.doubles.slice(6)).toEqual([10, 4, 50]);
     expect(JSON.stringify(p)).not.toMatch(/192\.0\.2\.1|"ua"/);
+  });
+});
+
+describe("/v1/jp-postal", () => {
+  it("reads a postal code however it is typed", () => {
+    expect(postalDigits("100-0001")).toBe("1000001");
+    expect(postalDigits("〒１００－０００１")).toBe("1000001");
+    expect(postalDigits("100 0001")).toBe("1000001");
+    expect(postalDigits("東京都100")).toBeNull();
+  });
+
+  it("answers a code with its address, in two reads once open", async () => {
+    const res = await call("/v1/jp-postal?q=100-0001");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.by).toBe("code");
+    expect(body.normalized).toBe("1000001");
+    expect(body.results).toEqual([{ code: "1000001", address: "東京都千代田区千代田", match: "exact" }]);
+    expect(body.attribution).toEqual(["郵便番号データ（日本郵便株式会社）"]);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    // Once the file is open: a dictionary block and a payload block.
+    const again = await (await call("/v1/jp-postal?q=1000002")).json();
+    expect(again.cost.range_reads).toBe(2);
+  });
+
+  it("lists the codes a prefix of digits begins", async () => {
+    const body = await (await call("/v1/jp-postal?q=10000&limit=3")).json();
+    expect(body.results.map((r) => r.code)).toEqual(["1000000", "1000001", "1000002"]);
+    expect(body.results.every((r) => r.match === "prefix")).toBe(true);
+  });
+
+  it("answers an address with every code it has, notes and all", async () => {
+    const body = await (await call("/v1/jp-postal?q=" + encodeURIComponent("北海道 札幌市中央区大通西"))).json();
+    expect(body.by).toBe("address");
+    expect(body.results).toEqual([
+      { code: "0600042", address: "北海道札幌市中央区大通西（１〜１９丁目）", match: "exact" },
+      { code: "0640820", address: "北海道札幌市中央区大通西（２０〜２８丁目）", match: "exact" },
+    ]);
+  });
+
+  it("finds the town an address typed past it is in", async () => {
+    const body = await (await call("/v1/jp-postal?q=" + encodeURIComponent("北海道札幌市中央区大通西5丁目"))).json();
+    expect(body.results.map((r) => [r.code, r.match])).toEqual([["0600042", "within"], ["0640820", "within"]]);
+  });
+
+  it("refuses more than seven digits", async () => {
+    const res = await call("/v1/jp-postal?q=10000010");
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("/v1/jp-address", () => {
+  it("completes a town, normalized as the file is, with its point", async () => {
+    const res = await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.results.map((r) => r.address)).toEqual([
+      "東京都千代田区丸の内1丁目", "東京都千代田区丸の内2丁目", "東京都千代田区丸の内3丁目",
+    ]);
+    expect(body.results[0]).toEqual({
+      address: "東京都千代田区丸の内1丁目", lat: 35.68156, lon: 139.767201, position_from: "self", match: "prefix",
+    });
+    expect(body.attribution).toEqual(["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"]);
+    expect(body.license).toEqual(["CC-BY-4.0"]);
+    const again = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区大手町"))).json();
+    expect(again.results.length).toBeGreaterThan(0);
+    expect(again.cost.range_reads).toBe(2);
+  });
+
+  it("finds the town of a street address, written any way", async () => {
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内一丁目９－１"))).json();
+    expect(body.normalized).toBe("東京都千代田区丸の内1丁目9-1");
+    expect(body.results.map((r) => [r.address, r.match])).toEqual([["東京都千代田区丸の内1丁目", "within"]]);
+  });
+
+  it("reads the first number of a hyphenated block address as its chome", async () => {
+    expect(chomeReading("東京都千代田区丸の内1-9-1")).toBe("東京都千代田区丸の内1丁目9-1");
+    expect(chomeReading("東京都千代田区丸の内1丁目9-1")).toBeNull();
+    expect(chomeReading("東京都利島村")).toBeNull();
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内１－９－１"))).json();
+    expect(body.results.map((r) => [r.address, r.match])).toEqual([["東京都千代田区丸の内1丁目", "within"]]);
+  });
+
+  it("says when a point is its municipality's", async () => {
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都利島村"))).json();
+    expect(body.results).toEqual([
+      { address: "東京都利島村", lat: 34.529354, lon: 139.282584, position_from: "municipality", match: "exact" },
+    ]);
+  });
+
+  it("answers nothing rather than a guess for an address it does not begin", async () => {
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("千代田区丸の内"))).json();
+    expect(body.results).toEqual([]);
   });
 });

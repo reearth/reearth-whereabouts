@@ -1,4 +1,5 @@
-// GET /: one self-contained page for trying /v1/autocomplete in a browser.
+// GET /: one self-contained page for trying /v1/autocomplete in a browser,
+// and /v1/jp-postal and /v1/jp-address, chosen under "Search".
 //
 // Everything is inline except MapLibre GL JS (unpkg, pinned, with SRI) and the
 // OpenFreeMap basemap, which needs no key. The page works without the map:
@@ -152,6 +153,8 @@ ul.results { list-style: none; margin: 0; padding: 4px 0; flex: 1 0 auto; }
 .badge.exact { color: var(--exact); background: var(--exact-bg); }
 .badge.code { color: var(--code); background: var(--code-bg); }
 .badge.prefix { color: var(--prefix); background: var(--prefix-bg); }
+.badge.within { color: var(--code); background: var(--code-bg); }
+.opts .off { opacity: 0.45; }
 details.log { padding: 6px 16px 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 details.log summary { cursor: pointer; }
 .log table { width: 100%; border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -246,7 +249,8 @@ const SCRIPT = String.raw`
     nearBox.checked = true;
   }
   for (var t = 0; t < typesSelect.options.length; t++) {
-    if (typesSelect.options[t].value === params.get("types")) typesSelect.value = params.get("types");
+    var v = typesSelect.options[t].value;
+    if (v === params.get("types") || v === params.get("api")) typesSelect.value = v;
   }
   // A link may name one of the select's languages; anything else is Auto.
   for (var o = 0; o < langSelect.options.length; o++) {
@@ -264,6 +268,36 @@ const SCRIPT = String.raw`
     return value.replace(/[\s;]+/g, ",").replace(/,+/g, ",").replace(/^,|,$/g, "").toUpperCase();
   }
 
+  // "Search" picks the endpoint too: the Japan ones take q and limit only.
+  var JP = { "jp-postal": "Postal code or address: 100-0001, 北海道札幌市中央区大通西…",
+    "jp-address": "Address, prefecture first: 東京都千代田区丸の内1-9-1…" };
+  var PLACEHOLDER = input.placeholder;
+  function jp() { return JP[typesSelect.value] ? typesSelect.value : null; }
+  function showMode() {
+    var j = jp();
+    input.placeholder = j ? JP[j] : PLACEHOLDER;
+    [countriesInput, preferInput, langSelect, nearBox].forEach(function (c) {
+      c.disabled = Boolean(j) || (c === nearBox && nearDisabled);
+      var label = c.closest("label");
+      if (label) label.classList.toggle("off", Boolean(j));
+    });
+    preferChange.disabled = Boolean(j);
+    preferText.parentNode.classList.toggle("off", Boolean(j));
+    crosshair.hidden = Boolean(j) || !nearBox.checked;
+  }
+  // The Japan answers as the list draws a result: a name, a match, maybe a point.
+  function adapt(items) {
+    var j = jp();
+    if (j === "jp-postal") return items.map(function (r) {
+      return { name: "〒" + r.code.slice(0, 3) + "-" + r.code.slice(3) + " " + r.address, match: r.match, lat: null, lon: null };
+    });
+    if (j === "jp-address") return items.map(function (r) {
+      return { name: r.address, match: r.match, lat: r.lat, lon: r.lon, note: r.position_from ? "point: " + r.position_from : "no point" };
+    });
+    return items;
+  }
+  var nearDisabled = false;
+
   function showPrefer() {
     var p = codes(preferInput.value);
     preferText.textContent = p ? "Preferring " + p : "No country preferred";
@@ -273,6 +307,10 @@ const SCRIPT = String.raw`
   function apiUrl() {
     var p = new URLSearchParams();
     p.set("q", input.value.trim());
+    if (jp()) {
+      if (limitSelect.value !== "10") p.set("limit", limitSelect.value);
+      return "/v1/" + jp() + "?" + p.toString();
+    }
     var c = codes(countriesInput.value);
     if (c) p.set("countries", c);
     var pr = codes(preferInput.value);
@@ -306,7 +344,8 @@ const SCRIPT = String.raw`
   function syncAddress() {
     var u = new URL(location.href);
     var a = new URL(apiUrl(), location.href);
-    if (!a.searchParams.has("prefer") && home) a.searchParams.set("prefer", "");
+    if (!a.searchParams.has("prefer") && home && !jp()) a.searchParams.set("prefer", "");
+    if (jp()) a.searchParams.set("api", jp());
     u.search = input.value.trim() ? a.search : "";
     history.replaceState(null, "", u);
   }
@@ -336,7 +375,7 @@ const SCRIPT = String.raw`
     if (!q) {
       seq++;
       render([]);
-      statsBox.textContent = "Type a place name, in any script.";
+      statsBox.textContent = promptText();
       return;
     }
     var my = ++seq;
@@ -357,7 +396,7 @@ const SCRIPT = String.raw`
           showError((r.body && r.body.error) || "HTTP " + r.res.status, rtt);
           return;
         }
-        render(r.body.results || []);
+        render(adapt(r.body.results || []));
         showStats(r.body, st, rtt);
         logRequest(q, r.body, st, rtt);
         showCredits(r.body);
@@ -398,7 +437,7 @@ const SCRIPT = String.raw`
       var d = el("div", null,
         (st.answer === "hit" ? "Answer from edge cache" : st.chunk_miss ? "Edge cache miss" : "All from edge cache") + " · " +
         ds.map(function (x) {
-          return x.name + " v" + x.version + " · opened " + ((x.segments || []).join(", ") || "no segment");
+          return x.name + " v" + x.version + (x.segments ? " · opened " + (x.segments.join(", ") || "no segment") : "");
         }).join(" · "));
       statsBox.appendChild(d);
     }
@@ -446,7 +485,8 @@ const SCRIPT = String.raw`
       var meta = el("div", "meta");
       if (p.distance_m != null) meta.appendChild(el("span", "dist", fmtDistance(p.distance_m)));
       if (p.source) meta.appendChild(el("span", "mono", p.source));
-      meta.appendChild(el("span", "mono", fmt(p.lat) + ", " + fmt(p.lon)));
+      if (p.lat != null) meta.appendChild(el("span", "mono", fmt(p.lat) + ", " + fmt(p.lon)));
+      if (p.note) meta.appendChild(el("span", null, p.note));
       if (p.country) meta.appendChild(el("span", null, p.country));
       if (p.type === "poi") meta.appendChild(el("span", null, [p.category, p.city].filter(Boolean).join(" · ") || "POI"));
       else if (p.segment) meta.appendChild(el("span", null, p.segment));
@@ -500,7 +540,7 @@ const SCRIPT = String.raw`
   showPrefer();
   limitSelect.addEventListener("change", schedule);
   langSelect.addEventListener("change", schedule);
-  typesSelect.addEventListener("change", schedule);
+  typesSelect.addEventListener("change", function () { showMode(); schedule(); input.focus(); });
   nearBox.addEventListener("change", function () {
     crosshair.hidden = !nearBox.checked;
     // Near ranks POIs; with Places alone it would only add distances.
@@ -508,6 +548,7 @@ const SCRIPT = String.raw`
     schedule();
   });
   crosshair.hidden = !nearBox.checked;
+  showMode();
   $("form").addEventListener("submit", function (e) { e.preventDefault(); });
 
   // Map. Optional: the page stays whole if MapLibre, WebGL or the style fails.
@@ -521,13 +562,14 @@ const SCRIPT = String.raw`
     return {
       type: "FeatureCollection",
       features: results.map(function (p, i) {
+        if (p.lat == null) return null;
         return {
           type: "Feature",
           id: i,
           properties: { i: i, name: p.name, sel: i === active ? 1 : 0, rank: String(i + 1) },
           geometry: { type: "Point", coordinates: [p.lon, p.lat] },
         };
-      }),
+      }).filter(Boolean),
     };
   }
 
@@ -535,8 +577,10 @@ const SCRIPT = String.raw`
     if (!mapReady) return;
     map.getSource("places").setData(features());
     if (popup) { popup.remove(); popup = null; }
+    var located = results.filter(function (p) { return p.lat != null; });
     if (active >= 0) {
       var p = results[active];
+      if (p.lat == null) return;
       popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12 })
         .setLngLat([p.lon, p.lat]).setText(p.name).addTo(map);
       if (zoom) map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), duration: 600 });
@@ -545,13 +589,13 @@ const SCRIPT = String.raw`
     }
     // Near the map's centre, the map stays where it was put: fitting it to
     // the results would move the point the next keystroke is near.
-    if (!fit || !results.length || nearBox.checked) return;
-    if (results.length === 1) {
-      map.easeTo({ center: [results[0].lon, results[0].lat], zoom: 9, duration: 400 });
+    if (!fit || !located.length || (nearBox.checked && !jp())) return;
+    if (located.length === 1) {
+      map.easeTo({ center: [located[0].lon, located[0].lat], zoom: jp() ? 13 : 9, duration: 400 });
       return;
     }
     var b = new maplibregl.LngLatBounds();
-    results.forEach(function (p) { b.extend([p.lon, p.lat]); });
+    located.forEach(function (p) { b.extend([p.lon, p.lat]); });
     map.fitBounds(b, { padding: 48, maxZoom: 11, duration: 400 });
   }
 
@@ -560,6 +604,7 @@ const SCRIPT = String.raw`
     if (nearStart) return;
     nearBox.checked = false;
     nearBox.disabled = true;
+    nearDisabled = true;
     crosshair.hidden = true;
   }
 
@@ -599,7 +644,7 @@ const SCRIPT = String.raw`
       map.on("mouseleave", "places", function () { map.getCanvas().style.cursor = ""; });
       mapReady = true;
       // Moved by hand, with the option on: ask again near the new centre.
-      map.on("moveend", function (e) { if (e.originalEvent && nearBox.checked && input.value.trim()) schedule(); });
+      map.on("moveend", function (e) { if (e.originalEvent && nearBox.checked && !jp() && input.value.trim()) schedule(); });
       drawMap(true);
     });
   }
@@ -607,7 +652,12 @@ const SCRIPT = String.raw`
   if (document.readyState === "complete") initMap();
   else window.addEventListener("load", initMap);
 
-  statsBox.textContent = "Type a place name, in any script.";
+  function promptText() {
+    return jp() === "jp-postal" ? "Type a Japanese postal code, or an address to find its codes."
+      : jp() === "jp-address" ? "Type a Japanese address, prefecture first, to the block number if you like."
+      : "Type a place name, in any script.";
+  }
+  statsBox.textContent = promptText();
   if (input.value.trim()) run();
   input.focus();
 })();
@@ -633,7 +683,8 @@ const HTML = `<!doctype html>
     <a href="/v1/autocomplete?q=hnd"><code>/v1/autocomplete?q=hnd</code></a>
     <a href="/v1/autocomplete?q=%E6%9D%B1%E4%BA%AC%E3%82%BF&amp;countries=JP"><code>/v1/autocomplete?q=東京タ&amp;countries=JP</code></a>
     <a href="/v1/autocomplete?q=par&amp;limit=20"><code>?q=par&amp;limit=20</code></a>
-    <a href="/files/v1/manifest.json"><code>/files/v1/manifest.json</code></a>
+    <a href="/v1/jp-postal?q=100-0001"><code>/v1/jp-postal?q=100-0001</code></a>
+    <a href="/v1/jp-address?q=%E6%9D%B1%E4%BA%AC%E9%83%BD%E5%8D%83%E4%BB%A3%E7%94%B0%E5%8C%BA%E4%B8%B8%E3%81%AE%E5%86%851-9-1"><code>/v1/jp-address?q=東京都千代田区丸の内1-9-1</code></a>
   </nav>
 </header>
 <div class="app">
@@ -644,7 +695,7 @@ const HTML = `<!doctype html>
         spellcheck="false" autocapitalize="off" enterkeyhint="search">
       <div class="opts">
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
-        <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (beta, Japan)</option><option value="place,poi">Both (POIs beta)</option></select></label>
+        <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (beta, Japan)</option><option value="place,poi">Both (POIs beta)</option><option value="jp-postal">Japan postal codes</option><option value="jp-address">Japan addresses</option></select></label>
         <label title="Rank POIs by distance from the centre of the map, and show how far each result is"><input type="checkbox" id="near"> Near map center</label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
         <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">日本語</option><option value="en">English</option><option value="ko">한국어</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label>

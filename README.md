@@ -6,9 +6,11 @@ range reads per query, a manifest that says which files make up the current
 collection. The same files are read two ways: by a browser running mokuji.js
 directly, and by this Worker, which runs the same reader and answers JSON.
 
-This is phase 0: autocomplete over GeoNames, cut into continent shards. The
-data is built from the recipes in `sources/`, `indexes/` and `pipeline/`
-([docs/datasets.md](docs/datasets.md)).
+This is phase 0: autocomplete over GeoNames, cut into continent shards, with
+Japan's postal codes and addresses beside it. The place names and POIs are
+built from the recipes in `sources/`, `indexes/` and `pipeline/`
+([docs/datasets.md](docs/datasets.md)); Japan's files, in the mokuji
+repository for now ([Japan](#japan)).
 
 ## Endpoints
 
@@ -26,6 +28,12 @@ the browser saw, so edge cache hits and misses show. Results are drawn on a map
 It shows the response's `attribution`, which CC BY requires. The page is one
 HTML string in `src/page.js`, served with `Cache-Control: private, max-age=300`
 and a Content-Security-Policy that allows its inline script by hash.
+
+"Japan postal codes" and "Japan addresses" under Search send what is typed
+to [`/v1/jp-postal`](#get-v1jp-postalqlimit) and
+[`/v1/jp-address`](#get-v1jp-addressqlimit) instead, with `limit` and no
+other parameter, and `api=` in the page's address keeps the choice; an
+address with a point is drawn on the map.
 
 "Near map center" sends the map's centre as `near=` (and switches Places
 to POIs): results show their distance, a ring marks the point, the map no
@@ -562,6 +570,90 @@ its developer documentation; it is
 "© 2026 Foursquare Labs, Inc. All rights reserved. The Foursquare OS Places
 dataset (the “Data”) is licensed under the Apache License, Version 2.0…".
 
+### `GET /v1/jp-postal?q=&limit=`
+
+Japan's postal codes, in both directions: a code, or its first digits, to the
+addresses it is for, and an address to its codes. Endpoints whose data and
+keys belong to one country are named for it (`jp-`), so that another
+country's postal codes or addresses can be an endpoint of their own.
+
+| Parameter | |
+|---|---|
+| `q` | Required. At most 100 characters. Digits with separators (`100-0001`, `〒１００－０００１`) are a code, at most 7 digits; anything else is an address, written prefecture first as Japan Post writes it, spaces ignored |
+| `limit` | Optional. 1 to 50, default 10 |
+
+```json
+{
+  "q": "100-0001",
+  "normalized": "1000001",
+  "by": "code",
+  "results": [{ "code": "1000001", "address": "東京都千代田区千代田", "match": "exact" }],
+  "attribution": ["郵便番号データ（日本郵便株式会社）"],
+  "license": [],
+  "dataset": { "name": "jp-postal-v1/manifest.json", "version": "2" },
+  "cost": { "range_reads": 2 }
+}
+```
+
+`by` is `code` or `address`, the direction `q` was read in. `match` is
+`exact`, `prefix` (`100` lists the codes it begins, `東京都千代田区丸の内`
+the codes of its buildings too), or `within`: no address begins with `q`,
+and the result is the longest one that `q` begins with, so an address typed
+with its block number (`北海道札幌市中央区大通西5丁目`) finds its town's codes.
+A town with more than one code is a result for each, with Japan Post's note
+on which part of the town it is for: `大通西` is `0600042` for
+`（１〜１９丁目）` and `0640820` for `（２０〜２８丁目）`. Choosing between them
+needs the chome or the floor, which a key lookup does not read. The file is
+one dictionary of both keys (mokuji demo/postal): the codes sort among the
+digits and the addresses among the CJK, so a prefix of one never reaches the
+other. Once it is open, either direction is two range reads.
+
+Japan Post claims no copyright in the table and allows it to be distributed
+freely, so `license` is empty; the credit is given anyway.
+
+### `GET /v1/jp-address?q=&limit=`
+
+Japan's addresses to the town (町字), with a representative point, from the
+Address Base Registry's 725,546 towns.
+
+| Parameter | |
+|---|---|
+| `q` | Required. At most 100 characters. An address, prefecture first |
+| `limit` | Optional. 1 to 50, default 10 |
+
+```json
+{
+  "q": "東京都千代田区丸の内1-9-1",
+  "normalized": "東京都千代田区丸の内1-9-1",
+  "results": [
+    { "address": "東京都千代田区丸の内1丁目", "lat": 35.68156, "lon": 139.767201,
+      "position_from": "self", "match": "within" }
+  ],
+  "attribution": ["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
+  "license": ["CC-BY-4.0"],
+  "dataset": { "name": "jp-address-v1/manifest.json", "version": "2" },
+  "cost": { "range_reads": 5 }
+}
+```
+
+`q` is normalized by the file's tokenizer, `ja-address`, so `一丁目`, `1丁目`
+and `１丁目` are one key, and `address` is written as the key is, chome in
+Arabic numerals. `match` is as for `/v1/jp-postal`. For `within`, a
+hyphenated block address is also read with its first number as the chome
+(`丸の内1-9-1` as `丸の内1丁目9-1`), since the registry keys a town with a
+chome by it, and the longer of the two towns found is the result; a town
+with no chome (`東京都利島村1-2`) is found as typed.
+
+`position_from` says whose point `lat` and `lon` are: the town's own
+(`self`), its 大字・町's (`oaza_cho`), or its municipality's
+(`municipality`), for a town the registry has no point for. It is `null`,
+with `lat` and `lon`, when there is no point at all.
+
+An address has to begin with its prefecture: `千代田区丸の内` finds
+nothing, as does a misspelt one. The towns are the registry's, not the
+residence-level addresses (`1丁目9番1号`), which mokuji demo/addresses
+builds per prefecture.
+
 ### `GET /files/<key>`
 
 The object itself, with `Range` support: 206 for a range, 416 for one past the
@@ -608,7 +700,7 @@ file is open, and a hit opens nothing: it costs the manifest lookup and one
 cache lookup, in any isolate. Like the chunk cache, it is per data center.
 
 `src/vendor/mokuji/` is `js/dist/` of `@reearth/mokuji` from the mokuji
-repository at `755f7ff` (reearth/mokuji#7), unchanged. It is vendored rather
+repository at `f2bd9c1`, unchanged. It is vendored rather
 than installed as a git dependency because the mokuji repository is private for
 now, and a private dependency would stop outside contributors and CI from
 installing this one.
@@ -763,6 +855,10 @@ pois-v5/JP.near.mokuji     the near index for near=, 239 MiB
 pois-v5/sources.lock.json  what the POI build read
 pois-v5/attribution.json   credits for the datasets the POI build used
 pois-v4/…                  the previous POI version, kept for rolling back
+jp-postal-v1/manifest.json the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal)
+jp-postal-v1/postal.mokuji Japan Post's table of 2026-10-30, 2.2 MB
+jp-address-v1/manifest.json the towns JP_ADDRESS_MANIFEST names (/v1/jp-address)
+jp-address-v1/town.mokuji  the Address Base Registry's towns of 2026-11-15, 4.7 MB
 ```
 
 POI versions are numbered apart from place-name versions (`pois-vN`, from
@@ -829,6 +925,36 @@ overwritten, since the chunk cache, the open segments and browsers holding
 `/files` as immutable all assume they are not. A manifest that changes what a
 version lists (adding the planet, say) goes under a new name too.
 
+### Japan
+
+The postal and address files are built in the mokuji repository, from the
+corpora of its demos, and copied here with a manifest of one segment each,
+with JP as its region; each file records the hashes, URLs and dates of what
+it was built from (`mokuji info`). `jp-postal-v1/postal.mokuji` is
+demo/postal's `postal.mokuji` (`corpus.py --ken-all`, Japan Post's
+`utf_ken_all.zip` of 2026-10-30), and `jp-address-v1/town.mokuji`
+demo/addresses' `abr.py town --pos-level` index (the registry's town master
+of 2026-11-15), both built at mokuji 027c9af. Versions are numbered apart
+from the place names', as the POIs' are.
+
+```sh
+M=../mokuji
+mkdir -p build/jp-postal-v1 build/jp-address-v1
+cp $M/tmp/postal-jp-2026-10-30.mokuji build/jp-postal-v1/postal.mokuji
+cp $M/tmp/abr-town-2026-11-15.mokuji build/jp-address-v1/town.mokuji
+for d in jp-postal-v1:postal jp-address-v1:town; do
+  (cd build/${d%%:*} && mokuji manifest new manifest.json ${d#*:}.mokuji &&
+    mokuji manifest region manifest.json ${d#*:}.mokuji JP)
+done
+for d in jp-postal-v1:postal jp-address-v1:town; do   # the file, then its manifest
+  V=${d%%:*}
+  pnpm exec wrangler r2 object put reearth-places/$V/${d#*:}.mokuji --file build/$V/${d#*:}.mokuji \
+    --content-type application/octet-stream --remote
+  pnpm exec wrangler r2 object put reearth-places/$V/manifest.json --file build/$V/manifest.json \
+    --content-type application/json --remote
+done
+```
+
 ## Deploying
 
 ```sh
@@ -845,7 +971,10 @@ route.
 ## Next steps
 
 - API keys, rate limiting and usage accounting.
-- `/v1/search`, `/v1/geocode`, `/v1/reverse`, `/v1/postal/{code}`,
-  `/v1/place/{id}`, as the concept memo lists them.
+- `/v1/search`, `/v1/geocode`, `/v1/reverse`, `/v1/place/{id}`, as the
+  concept memo lists them; for Japan, `/v1/jp-reverse` from the town
+  boundaries mokuji demo/reverse builds.
+- Recipes for the Japan files in `sources/`, as the place names have; they
+  are built in the mokuji repository today ([Japan](#japan)).
 - A daily demand digest kept beyond Analytics Engine's three months.
 - Measuring the API again with mokuji 6dfeed4.
