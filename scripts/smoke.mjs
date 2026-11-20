@@ -85,6 +85,12 @@ await check("jp-address, within", `/v1/jp-address?q=${q("東京都千代田区�
 await check("jp-address, fuzzy", `/v1/jp-address?q=${q("和光市")}`, json((b) =>
   b.results[0]?.address === "埼玉県和光市" && b.results[0].match === "fuzzy" ? null : JSON.stringify(b.results[0])
 ));
+await check("jp-reverse, Tokyo Tower", `/v1/jp-reverse?lat=35.658581&lon=139.745433`, json((b) =>
+  b.results.map((r) => r.address).join() === "東京都港区芝公園四丁目" ? null : JSON.stringify(b.results)
+));
+await check("jp-reverse, at sea", `/v1/jp-reverse?lat=35.62&lon=139.83`, json((b) =>
+  b.results.length === 0 ? null : JSON.stringify(b.results)
+));
 
 // Every collection the API serves, its manifest, and every segment and
 // listed file's first bytes, at the length the manifest gives.
@@ -92,7 +98,7 @@ let catalog = null;
 await check("datasets", "/v1/datasets", json((b) => {
   catalog = b.datasets;
   const ids = b.datasets.map((d) => d.id).join(",");
-  return ids === "places,pois,jp-postal,jp-address" ? null : `datasets ${ids}`;
+  return ids === "places,pois,jp-postal,jp-address,jp-reverse" ? null : `datasets ${ids}`;
 }));
 for (const d of catalog ?? []) {
   await check(`${d.id} manifest`, d.manifest, async (res) => {

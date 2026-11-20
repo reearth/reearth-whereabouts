@@ -28,6 +28,8 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/address.manifest.json", env.FIXTURE_JP_ADDRESS_MANIFEST);
   await env.reearth_places.put("fixtures/jp/address.mokuji", env.FIXTURE_JP_ADDRESS);
   await env.reearth_places.put("fixtures/jp/fuzzy.mokuji", env.FIXTURE_JP_ADDRESS_FUZZY);
+  await env.reearth_places.put("fixtures/jp/reverse.manifest.json", env.FIXTURE_JP_REVERSE_MANIFEST);
+  await env.reearth_places.put("fixtures/jp/reverse.mokuji", env.FIXTURE_JP_REVERSE);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -111,7 +113,7 @@ describe("/v1/datasets", () => {
     const res = await call("/v1/datasets");
     expect(res.status).toBe(200);
     const { datasets } = await res.json();
-    expect(datasets.map((d) => d.id)).toEqual(["places", "pois", "jp-postal", "jp-address"]);
+    expect(datasets.map((d) => d.id)).toEqual(["places", "pois", "jp-postal", "jp-address", "jp-reverse"]);
     const places = datasets[0];
     expect(places.manifest).toBe("/files/fixtures/manifest.json");
     expect(places.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
@@ -1019,4 +1021,39 @@ describe("/v1/jp-address", () => {
     expect(body.results.map((r) => [r.address, r.match])).toEqual([["東京都千代田区", "within"]]);
   });
 
+});
+
+describe("/v1/jp-reverse", () => {
+  it("names the 町丁目 a point is in, from the polygons its cells name", async () => {
+    const res = await call("/v1/jp-reverse?lat=35.681236&lon=139.767125");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.cell).toBe("xn76urx");
+    expect(body.results).toEqual([{ address: "東京都千代田区丸の内一丁目" }]);
+    expect(body.candidates).toBeGreaterThanOrEqual(1);
+    expect(body.attribution[0]).toMatch(/^出典：政府統計の総合窓口/);
+  });
+
+  it("settles a boundary cell's candidates by the polygon, and gives it", async () => {
+    // Tokyo Tower: its cell names three 町丁目.
+    const body = await (await call("/v1/jp-reverse?lat=35.658581&lon=139.745433&geometry=1")).json();
+    expect(body.results.map((r) => r.address)).toEqual(["東京都港区芝公園四丁目"]);
+    expect(body.candidates).toBeGreaterThan(1);
+    const [ring] = body.results[0].rings;
+    expect(ring[0]).toEqual(ring[ring.length - 1]);
+    expect(ring[0][0]).toBeCloseTo(139.74, 1);
+  });
+
+  it("answers far from Tokyo, and nothing at sea", async () => {
+    const chichi = await (await call("/v1/jp-reverse?lat=27.094&lon=142.192")).json();
+    expect(chichi.results.map((r) => r.address)).toEqual(["東京都小笠原村父島字西町"]);
+    const sea = await (await call("/v1/jp-reverse?lat=30&lon=140")).json();
+    expect(sea.results).toEqual([]);
+  });
+
+  it("refuses a point that is not one", async () => {
+    expect((await call("/v1/jp-reverse?lat=35.6")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?lat=95&lon=139")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?lat=35.6&lon=abc")).status).toBe(400);
+  });
 });

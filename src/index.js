@@ -13,6 +13,7 @@
 //                             with types=poi the one POIS_MANIFEST names
 //   GET /v1/jp-postal         Japan's postal codes, both directions (jp.js)
 //   GET /v1/jp-address        Japan's addresses, to the town (jp.js)
+//   GET /v1/jp-reverse        the 町丁目 holding a point (jp.js, reverse.js)
 //   POST /v1/_warm            fills the chunk cache (warm.js); off by default
 //
 // src/vendor/mokuji/ is js/dist/ of @reearth/mokuji from the mokuji repository
@@ -34,7 +35,7 @@ import { recordDemand } from "./demand.js";
 import { cellSize, metres } from "./geohash.js";
 import { als, head, IMMUTABLE, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { datasets, isJsonKey, jsonObject } from "./catalog.js";
-import { jpAddress, jpPostal } from "./jp.js";
+import { jpAddress, jpPostal, jpReverse } from "./jp.js";
 import { page } from "./page.js";
 import { warm } from "./warm.js";
 
@@ -478,6 +479,7 @@ async function route(request, env) {
   if (url.pathname === "/v1/datasets") return datasets(request, env, json);
   if (url.pathname === "/v1/jp-postal") return jpPostal(url, env, json);
   if (url.pathname === "/v1/jp-address") return jpAddress(url, env, json);
+  if (url.pathname === "/v1/jp-reverse") return jpReverse(url, env, json);
   if (url.pathname === "/") return page(request);
   return json({ error: "not found" }, 404);
 }

@@ -13,6 +13,7 @@
 
 import { credits, DatasetError, loadManifest, manifestDataset, openListed } from "./dataset.js";
 import { als, serverTiming } from "./read.js";
+import { locate, precisionsOf, scaleOf } from "./reverse.js";
 
 const Q_MAX = 100;
 const LIMIT_DEFAULT = 10;
@@ -212,6 +213,61 @@ export async function jpAddress(url, env, json) {
     }));
   }
   return answer(json, body(input, normalized, results, dataset));
+}
+
+/** lat, lon and geometry= checked, or `{ error }`. */
+export function parseReverse(params) {
+  const number = (name, max) => {
+    const raw = params.get(name)?.trim();
+    if (!raw) return { error: `${name} is required` };
+    const value = Number(raw);
+    if (!/^-?\d+(\.\d+)?$/.test(raw) || Math.abs(value) > max) return { error: `${name} must be a number from -${max} to ${max}` };
+    return { value };
+  };
+  const lat = number("lat", 90);
+  if (lat.error) return lat;
+  const lon = number("lon", 180);
+  if (lon.error) return lon;
+  const g = params.get("geometry");
+  if (g !== null && !["", "0", "1", "true", "false"].includes(g)) return { error: "geometry must be 1 or 0" };
+  return { lat: lat.value, lon: lon.value, geometry: g === "" || g === "1" || g === "true" };
+}
+
+/**
+ * GET /v1/jp-reverse?lat=&lon=&geometry=: the 町丁目 holding a point, from
+ * the census's small-area boundaries (令和2年国勢調査 小地域境界), each named
+ * as the census names it, prefecture, municipality and 町丁目. None when the
+ * point is in no 町丁目: at sea, in a lake the census draws apart, or outside
+ * Japan. `geometry=1` adds the polygon, as the rings the point was tested
+ * against.
+ */
+export async function jpReverse(url, env, json) {
+  const input = parseReverse(url.searchParams);
+  if (input.error) return json({ error: input.error }, 400);
+  if (!env.JP_REVERSE_MANIFEST) return json({ error: "no reverse geocoding manifest configured" }, 503);
+  const { dataset, index } = await open(env, env.JP_REVERSE_MANIFEST);
+  const precisions = precisionsOf(index);
+  const scale = scaleOf(index);
+  if (!precisions || !scale) {
+    throw new DatasetError(503, `${dataset.segments[0]} does not say its geohash precisions and geometry scale`);
+  }
+  const found = await locate(index, input.lat, input.lon, precisions, scale);
+  const results = found.inside.map((c) => ({
+    address: c.label,
+    // Even-odd rings, [lon, lat], holes and islands alike: GeoJSON's
+    // polygons say which ring is a hole, and the census does not.
+    ...(input.geometry ? { rings: c.rings } : {}),
+  }));
+  return answer(json, {
+    lat: input.lat,
+    lon: input.lon,
+    cell: found.cell,
+    results,
+    candidates: found.candidates,
+    ...credits(dataset),
+    dataset: { name: dataset.name, version: dataset.version },
+    cost: { range_reads: als.getStore().stats.reads },
+  });
 }
 
 /** The answer, with the headers every answer of the API has (`json`). */

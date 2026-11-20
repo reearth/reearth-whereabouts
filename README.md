@@ -33,7 +33,9 @@ and a Content-Security-Policy that allows its inline script by hash.
 to [`/v1/jp-postal`](#get-v1jp-postalqlimit) and
 [`/v1/jp-address`](#get-v1jp-addressqlimit) instead, with `limit` and no
 other parameter, and `api=` in the page's address keeps the choice; an
-address with a point is drawn on the map.
+address with a point is drawn on the map. "Japan 町丁目 at a point" asks
+[`/v1/jp-reverse`](#get-v1jp-reverselatlongeometry) for a point clicked on
+the map or typed as `lat,lon`, and draws the 町丁目 found.
 
 "Near map center" sends the map's centre as `near=` (and switches Places
 to POIs): results show their distance, a ring marks the point, the map no
@@ -697,6 +699,55 @@ is `within` 東京都千代田区, not `fuzzy` 丸の内. The towns are the regi
 not the residence-level addresses (`1丁目9番1号`), which mokuji
 demo/addresses builds per prefecture.
 
+### `GET /v1/jp-reverse?lat=&lon=&geometry=`
+
+The 町丁目 a point is in, from the census's small-area boundaries
+(令和2年国勢調査 小地域境界): 231,668 polygons, all 47 prefectures.
+
+| Parameter | |
+|---|---|
+| `lat`, `lon` | Required. The point, in decimal degrees |
+| `geometry` | Optional. `1` adds each result's polygon as `rings` |
+
+```json
+{
+  "lat": 35.658581,
+  "lon": 139.745433,
+  "cell": "xn76ggr",
+  "results": [{ "address": "東京都港区芝公園四丁目" }],
+  "candidates": 3,
+  "attribution": ["出典：政府統計の総合窓口(e-Stat)（令和2年国勢調査 小地域境界）を加工して作成。アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
+  "license": [],
+  "dataset": { "name": "jp-reverse-v1/manifest.json", "version": "2" },
+  "cost": { "range_reads": 3 }
+}
+```
+
+`address` is the 町丁目 as the census names it, prefecture, municipality
+and 町丁目, without the 郡 (`北海道松前町字小島`), chome in kanji numerals
+(`芝公園四丁目`). `results` is empty when no 町丁目 holds the point: at sea,
+in the 351 lakes and bays the census draws apart, or outside Japan.
+
+The file is mokuji demo/reverse's (`src/reverse.js`): each polygon is
+covered by geohash cells, coarse inside it and fine along its boundary, and
+those cells are its terms. A cell's prefixes are the cells holding it, so
+the point's cells at the precisions the file declares (5, 6 and 7, from 4.9
+km down to 153 m) are looked up at once, and a cell on a boundary names
+every polygon it touches. `candidates` is how many came back; a
+point-in-polygon test over the geometry in the payload (even-odd over every
+ring) settles them. Once the file is open, a point is 2 or 3 range reads.
+The geometry is the 1 m edition, rounded to 10⁻⁵°, which answers as the
+census's own 10⁻⁶° geometry does for 99.98% of points over the land and
+differs only within about a metre of a boundary (mokuji demo/reverse, "Two
+editions").
+
+`rings` are `[lon, lat]` rings, closed, holes and islands alike, and the
+point is in the polygon when it is inside an odd number of them. The census
+does not say which ring is a hole, so a GeoJSON polygon made of them, which
+reads its first ring as the outline and the rest as holes, is right for a
+町丁目 of one ring and may not be for one of several; the page draws them
+that way.
+
 ### `GET /v1/datasets`
 
 The collections the API answers from, for a reader that reads the files
@@ -725,8 +776,8 @@ lists, as [`/files`](#get-fileskey) URLs, and the credits the files carry.
 }
 ```
 
-`id` is `places`, `pois` (marked `experimental`), `jp-postal` or
-`jp-address`. `role` is what the file is to its manifest: a `segment`, with
+`id` is `places`, `pois` (marked `experimental`), `jp-postal`,
+`jp-address` or `jp-reverse`. `role` is what the file is to its manifest: a `segment`, with
 the `countries` of its region if it has one, or a file listed beside the
 segments, which a collection of the segments does not read: `codes` (with
 its `scheme`, `iata`), the `planet`, a `country` file or a POI `near` file
@@ -972,6 +1023,8 @@ jp-address-v2/manifest.json the addresses JP_ADDRESS_MANIFEST names (/v1/jp-addr
 jp-address-v2/town.mokuji  the Address Base Registry's towns and municipalities of 2026-11-15, 4.7 MB
 jp-address-v2/fuzzy.mokuji the same as bigrams, for the fuzzy search, 17.6 MB
 jp-address-v1/…            the towns alone, kept for rolling back
+jp-reverse-v1/manifest.json the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse)
+jp-reverse-v1/chome.mokuji the census's 2020 small areas, the 1 m edition, 91.5 MB
 ```
 
 POI versions are numbered apart from place-name versions (`pois-vN`, from
@@ -1093,7 +1146,11 @@ pnpm exec wrangler r2 object put reearth-places/$V/manifest.json --file build/$V
 ```
 
 `jp-postal-v1` went up the same way, with `postal.mokuji` and no listed
-file.
+file, and so did `jp-reverse-v1`, with `chome.mokuji`: demo/reverse's
+national index, `covering.py --max-precision 7 --key --terms links.tsv
+--decimals 5 --skip HCODE=8154` over the census's 2020 small-area
+boundaries, built with `--meta geohash-precisions=5,6,7 --meta
+geometry=delta-int-1e5` (`tmp/reverse-jp-2020-1m.mokuji`).
 
 ## Deploying
 
@@ -1128,8 +1185,10 @@ route.
 
 - API keys, rate limiting and usage accounting.
 - `/v1/search`, `/v1/geocode`, `/v1/reverse`, `/v1/place/{id}`, as the
-  concept memo lists them; for Japan, `/v1/jp-reverse` from the town
-  boundaries mokuji demo/reverse builds.
+  concept memo lists them.
+- `/v1/jp-reverse` answering with the registry's address as well, which the
+  file carries as terms (demo/reverse, "Linked to the address registry")
+  but not per polygon.
 - Recipes for the Japan files in `sources/`, as the place names have; they
   are built in the mokuji repository today ([Japan](#japan)).
 - A daily demand digest kept beyond Analytics Engine's three months.

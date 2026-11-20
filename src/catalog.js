@@ -94,6 +94,7 @@ const DATASETS = [
   { id: "pois", endpoint: "/v1/autocomplete?types=poi", env: "POIS_MANIFEST", experimental: true },
   { id: "jp-postal", endpoint: "/v1/jp-postal", env: "JP_POSTAL_MANIFEST" },
   { id: "jp-address", endpoint: "/v1/jp-address", env: "JP_ADDRESS_MANIFEST" },
+  { id: "jp-reverse", endpoint: "/v1/jp-reverse", env: "JP_REVERSE_MANIFEST" },
 ];
 
 /**

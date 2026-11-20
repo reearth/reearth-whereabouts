@@ -150,3 +150,12 @@ data = open("jp/fuzzy.mokuji", "rb").read()
 m["jp_address_fuzzy"] = {"path": "fuzzy.mokuji", "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(), "length": len(data)}
 open("jp/address.manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
+# jp/reverse.tsv: lines of the national 町丁目 corpus mokuji demo/reverse builds
+# (covering.py --max-precision 7 --key --terms links.tsv --decimals 5, the
+# 1 m edition): 丸の内, 大手町, 芝公園 and 父島, built as that demo builds it,
+# with a manifest of its own (JP_REVERSE_MANIFEST).
+"$MOKUJI" build jp/reverse.tsv jp/reverse.mokuji --tokenizer space-split \
+  --no-freqs --no-doc-lengths --docs-per-payload-block 32 \
+  --meta geohash-precisions=5,6,7 --meta geometry=delta-int-1e5 \
+  --attribution "出典：政府統計の総合窓口(e-Stat)（令和2年国勢調査 小地域境界）を加工して作成。アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"
+(cd jp && rm -f reverse.manifest.json && "$MOKUJI" manifest new reverse.manifest.json reverse.mokuji && "$MOKUJI" manifest region reverse.manifest.json reverse.mokuji JP)

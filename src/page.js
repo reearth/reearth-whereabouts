@@ -154,6 +154,7 @@ ul.results { list-style: none; margin: 0; padding: 4px 0; flex: 1 0 auto; }
 .badge.code { color: var(--code); background: var(--code-bg); }
 .badge.prefix { color: var(--prefix); background: var(--prefix-bg); }
 .badge.within, .badge.fuzzy { color: var(--code); background: var(--code-bg); }
+.badge.inside { color: var(--exact); background: var(--exact-bg); }
 .opts .off { opacity: 0.45; }
 details.log { padding: 6px 16px 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 details.log summary { cursor: pointer; }
@@ -270,7 +271,15 @@ const SCRIPT = String.raw`
 
   // "Search" picks the endpoint too: the Japan ones take q and limit only.
   var JP = { "jp-postal": "Postal code or address: 100-0001, 北海道札幌市中央区大通西…",
-    "jp-address": "Address, prefecture first: 東京都千代田区丸の内1-9-1…" };
+    "jp-address": "Address, prefecture first: 東京都千代田区丸の内1-9-1…",
+    "jp-reverse": "A point as lat,lon, or click the map: 35.6812,139.7671" };
+  // lat,lon as typed for jp-reverse, or null.
+  function point() {
+    var m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(input.value);
+    return m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180 ? { lat: Number(m[1]), lon: Number(m[2]) } : null;
+  }
+  // Set by a click on the map, so that the answer does not move it.
+  var clicked = false;
   var PLACEHOLDER = input.placeholder;
   function jp() { return JP[typesSelect.value] ? typesSelect.value : null; }
   function showMode() {
@@ -286,8 +295,12 @@ const SCRIPT = String.raw`
     crosshair.hidden = Boolean(j) || !nearBox.checked;
   }
   // The Japan answers as the list draws a result: a name, a match, maybe a point.
-  function adapt(items) {
+  function adapt(items, body) {
     var j = jp();
+    if (j === "jp-reverse") return items.map(function (r) {
+      return { name: r.address, match: "inside", lat: body.lat, lon: body.lon, rings: r.rings,
+        note: body.candidates + " candidate" + (body.candidates === 1 ? "" : "s") + " · cell " + body.cell };
+    });
     if (j === "jp-postal") return items.map(function (r) {
       return { name: "〒" + r.code.slice(0, 3) + "-" + r.code.slice(3) + " " + r.address, match: r.match, lat: null, lon: null };
     });
@@ -307,6 +320,13 @@ const SCRIPT = String.raw`
   function apiUrl() {
     var p = new URLSearchParams();
     p.set("q", input.value.trim());
+    if (jp() === "jp-reverse") {
+      var pt = point();
+      var r = new URLSearchParams();
+      if (pt) { r.set("lat", String(pt.lat)); r.set("lon", String(pt.lon)); }
+      r.set("geometry", "1");
+      return "/v1/jp-reverse?" + r.toString();
+    }
     if (jp()) {
       if (limitSelect.value !== "10") p.set("limit", limitSelect.value);
       return "/v1/" + jp() + "?" + p.toString();
@@ -372,7 +392,7 @@ const SCRIPT = String.raw`
     var q = input.value.trim();
     if (controller) controller.abort();
     controller = null;
-    if (!q) {
+    if (!q || (jp() === "jp-reverse" && !point())) {
       seq++;
       render([]);
       statsBox.textContent = promptText();
@@ -396,7 +416,7 @@ const SCRIPT = String.raw`
           showError((r.body && r.body.error) || "HTTP " + r.res.status, rtt);
           return;
         }
-        render(adapt(r.body.results || []));
+        render(adapt(r.body.results || [], r.body));
         showStats(r.body, st, rtt);
         logRequest(q, r.body, st, rtt);
         showCredits(r.body);
@@ -576,6 +596,16 @@ const SCRIPT = String.raw`
   function drawMap(fit, zoom) {
     if (!mapReady) return;
     map.getSource("places").setData(features());
+    // The 町丁目 a point is in, as the rings it was tested against.
+    map.getSource("areas").setData({
+      type: "FeatureCollection",
+      features: results.filter(function (p) { return p.rings; }).map(function (p) {
+        return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: p.rings } };
+      }),
+    });
+    var wasClicked = clicked;
+    clicked = false;
+    if (wasClicked) return;
     if (popup) { popup.remove(); popup = null; }
     var located = results.filter(function (p) { return p.lat != null; });
     if (active >= 0) {
@@ -627,6 +657,9 @@ const SCRIPT = String.raw`
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.on("error", function (e) { if (!mapReady) console.warn("map:", e && e.error); });
     map.on("load", function () {
+      map.addSource("areas", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "areas-fill", type: "fill", source: "areas", paint: { "fill-color": "#0a66c2", "fill-opacity": 0.18 } });
+      map.addLayer({ id: "areas-line", type: "line", source: "areas", paint: { "line-color": "#0a66c2", "line-width": 2 } });
       map.addSource("places", { type: "geojson", data: features() });
       map.addLayer({
         id: "places",
@@ -640,6 +673,13 @@ const SCRIPT = String.raw`
         },
       });
       map.on("click", "places", function (e) { select(e.features[0].properties.i, false); });
+      // In jp-reverse, a click asks which 町丁目 holds that point.
+      map.on("click", function (e) {
+        if (jp() !== "jp-reverse") return;
+        input.value = e.lngLat.lat.toFixed(6) + "," + e.lngLat.wrap().lng.toFixed(6);
+        clicked = true;
+        run();
+      });
       map.on("mouseenter", "places", function () { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", "places", function () { map.getCanvas().style.cursor = ""; });
       mapReady = true;
@@ -655,6 +695,7 @@ const SCRIPT = String.raw`
   function promptText() {
     return jp() === "jp-postal" ? "Type a Japanese postal code, or an address to find its codes."
       : jp() === "jp-address" ? "Type a Japanese address, prefecture first, to the block number if you like."
+      : jp() === "jp-reverse" ? "Click the map in Japan, or type lat,lon, to find the 町丁目 there."
       : "Type a place name, in any script.";
   }
   statsBox.textContent = promptText();
@@ -696,7 +737,7 @@ const HTML = `<!doctype html>
         spellcheck="false" autocapitalize="off" enterkeyhint="search">
       <div class="opts">
         <label>Countries <input id="countries" placeholder="e.g. JP,US" aria-describedby="countries-help" spellcheck="false" autocapitalize="characters"></label>
-        <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (beta, Japan)</option><option value="place,poi">Both (POIs beta)</option><option value="jp-postal">Japan postal codes</option><option value="jp-address">Japan addresses</option></select></label>
+        <label>Search <select id="types"><option value="place" selected>Places</option><option value="poi">POIs (beta, Japan)</option><option value="place,poi">Both (POIs beta)</option><option value="jp-postal">Japan postal codes</option><option value="jp-address">Japan addresses</option><option value="jp-reverse">Japan 町丁目 at a point</option></select></label>
         <label title="Rank POIs by distance from the centre of the map, and show how far each result is"><input type="checkbox" id="near"> Near map center</label>
         <label>Limit <select id="limit"><option>5</option><option selected>10</option><option>20</option><option>50</option></select></label>
         <label>Names <select id="lang"><option value="" selected>Auto</option><option value="ja">日本語</option><option value="en">English</option><option value="ko">한국어</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label>
