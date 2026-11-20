@@ -72,19 +72,31 @@ jobs:
 
       # The mokuji CLI at pipeline/tools.json's commit, built by
       # pipeline/mokuji.py from this checkout. While reearth/mokuji is
-      # private, MOKUJI_READ_TOKEN is a token that can read it.
+      # private, it is read with a token of the organization's GitHub App
+      # (GH_APP_ID, a variable, and GH_APP_PRIVATE_KEY), limited to reading
+      # that repository.
       - name: Pinned mokuji commit
         if: steps.changed.outputs.build == 'true'
         id: pin
         run: echo "commit=$(python3 -c 'import json;print(json.load(open("pipeline/tools.json"))["mokuji"]["commit"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.changed.outputs.build == 'true'
+        id: app
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          owner: reearth
+          repositories: mokuji
+          permission-contents: read
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.changed.outputs.build == 'true'
         with:
           repository: reearth/mokuji
           ref: ${{ steps.pin.outputs.commit }}
-          token: ${{ secrets.MOKUJI_READ_TOKEN }}
+          token: ${{ steps.app.outputs.token }}
           path: mokuji
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.changed.outputs.build == 'true'
         with:

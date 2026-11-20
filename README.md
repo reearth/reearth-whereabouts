@@ -1219,9 +1219,13 @@ prefixed by the folder, to `pois/manifest.json`; no deploy is needed.
 The workflow runs in the `production` environment and needs its secrets
 `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 token with Object Read &
 Write on reearth-places alone, which rclone reads as
-`RCLONE_CONFIG_R2_*`), and, while reearth/mokuji is private,
-`MOKUJI_READ_TOKEN`, a token that can read it, for the mokuji CLI the build
-compiles. The same publish runs from a working copy:
+`RCLONE_CONFIG_R2_*`), and, while reearth/mokuji is private, the
+organization's GitHub App (`GH_APP_ID`, a variable, and `GH_APP_PRIVATE_KEY`)
+for a token that reads it, for the mokuji CLI the build compiles. The
+organization's secrets and variables do not reach this repository while it
+is private on the organization's plan (CLOUDFLARE_API_TOKEN arrives empty
+in Deploy), so until it is public they are needed in the `production`
+environment under the same names. The same publish runs from a working copy:
 
 ```sh
 op run --env-file=.env.rclone -- python3 scripts/publish-pois.py --build build/pois --label "$(date -u +%F)"
