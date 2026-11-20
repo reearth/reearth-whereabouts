@@ -334,8 +334,10 @@ from pois-v6 Japan's 9,043 railway stations from
 駅別乗降客数データ) in place of Overture's records of them, and its 56,807
 schools and 79,532 municipal offices and halls
 ([学校データ, 市町村役場等及び公的集会施設データ](sources/jp-ksj-facilities/README.md))
-in place of Overture's records of the same name nearby, from a
-collection of their own (`POIS_MANIFEST`; built by `pipeline/pois.py`,
+in place of Overture's records of the same name nearby, and 130,295
+restaurants from 厚生労働省's food business permits
+([食品衛生申請等システム](sources/jp-mhlw-food/README.md)) that no other source
+has, from a collection of their own (`POIS_MANIFEST`; built by `pipeline/pois.py`,
 [docs/datasets.md](docs/datasets.md#poi-indexes)). They are kept out of
 place-name completion, which stays the default, so that `セブン` or `渋` do not
 fill with convenience stores unless POIs are asked for. A POI is found from
@@ -1080,8 +1082,8 @@ v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
 pois-v6/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near and the stations' source under pois_stations
-pois-v6/JP.mokuji          Overture Places and 国土数値情報's stations in Japan, 316 MiB, with JP as its region
-pois-v6/JP.near.mokuji     the near index for near=, 380 MiB
+pois-v6/JP.mokuji          Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
+pois-v6/JP.near.mokuji     the near index for near=, 410 MiB
 pois-v6/sources.lock.json  what the POI build read
 pois-v6/attribution.json   credits for the datasets the POI build used
 pois-v5/…                  the previous POI version, kept for rolling back

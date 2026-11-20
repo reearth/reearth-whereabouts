@@ -1125,6 +1125,41 @@ offices and public halls (P05-22, 79,532), CC BY 4.0, as
   `南山小学校` finds the four of that name. `東京`, `上野` and `新宿` are
   unchanged. `公民館` is now a list of halls named just that, a city apart.
 
+### Restaurants from permits
+
+`"supplements": ["jp-mhlw-food"]` adds restaurants from 厚生労働省's food
+business permits (食品衛生申請等システム's open data, 2026-10; 210,249 after
+`normalize` leaves out stalls, kitchen cars, residents' and staff kitchens,
+closed and expired permits and those without a name or a point; the
+license, and why we read it as PDL1.0, in
+[its README](../sources/jp-mhlw-food/README.md#license-and-how-we-decided-it)).
+A supplements source is listed last, and adds only what the others lack.
+
+- **Where another source has it, it is left out** (`Supplements`): a place
+  of any source within 300 m (`SUPPLEMENT_KM`) whose name, folded without
+  legal forms, spaces and punctuation, is the permit's, or holds it or is
+  held by it from three characters (`SUPPLEMENT_CONTAINS`: 麺場 田所商店
+  関内店 and 田所商店 関内店; not 炉ばた and 炉ばた 大将). 79,776 are left out
+  this way, and 130,295 added. Overture's record is the one kept, with its
+  category and its sources.
+- **Categories** by 業態 (`SUPPLEMENT_KINDS`, the first pattern that
+  matches): 居酒屋 and 焼鳥 `sake_bar`, スナック and バー `bar`, カフェ and 喫茶
+  `cafe`, ラーメン, そば, 寿司, 焼肉, 和食 `japanese_restaurant`, and
+  `restaurant` for the rest and for the 72,684 with no 業態. None is in a
+  tier.
+- **Ranked at 0.85** (`SUPPLEMENT_CONFIDENCE`), below a station's or a
+  facility's 0.9 and Overture's shops of good confidence: a permit says a
+  restaurant is open, not that anyone knows it. `東京`, `上野`, `スタバ`,
+  `コメダ`, and `居酒屋`, `ラーメン` and `カフェ` near 渋谷 answer as before;
+  what is added is found by its name (136 of 200 random permits, the rest
+  being those Overture has) and near its point.
+- **Cost**: `JP.mokuji` grows by 15 MB to 333 MiB and `JP.near.mokuji` by 22
+  MB to 410 MiB; 22.1 range reads a keystroke against 21.7, in 3.1 round
+  trips against 2.9.
+- **Monthly**: the permits are made on the 15th, and a closed or
+  now-private one leaves the next month's files, so the index is rebuilt
+  with them each month, which is what the source's `update` says.
+
 ### The near index
 
 A POI file completes a prefix with the best-ranked POIs in the whole
@@ -1356,7 +1391,11 @@ station records fewer. `JP.mokuji` is 2,837,148 documents, 207,258,182
 bytes; `JP.near.mokuji` 5,877,772 terms, 250,426,170 bytes; `cover` lists
 66 cells.
 
-pois-v6 was rebuilt in place a third time, adding the schools and public
+pois-v6 was rebuilt in place a fourth time, adding the restaurants from
+permits ("Restaurants from permits"): 6:21, 2,844,825 POIs kept, 130,295
+of them permits, 79,776 permits left out as places another source has;
+`JP.mokuji` 349,637,456 bytes, `JP.near.mokuji` 429,908,173 bytes.
+Before that, it was rebuilt a third time, adding the schools and public
 offices ("Schools and public offices"): 5:03, 2,714,584 POIs kept (9,043
 stations, 136,305 schools and offices), 35,901 of Overture's records left
 out as one of them; `JP.mokuji` 334,671,967 bytes, `JP.near.mokuji`
