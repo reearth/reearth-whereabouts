@@ -704,7 +704,7 @@ file is open, and a hit opens nothing: it costs the manifest lookup and one
 cache lookup, in any isolate. Like the chunk cache, it is per data center.
 
 `src/vendor/mokuji/` is `js/dist/` of `@reearth/mokuji` from the mokuji
-repository at `f2bd9c1`, unchanged. It is vendored rather
+repository at `8ee1e9b`, unchanged. It is vendored rather
 than installed as a git dependency because the mokuji repository is private for
 now, and a private dependency would stop outside contributors and CI from
 installing this one.

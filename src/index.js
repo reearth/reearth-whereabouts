@@ -13,7 +13,7 @@
 //   POST /v1/_warm            fills the chunk cache (warm.js); off by default
 //
 // src/vendor/mokuji/ is js/dist/ of @reearth/mokuji from the mokuji repository
-// at f2bd9c1, kept verbatim. It is vendored rather than a git dependency
+// at 8ee1e9b, kept verbatim. It is vendored rather than a git dependency
 // because the mokuji repository is private for now.
 
 import {
