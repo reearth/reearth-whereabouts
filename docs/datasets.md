@@ -594,7 +594,9 @@ mokuji collection, which mokuji.js can read in a browser too.
   document, everything else (the brand's name, `official` and `alternate`
   names, other languages) in a second at a quarter of the rank, as for places
   (`policy.split_names`, with Japanese as the country's language). Labels are
-  `policy.labels`, as for places.
+  `policy.labels`, as for places. The second document also has the tails of
+  the first one's names, so that a name is found from the middle (below,
+  "Names from the middle").
 - `compact_ids` writes each GERS id compact in the payload (below, "The
   payload"); pois-v1 was built without it.
 - `anchors` names the sources read to find landmarks' misplaced copies, and
@@ -629,6 +631,45 @@ and get no bonus, and 137 are misplaced copies and are lowered as low
 records are (below), which leaves 45,874 with the bonus. The
 number of sources would be a better signal than any of these where datasets
 are conflated; in Japan every record has one.
+
+### Names from the middle
+
+A name is one term (`name-list`), found by typing its start: 東京たらこスパゲティ
+渋谷店 was found by `東京たらこ`, and not by `たらこスパ` or `渋谷店`. Japanese
+runs words together, so splitting at spaces would not do. Each of a
+record's main names also gives, as other names, its tails from where a word
+may start (`name_suffixes`): after a space or a punctuation mark, and where
+the script changes between kanji, hiragana, katakana and Latin letters,
+which is where a Japanese word often starts. 東京たらこスパゲティ 渋谷店 gives
+たらこスパゲティ 渋谷店, スパゲティ 渋谷店 and 渋谷店; Hotel Indigo Tokyo
+Shibuya gives Indigo Tokyo Shibuya, Tokyo Shibuya and Shibuya. A tail has
+at least two characters (`SUFFIX_MIN`) and does not start with a digit
+(渋谷1丁目店 gives no 1丁目店); a name gives at most six (`SUFFIX_MAX`), the
+longest first.
+
+- **Not inside a run of one script**: 渚西保育所 is not found by `西保育所`,
+  nor 新宿御苑 by `御苑`. That would take a bigram index, as the address
+  search has (README, "/v1/jp-address"), several times the size.
+- **Some tails are no words**: okurigana start one (食べ放題 gives べ放題),
+  and a parenthesis (（株）はたらこらぼ gives 株)はたらこらぼ). They cost
+  space and match little.
+- **Ranked as other names**, at a quarter of the record's rank, so a tail
+  comes after the names that start with what was typed: `東京`, `上野` and
+  `新宿` answer as before, and `スパゲティ` and `タワー` fill with names that
+  start so before 東京たらこスパゲティ or 東京タワー. A tail is found when few
+  names start with the query (`たらこスパ`, `渋谷店`), or near a point:
+  `たらこ` near 渋谷 finds 東京たらこスパゲティ first. An exact match of a tail
+  is held to the same 0.8 of the best rank as any (`POI_EXACT_RATIO`), so
+  `センター` is not a list of everything ending in センター.
+- **What it costs**: 3,108,417 tails, and 1,488,844 records that had no
+  other names get a second document, whose payload is the first one's
+  again. `JP.mokuji` grows from 198 to 316 MiB and `JP.near.mokuji` from 239
+  to 380 MiB, both past Wrangler's 300 MiB per object (README, "Data", for
+  the upload). Over README's 89 keystrokes (`scripts/measure-cost.mjs
+  --spread-stations`), 21.7 range reads a keystroke against 15.6, as a
+  prefix now matches more documents, in 2.9 round trips against 2.8. Over
+  the near test set (`scripts/measure-near.mjs`) the first result is within
+  2 km for 121 of 140 pairs against 113.
 
 ### Named exclusions
 
@@ -1281,7 +1322,11 @@ station records fewer. `JP.mokuji` is 2,837,148 documents, 207,258,182
 bytes; `JP.near.mokuji` 5,877,772 terms, 250,426,170 bytes; `cover` lists
 66 cells.
 
-pois-v6 was then rebuilt in place (README, "Data"), from the same records,
+pois-v6 was rebuilt in place a second time, with the tails of names
+("Names from the middle"): 5:17, 3,108,417 tails, 4,323,915 documents in
+`JP.mokuji`, 331,078,455 bytes; `JP.near.mokuji` 12,090,344 terms,
+398,689,853 bytes. Before that, it was rebuilt in place (README, "Data"),
+from the same records,
 leaving out Overture's station records named with notes, a line or an
 operator (`loose_station_names`), on 2026-11-21: 3:43
 (2:44 writing the corpora), peaks of 817 MB in Python. 2,614,140 POIs

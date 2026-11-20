@@ -335,7 +335,11 @@ from pois-v6 Japan's 9,043 railway stations from
 collection of their own (`POIS_MANIFEST`; built by `pipeline/pois.py`,
 [docs/datasets.md](docs/datasets.md#poi-indexes)). They are kept out of
 place-name completion, which stays the default, so that `セブン` or `渋` do not
-fill with convenience stores unless POIs are asked for.
+fill with convenience stores unless POIs are asked for. A POI is found from
+the start of its name, and from where a word of it may start, after a space
+or where the script changes (`たらこスパ` finds 東京たらこスパゲティ 渋谷店),
+below the names that start with what was typed
+([Names from the middle](docs/datasets.md#names-from-the-middle)).
 
 **POIs are an experiment.** Their data, ranking and fields may change, and
 `types=poi` may be withdrawn, without notice; the data has known faults (the
@@ -1073,8 +1077,8 @@ v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
 pois-v6/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near and the stations' source under pois_stations
-pois-v6/JP.mokuji          Overture Places and 国土数値情報's stations in Japan, 198 MiB, with JP as its region
-pois-v6/JP.near.mokuji     the near index for near=, 239 MiB
+pois-v6/JP.mokuji          Overture Places and 国土数値情報's stations in Japan, 316 MiB, with JP as its region
+pois-v6/JP.near.mokuji     the near index for near=, 380 MiB
 pois-v6/sources.lock.json  what the POI build read
 pois-v6/attribution.json   credits for the datasets the POI build used
 pois-v5/…                  the previous POI version, kept for rolling back
@@ -1115,13 +1119,15 @@ deploy that Worker before pointing `POIS_MANIFEST` at
 `pois-v6/manifest.json`. The Worker reads pois-v5 as before, so it can roll
 back. pois-v6's manifest also names its stations' source,
 `pois_stations`, which the Worker spreads out among the other POIs; a
-manifest without it is answered as before. Both files are under Wrangler's 300 MiB limit:
+manifest without it is answered as before. With the tails of names, both
+files are past Wrangler's 300 MiB per object, and go up with rclone (below):
 
 ```sh
 V=pois-v6
 for f in JP JP.near; do
-  pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
-    --content-type application/octet-stream --remote
+  op run --env-file=.env.rclone -- rclone --config rclone.conf.example \
+    copyto build/$V/$f.mokuji r2:reearth-places/$V/$f.mokuji \
+    --header-upload "Content-Type: application/octet-stream" --s3-upload-concurrency 8
 done
 for f in sources.lock.json attribution.json manifest.json; do   # manifest last
   pnpm exec wrangler r2 object put reearth-places/$V/$f --file build/$V/$f \
