@@ -21,7 +21,7 @@
     // Japan's postal codes and addresses, /v1/jp-postal and /v1/jp-address
     // (src/jp.js). Each answers 503 until its manifest is uploaded.
     "JP_POSTAL_MANIFEST": "jp-postal-v1/manifest.json",
-    "JP_ADDRESS_MANIFEST": "jp-address-v1/manifest.json"
+    "JP_ADDRESS_MANIFEST": "jp-address-v2/manifest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset
   // on the first write; the trailing number is the schema version.

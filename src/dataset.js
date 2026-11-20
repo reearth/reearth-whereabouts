@@ -235,6 +235,19 @@ async function openSolo(env, manifestKey, entry, tokenizer = null) {
   return { ...soloFrom(entry, found.index), key };
 }
 
+/** A file a manifest lists beside its segments, by its entry ({ path,
+ * length }), as a MokujiIndex: checked as a segment is, and opened once per
+ * isolate. */
+export async function openListed(env, manifestKey, entry) {
+  const key = resolveKey(manifestKey, entry.path);
+  const found = await openIndex(env, key);
+  if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
+  if (found.meta.size !== entry.length) {
+    throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${entry.length} the manifest says`);
+  }
+  return found.index;
+}
+
 /** `country(code)`: the country file for an ISO code, opened once, or null
  * when the manifest lists none for it. */
 function countryFiles(env, manifestKey, listed, tokenizer) {

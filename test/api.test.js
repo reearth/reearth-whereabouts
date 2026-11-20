@@ -27,6 +27,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/postal.mokuji", env.FIXTURE_JP_POSTAL);
   await env.reearth_places.put("fixtures/jp/address.manifest.json", env.FIXTURE_JP_ADDRESS_MANIFEST);
   await env.reearth_places.put("fixtures/jp/address.mokuji", env.FIXTURE_JP_ADDRESS);
+  await env.reearth_places.put("fixtures/jp/fuzzy.mokuji", env.FIXTURE_JP_ADDRESS_FUZZY);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -946,8 +947,25 @@ describe("/v1/jp-address", () => {
     ]);
   });
 
-  it("answers nothing rather than a guess for an address it does not begin", async () => {
+  it("finds a town by most of its bigrams when it begins no address", async () => {
     const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("千代田区丸の内"))).json();
-    expect(body.results).toEqual([]);
+    expect(body.results.slice(0, 3).map((r) => r.address)).toEqual([
+      "東京都千代田区丸の内1丁目", "東京都千代田区丸の内3丁目", "東京都千代田区丸の内2丁目",
+    ]);
+    expect(body.results[0]).toMatchObject({ lat: 35.68156, lon: 139.767201, position_from: "self", match: "fuzzy" });
+    expect(body.results[0].score).toBeGreaterThan(body.results[3].score);
   });
+
+  it("puts a municipality typed alone above the towns named after it", async () => {
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("和光市"))).json();
+    expect(body.results[0]).toMatchObject({ address: "埼玉県和光市", position_from: "municipality", match: "fuzzy" });
+    const fuchu = await (await call("/v1/jp-address?q=" + encodeURIComponent("府中市"))).json();
+    expect(fuchu.results.slice(0, 2).map((r) => r.address).sort()).toEqual(["広島県府中市", "東京都府中市"]);
+  });
+
+  it("does not guess when the address begins a town", async () => {
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の口"))).json();
+    expect(body.results.map((r) => [r.address, r.match])).toEqual([["東京都千代田区", "within"]]);
+  });
+
 });

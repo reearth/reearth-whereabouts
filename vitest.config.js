@@ -28,6 +28,7 @@ export default defineConfig({
           FIXTURE_JP_POSTAL: `${fixtures}jp/postal.mokuji`,
           FIXTURE_JP_ADDRESS_MANIFEST: `${fixtures}jp/address.manifest.json`,
           FIXTURE_JP_ADDRESS: `${fixtures}jp/address.mokuji`,
+          FIXTURE_JP_ADDRESS_FUZZY: `${fixtures}jp/fuzzy.mokuji`,
         },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",

@@ -11,7 +11,7 @@
 // (demo/postal from Japan Post's table, demo/addresses from the Address Base
 // Registry), as README.md, "Japan", says.
 
-import { manifestDataset, credits } from "./dataset.js";
+import { credits, DatasetError, loadManifest, manifestDataset, openListed } from "./dataset.js";
 import { als, serverTiming } from "./read.js";
 
 const Q_MAX = 100;
@@ -24,6 +24,13 @@ const CODE_SEPARATORS = /[\s〒\-‐‑–—−ー－]/g;
 // pos_level in the address file (abr.py town --pos-level): whose
 // representative point a town was given.
 const POSITION_FROM = ["self", "oaza_cho", "municipality"];
+// The approximate search (fuzzy), as MokujiIndex.search options: the union
+// of the query's bigrams, postings read for the rarest six alone, BM25 with
+// b at its usual 0.75, and the municipality column as a prior. Against no
+// length normalization, b 0.75 ranks a municipality typed alone (和光市)
+// above the towns that repeat its name, 99.3% of 1,912 against 64.1%, and
+// leaves recall of damaged addresses as it was (README.md, "/v1/jp-address").
+const FUZZY = { any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" };
 
 /** q and limit checked, or `{ error }`. */
 export function parseJp(params) {
@@ -102,6 +109,19 @@ async function lookup(index, normalized, limit, readings = []) {
   return shown.map((h, i) => ({ ...h, payload: payloads[i] }));
 }
 
+/** The approximate index the address manifest lists under
+ * `jp_address_fuzzy`, or null when it lists none. */
+async function openFuzzy(env, key) {
+  const { manifest } = await loadManifest(env, key);
+  const entry = manifest.jp_address_fuzzy;
+  if (!entry) return null;
+  const index = await openListed(env, key, entry);
+  if (index.tokenizerId !== "ja-address-bigram") {
+    throw new DatasetError(503, `${entry.path} is tokenized by ${index.tokenizerId}, not ja-address-bigram`);
+  }
+  return index;
+}
+
 async function open(env, key) {
   const dataset = await manifestDataset(env, key, null);
   return { dataset, index: dataset.collection.segments[0] };
@@ -145,32 +165,52 @@ export async function jpPostal(url, env, json) {
 }
 
 /**
- * GET /v1/jp-address?q=&limit=: the towns (町字) of the Address Base
- * Registry an address begins, or that begin it, with a representative point
- * each. The address is normalized by the file's tokenizer, `ja-address`, so
- * `一丁目`, `1丁目` and `１丁目` are one key.
+ * GET /v1/jp-address?q=&limit=: the towns (町字) and municipalities of the
+ * Address Base Registry an address begins, or that begin it, with a
+ * representative point each; failing both, the towns most like it. The
+ * address is normalized by the file's tokenizer, `ja-address`, so `一丁目`,
+ * `1丁目` and `１丁目` are one key, and so are `丸ノ内` and `丸の内`.
  */
 export async function jpAddress(url, env, json) {
   const input = parseJp(url.searchParams);
   if (input.error) return json({ error: input.error }, 400);
   if (!env.JP_ADDRESS_MANIFEST) return json({ error: "no address manifest configured" }, 503);
+  // Opened beside the exact file, though only a query neither reading finds
+  // reads it: opening is what a new isolate waits for.
+  const fuzzyFile = openFuzzy(env, env.JP_ADDRESS_MANIFEST);
+  fuzzyFile.catch(() => {});
   const { dataset, index } = await open(env, env.JP_ADDRESS_MANIFEST);
   const normalized = index.normalize(input.q);
   const chome = chomeReading(normalized);
-  const hits = await lookup(index, normalized, input.limit, [normalized, ...(chome ? [chome] : [])]);
   const level = index.column("pos_level");
-  const results = hits.map((h) => {
-    const [lon, lat] = h.payload ? h.payload.split(",").map(Number) : [null, null];
-    return {
-      address: h.term,
-      lat,
-      lon,
-      // Whose point lat and lon are: the town's own, its 大字・町's, or its
-      // municipality's, for a town the registry has no point for.
-      position_from: lat === null ? null : POSITION_FROM[level?.values[h.doc]] ?? null,
-      match: h.match,
-    };
-  });
+  const point = (payload, levelOf) => {
+    const [lon, lat] = payload ? payload.split(",").map(Number) : [null, null];
+    // Whose point lat and lon are: the town's own, its 大字・町's, or its
+    // municipality's, for a town the registry has no point for.
+    return { lat, lon, position_from: lat === null ? null : POSITION_FROM[levelOf] ?? null };
+  };
+  const hits = await lookup(index, normalized, input.limit, [normalized, ...(chome ? [chome] : [])]);
+  let results = hits.map((h) => ({ address: h.term, ...point(h.payload, level?.values[h.doc]), match: h.match }));
+
+  const fuzzy = results.length ? null : await fuzzyFile;
+  if (fuzzy) {
+    // The file's tokenizer, ja-address-bigram, normalizes q and cuts it into
+    // bigrams; the ranking is mokuji search's (mokuji demo/fuzzy).
+    const found = (await fuzzy.search(input.q, { ...FUZZY, limit: input.limit })).results;
+    // The approximate file writes each address as the registry spells it,
+    // with its point; its key in the exact file says whose point it is.
+    const shown = found.map((f) => {
+      const cut = f.payload.lastIndexOf("|");
+      return { address: index.normalize(f.payload.slice(0, cut)), payload: f.payload.slice(cut + 1), score: f.score };
+    });
+    const keys = await index.exactMany(shown.map((s) => s.address));
+    results = shown.map((s, i) => ({
+      address: s.address,
+      ...point(s.payload, keys[i]?.postingsLength <= 1 ? level?.values[index.implied(keys[i]).docs[0]] : undefined),
+      match: "fuzzy",
+      score: s.score === null ? null : Math.round(s.score * 1000) / 1000,
+    }));
+  }
   return answer(json, body(input, normalized, results, dataset));
 }
 

@@ -153,7 +153,7 @@ ul.results { list-style: none; margin: 0; padding: 4px 0; flex: 1 0 auto; }
 .badge.exact { color: var(--exact); background: var(--exact-bg); }
 .badge.code { color: var(--code); background: var(--code-bg); }
 .badge.prefix { color: var(--prefix); background: var(--prefix-bg); }
-.badge.within { color: var(--code); background: var(--code-bg); }
+.badge.within, .badge.fuzzy { color: var(--code); background: var(--code-bg); }
 .opts .off { opacity: 0.45; }
 details.log { padding: 6px 16px 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 details.log summary { cursor: pointer; }
@@ -292,7 +292,7 @@ const SCRIPT = String.raw`
       return { name: "〒" + r.code.slice(0, 3) + "-" + r.code.slice(3) + " " + r.address, match: r.match, lat: null, lon: null };
     });
     if (j === "jp-address") return items.map(function (r) {
-      return { name: r.address, match: r.match, lat: r.lat, lon: r.lon, note: r.position_from ? "point: " + r.position_from : "no point" };
+      return { name: r.address, match: r.match, lat: r.lat, lon: r.lon, note: (r.position_from ? "point: " + r.position_from : "no point") + (r.score != null ? " · score " + r.score : "") };
     });
     return items;
   }

@@ -613,12 +613,13 @@ freely, so `license` is empty; the credit is given anyway.
 
 ### `GET /v1/jp-address?q=&limit=`
 
-Japan's addresses to the town (町字), with a representative point, from the
-Address Base Registry's 725,546 towns.
+Japan's addresses to the town (町字) or the municipality, with a
+representative point, from the Address Base Registry's 725,970 towns and
+1,842 municipalities.
 
 | Parameter | |
 |---|---|
-| `q` | Required. At most 100 characters. An address, prefecture first |
+| `q` | Required. At most 100 characters. An address, best written prefecture first |
 | `limit` | Optional. 1 to 50, default 10 |
 
 ```json
@@ -631,28 +632,70 @@ Address Base Registry's 725,546 towns.
   ],
   "attribution": ["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
   "license": ["CC-BY-4.0"],
-  "dataset": { "name": "jp-address-v1/manifest.json", "version": "2" },
-  "cost": { "range_reads": 5 }
+  "dataset": { "name": "jp-address-v2/manifest.json", "version": "2" },
+  "cost": { "range_reads": 3 }
 }
 ```
 
-`q` is normalized by the file's tokenizer, `ja-address`, so `一丁目`, `1丁目`
-and `１丁目` are one key, and `address` is written as the key is, chome in
-Arabic numerals. `match` is as for `/v1/jp-postal`. For `within`, a
-hyphenated block address is also read with its first number as the chome
-(`丸の内1-9-1` as `丸の内1丁目9-1`), since the registry keys a town with a
-chome by it, and the longer of the two towns found is the result; a town
-with no chome (`東京都利島村1-2`) is found as typed.
+An address is looked up in three ways, each only when the one before finds
+nothing:
+
+1. **`exact` and `prefix`**: the towns and municipalities whose address
+   begins with `q`, in dictionary order. 2 range reads.
+2. **`within`**: the longest one that `q` begins with, so an address typed
+   with its block number finds its town. A hyphenated block address is also
+   read with its first number as the chome (`丸の内1-9-1` as
+   `丸の内1丁目9-1`), since the registry keys a town with a chome by it, and
+   the longer of the two found is the result; a town with no chome
+   (`東京都利島村1-2`) is found as typed. 1 or 2 range reads more.
+3. **`fuzzy`**: the towns sharing most of the query's character bigrams,
+   from a second file (mokuji demo/fuzzy), ranked by BM25 with a prior for
+   a municipality. This is what finds an address typed without its
+   prefecture (`千代田区丸の内`), a municipality by its name alone (`和光市`,
+   `札幌市中央区`), or one with a character wrong. Each fuzzy result has a
+   `score`; results are best first. 7 to 22 range reads, most of them
+   side by side.
+
+`q` is normalized by the files' tokenizer, `ja-address` (`ja-address-bigram`
+for the fuzzy file, which cuts the same normalization into bigrams), so
+`一丁目`, `1丁目` and `１丁目` are one key, as are `丸ノ内` and `丸の内` and
+`茅ケ崎` and `茅ヶ崎`; `address` is written as the key is, chome in Arabic
+numerals.
 
 `position_from` says whose point `lat` and `lon` are: the town's own
 (`self`), its 大字・町's (`oaza_cho`), or its municipality's
-(`municipality`), for a town the registry has no point for. It is `null`,
-with `lat` and `lon`, when there is no point at all.
+(`municipality`), for a town the registry has no point for and for a
+municipality itself. It is `null`, with `lat` and `lon`, when there is no
+point at all.
 
-An address has to begin with its prefecture: `千代田区丸の内` finds
-nothing, as does a misspelt one. The towns are the registry's, not the
-residence-level addresses (`1丁目9番1号`), which mokuji demo/addresses
-builds per prefecture.
+The fuzzy search is the reader's `MokujiIndex.search`, which ranks as
+`mokuji search` does, with `--any --probe 6 --boost municipality`: the
+union of the postings of the query's six rarest bigrams, which the
+dictionary names before any postings are read, scored by BM25 (k1 1.2,
+b 0.75) over the bigrams each town has, plus ln(1 + 10) for a municipality.
+b is BM25's usual 0.75 rather than the 0 mokuji demo/fuzzy measures damaged
+addresses with. Over the whole file, for 300 addresses each:
+
+| b | One character substituted | One deleted | Prefecture left off | Municipality alone: it, or one of its name, first |
+|---|---|---|---|---|
+| 0 | 76% / 89% | 80% / 92% | 96% / 99% | 64.1% |
+| 0.5 | 77% / 90% | 81% / 93% | 98% / 99% | 95.4% |
+| **0.75** | **77% / 91%** | **81% / 94%** | **97% / 99%** | **99.3%** |
+
+(top 1 / top 5; the last column over all 1,912 municipalities, typed without
+their prefecture). Without length normalization, a town that repeats its
+municipality's name (`広島県府中市府中町`) holds the query's bigrams twice and
+outranks the municipality, which the prior is too small to make up for.
+Asking for every bigram first and for any of them only when that finds
+nothing, as mokuji's demo page does, found the same addresses at b 0.75
+(79% / 91% substituted, 98% / 99% without the prefecture, 99.3% of
+municipalities) with nearly twice the requests for a damaged address, 33.0
+against 18.5, so the union is asked for at once.
+
+A query that begins an address is never guessed at: `東京都千代田区丸の口`
+is `within` 東京都千代田区, not `fuzzy` 丸の内. The towns are the registry's,
+not the residence-level addresses (`1丁目9番1号`), which mokuji
+demo/addresses builds per prefecture.
 
 ### `GET /files/<key>`
 
@@ -861,8 +904,10 @@ pois-v5/attribution.json   credits for the datasets the POI build used
 pois-v4/…                  the previous POI version, kept for rolling back
 jp-postal-v1/manifest.json the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal)
 jp-postal-v1/postal.mokuji Japan Post's table of 2026-10-30, 2.2 MB
-jp-address-v1/manifest.json the towns JP_ADDRESS_MANIFEST names (/v1/jp-address)
-jp-address-v1/town.mokuji  the Address Base Registry's towns of 2026-11-15, 4.7 MB
+jp-address-v2/manifest.json the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy
+jp-address-v2/town.mokuji  the Address Base Registry's towns and municipalities of 2026-11-15, 4.7 MB
+jp-address-v2/fuzzy.mokuji the same as bigrams, for the fuzzy search, 17.6 MB
+jp-address-v1/…            the towns alone, kept for rolling back
 ```
 
 POI versions are numbered apart from place-name versions (`pois-vN`, from
@@ -936,30 +981,46 @@ version lists (adding the planet, say) goes under a new name too.
 The postal and address files are built in the mokuji repository, from the
 corpora of its demos, and copied here with a manifest of one segment each,
 with JP as its region; each file records the hashes, URLs and dates of what
-it was built from (`mokuji info`). `jp-postal-v1/postal.mokuji` is
-demo/postal's `postal.mokuji` (`corpus.py --ken-all`, Japan Post's
-`utf_ken_all.zip` of 2026-10-30), and `jp-address-v1/town.mokuji`
-demo/addresses' `abr.py town --pos-level` index (the registry's town master
-of 2026-11-15), both built at mokuji 027c9af. Versions are numbered apart
-from the place names', as the POIs' are.
+it was built from (`mokuji info`). Versions are numbered apart from the
+place names', as the POIs' are.
+
+- `jp-postal-v1/postal.mokuji` is demo/postal's `postal.mokuji`
+  (`corpus.py --ken-all`, Japan Post's `utf_ken_all.zip` of 2026-10-30),
+  built at mokuji 027c9af.
+- `jp-address-v2/town.mokuji` is demo/addresses' `abr.py town --pos-level
+  --municipalities` index, and `jp-address-v2/fuzzy.mokuji` demo/fuzzy's
+  (`--municipalities --municipality-prior 10 --echo-address`, built with
+  `--tokenizer ja-address-bigram --attribute municipality`), both from the
+  registry's town master of 2026-11-15. The address manifest lists the fuzzy
+  file under `jp_address_fuzzy`, which a Worker from before the fuzzy search
+  ignores, so either can go first.
 
 ```sh
 M=../mokuji
-mkdir -p build/jp-postal-v1 build/jp-address-v1
-cp $M/tmp/postal-jp-2026-10-30.mokuji build/jp-postal-v1/postal.mokuji
-cp $M/tmp/abr-town-2026-11-15.mokuji build/jp-address-v1/town.mokuji
-for d in jp-postal-v1:postal jp-address-v1:town; do
-  (cd build/${d%%:*} && mokuji manifest new manifest.json ${d#*:}.mokuji &&
-    mokuji manifest region manifest.json ${d#*:}.mokuji JP)
-done
-for d in jp-postal-v1:postal jp-address-v1:town; do   # the file, then its manifest
-  V=${d%%:*}
-  pnpm exec wrangler r2 object put reearth-places/$V/${d#*:}.mokuji --file build/$V/${d#*:}.mokuji \
+V=jp-address-v2
+mkdir -p build/$V
+cp $M/tmp/abr-town-2026-11-15.mokuji build/$V/town.mokuji
+cp $M/tmp/abr-fuzzy-2026-11-15.mokuji build/$V/fuzzy.mokuji
+(cd build/$V && mokuji manifest new manifest.json town.mokuji &&
+  mokuji manifest region manifest.json town.mokuji JP)
+python3 - build/$V <<'PY'
+import hashlib, json, pathlib, sys
+d = pathlib.Path(sys.argv[1]); m = json.loads((d / "manifest.json").read_text())
+data = (d / "fuzzy.mokuji").read_bytes()
+m["jp_address_fuzzy"] = {"path": "fuzzy.mokuji", "length": len(data),
+                         "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest()}
+(d / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
+PY
+for f in town fuzzy; do   # the files, then the manifest
+  pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
     --content-type application/octet-stream --remote
-  pnpm exec wrangler r2 object put reearth-places/$V/manifest.json --file build/$V/manifest.json \
-    --content-type application/json --remote
 done
+pnpm exec wrangler r2 object put reearth-places/$V/manifest.json --file build/$V/manifest.json \
+  --content-type application/json --remote
 ```
+
+`jp-postal-v1` went up the same way, with `postal.mokuji` and no listed
+file.
 
 ## Deploying
 
