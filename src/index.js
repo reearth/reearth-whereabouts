@@ -33,7 +33,7 @@ import {
 import { POI_EXACT_RATIO } from "./complete.js";
 import { recordDemand } from "./demand.js";
 import { cellSize, metres } from "./geohash.js";
-import { als, head, IMMUTABLE, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
+import { als, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { datasets, isJsonKey, jsonObject } from "./catalog.js";
 import { jpAddress, jpPostal, jpReverse } from "./jp.js";
 import { page } from "./page.js";
@@ -60,6 +60,8 @@ const ANSWER_TTL_S = 7 * 86400;
 // manifest changes.
 const CLIENT_MAX_AGE_S = 300;
 const ANSWER_ORIGIN = "https://places.reearth.land/__answer/";
+// How long a reader of /files may keep a file's bytes without asking again.
+const FILES_MAX_AGE_S = 300;
 
 export const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -83,10 +85,12 @@ async function files(request, env, key) {
   const meta = await head(env, key);
   if (!meta) return json({ error: "not found" }, 404);
 
+  // A file can be rewritten under its key, so a reader keeps a copy only
+  // briefly, and asks again with its ETag.
   const common = {
     ...CORS,
     "Content-Type": "application/octet-stream",
-    "Cache-Control": IMMUTABLE,
+    "Cache-Control": `public, max-age=${FILES_MAX_AGE_S}`,
     "Accept-Ranges": "bytes",
     ETag: meta.etag.startsWith('"') ? meta.etag : `"${meta.etag}"`,
   };

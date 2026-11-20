@@ -178,6 +178,58 @@ describe("/files", () => {
   });
 });
 
+describe("a file rewritten under its key", () => {
+  const KEY = "fixtures/rw/manifest.json";
+  const manifestOf = (segment) => {
+    const { region, ...listed } = JSON.parse(new TextDecoder().decode(env.FIXTURE_MANIFEST)).segments.find((s) => s.path === segment);
+    return JSON.stringify({ mokuji_manifest: "0.1", generation: 1, segments: [{ ...listed, path: "one.mokuji" }] });
+  };
+  const ask = async (q) => {
+    const ctx = createExecutionContext();
+    const req = new Request(`https://places.test/v1/autocomplete?q=${q}&limit=1`, NO_CACHE);
+    const res = await worker.fetch(req, { ...env, PLACES_MANIFEST: KEY }, ctx);
+    await waitOnExecutionContext(ctx);
+    return (await res.json()).results.map((r) => r.name);
+  };
+
+  it("is read as the new manifest lists it, not from the old one's chunks", async () => {
+    await env.reearth_places.put("fixtures/rw/one.mokuji", env.FIXTURE_EAST);
+    await env.reearth_places.put(KEY, manifestOf("east.mokuji"));
+    expect(await ask("Narita")).toEqual(["Narita International Airport"]);
+
+    // West's bytes under the same key, then a manifest with their hash, as a
+    // rebuild uploaded in place: files first, the manifest last.
+    await env.reearth_places.put("fixtures/rw/one.mokuji", env.FIXTURE_WEST);
+    await env.reearth_places.put(KEY, manifestOf("west.mokuji"));
+    // As once the manifest's minute is up: a new isolate, the edge's copy gone.
+    forgetIsolate();
+    await caches.default.delete(`https://places.reearth.land/__manifest/${encodeURIComponent(KEY)}`);
+    expect(await ask("London")).toEqual(["London"]);
+    expect(await ask("Narita")).toEqual([]);
+  });
+
+  it("fails a read rather than caching another file's bytes", async () => {
+    // A manifest listing west's hash and length, read before its file is
+    // up: east's bytes are there, another size, and none is kept.
+    const key = "fixtures/rw/two.json";
+    await env.reearth_places.put("fixtures/rw/two.mokuji", env.FIXTURE_EAST);
+    await env.reearth_places.put(key, manifestOf("west.mokuji").replace("one.mokuji", "two.mokuji"));
+    const once = async () => {
+      const ctx = createExecutionContext();
+      const req = new Request("https://places.test/v1/autocomplete?q=London&limit=1", NO_CACHE);
+      const res = await worker.fetch(req, { ...env, PLACES_MANIFEST: key }, ctx);
+      await waitOnExecutionContext(ctx);
+      return res;
+    };
+    expect((await once()).status).toBeGreaterThanOrEqual(500);
+    // Once west's bytes are up, they are what is read.
+    await env.reearth_places.put("fixtures/rw/two.mokuji", env.FIXTURE_WEST);
+    forgetIsolate();
+    const res = await once();
+    expect((await res.json()).results.map((r) => r.name)).toEqual(["London"]);
+  });
+});
+
 describe("/", () => {
   it("serves the search page, with the inline script allowed by its hash", async () => {
     const res = await call("/");

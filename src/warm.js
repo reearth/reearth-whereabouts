@@ -18,7 +18,7 @@
 // Off unless WARM_SECRET is set, and then only with it as a bearer token.
 
 import { complete, fileDataset, manifestDataset } from "./dataset.js";
-import { als, readRange, head } from "./read.js";
+import { als, readRange } from "./read.js";
 
 const MAX_BUDGET = 500;
 const MAX_PREFIXES = 100;
@@ -37,8 +37,8 @@ async function authorized(request, secret) {
 
 /** The files a dataset reads: its segments, then its planet if it has one. */
 function filesOf(dataset) {
-  const files = dataset.collection.segments.map((index, i) => ({ index, key: dataset.keys[i] }));
-  if (dataset.planet) files.push({ index: dataset.planet.collection.segments[0], key: dataset.planet.key });
+  const files = dataset.collection.segments.map((index, i) => ({ index, key: dataset.keys[i], meta: dataset.metas[i] }));
+  if (dataset.planet) files.push({ index: dataset.planet.collection.segments[0], key: dataset.planet.key, meta: dataset.planet.meta });
   return files;
 }
 
@@ -62,8 +62,9 @@ function structuralBlocks(files) {
 
 async function warmResident(env, files) {
   await Promise.all(
-    files.map(async ({ index, key }) => {
-      const meta = await head(env, key);
+    // The meta the dataset reads them under, so that the chunks warmed are
+    // the ones it asks for.
+    files.map(async ({ index, key, meta }) => {
       let end = OPEN_PREFIX;
       for (const [id, s] of index.sections) if (RESIDENT.has(id)) end = Math.max(end, s.offset + s.length);
       await readRange(env, key, meta, 0, Math.min(end, meta.size) - 1);

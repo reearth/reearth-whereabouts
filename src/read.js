@@ -1,8 +1,13 @@
-// Reading immutable objects from R2 through the edge cache.
+// Reading objects from R2 through the edge cache.
 //
 // R2 is read in aligned 64 KiB chunks, and each chunk is kept in the edge
-// cache. Objects are immutable (a new build gets a new key), so a chunk never
-// goes stale and can be cached for as long as the edge keeps it.
+// cache under the object's key and a version of its content: the
+// content_hash a manifest lists it with (dataset.js), else its ETag. A
+// chunk's key names one content, so it never goes stale and is cached for
+// as long as the edge keeps it; a file rewritten under its key is read
+// under its new hash. A chunk read from R2 whose object is not the size it
+// was opened at is not cached: the file was rewritten after its manifest
+// was read.
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -10,7 +15,9 @@ export const CHUNK = 64 * 1024;
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 const CHUNK_ORIGIN = "https://places.reearth.land/__chunk/";
 const HEAD_ORIGIN = "https://places.reearth.land/__head/";
-const HEAD_TTL_S = 86400;
+// A head is the ETag of an object at a key, which a rewrite changes: kept
+// for minutes, so a rewritten file is served as it is within them.
+const HEAD_TTL_S = 300;
 
 // Per-request stats and ctx, reachable from a MokujiIndex that is shared by
 // every request in the isolate. `pending`, when set, collects cache writes so
@@ -41,7 +48,7 @@ export function remember(map, key, make) {
   const owner = als.getStore() ?? null;
   const known = map.get(key);
   if (known && (known.settled || known.owner === owner)) return known.promise;
-  const entry = { promise: make(), owner, settled: false };
+  const entry = { promise: make(), owner, settled: false, at: Date.now() };
   map.set(key, entry);
   entry.promise.then(
     () => (entry.settled = true),
@@ -51,7 +58,7 @@ export function remember(map, key, make) {
   return entry.promise;
 }
 
-// key -> Promise<{ size, etag }>. Safe to keep forever: objects are immutable.
+// key -> remember's entry for a head, dropped HEAD_TTL_S after it was made.
 const heads = new Map();
 // cache key -> { promise: Promise<bytes>, owner } for chunks being fetched
 // right now, so that reads of one request landing in one chunk at once
@@ -81,14 +88,13 @@ export function keep(put) {
  *
  * An R2 head costs 50 to 170 ms from Tokyo, a cache lookup 3 to 5. A new
  * isolate opens every file a query reads, and each open needs the ETag for
- * its chunk keys before it can read anything, so with R2 alone a fresh
- * isolate paid three or four heads in a row (the segments, then the code
- * file, then a preferred country's file) before its first chunk. Kept for a
- * day rather than for good, because objects are never overwritten by policy,
- * not by anything that enforces it: an overwrite stays wrong for a day at
- * most instead of until eviction.
+ * its chunk keys before it can read anything. A file a manifest lists with
+ * its content_hash needs none (dataset.js); /files and file= do. Kept for
+ * HEAD_TTL_S, in the isolate and at the edge, since a file can be rewritten.
  */
 export function head(env, key) {
+  const known = heads.get(key);
+  if (known && Date.now() - known.at > HEAD_TTL_S * 1000) heads.delete(key);
   return remember(heads, key, async () => {
     const stats = als.getStore()?.stats;
     const cacheKey = `${HEAD_ORIGIN}${encodeURIComponent(key)}`;
@@ -137,6 +143,7 @@ async function chunk(env, key, meta, i) {
     const t0 = Date.now();
     const obj = await env.reearth_places.get(key, { range: { offset, length } });
     if (!obj) throw new Error(`${key} disappeared from the bucket`);
+    if (obj.size !== meta.size) throw new Error(`${key} is ${obj.size} bytes, not the ${meta.size} it was opened at`);
     const bytes = new Uint8Array(await obj.arrayBuffer());
     stats.r2ms += Date.now() - t0;
 

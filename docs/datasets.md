@@ -1294,8 +1294,8 @@ the station (岡本駅 (Okamoto sta.) (HK11), 志津駅 (Shizu Sta.) (KS32),
 
 ## What a build publishes
 
-Each build is immutable and lives under its own prefix in the `reearth-places`
-bucket:
+Each build lives under its own prefix in the `reearth-places` bucket, and
+one no reader relies on yet may be rebuilt in place (README, "Data"):
 
 ```
 v<N>/

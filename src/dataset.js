@@ -2,14 +2,17 @@
 // (MANIFEST.md), cut to the countries asked about, or a single file named by
 // key for measurement.
 //
-// Segments are immutable and stay open in isolate memory, so their resident
-// sets are read once per isolate. The manifest is the one object that is ever
-// rewritten, so it alone is re-checked, and only every MANIFEST_TTL_MS.
+// A file the manifest lists is known by its content_hash, which keys its
+// chunks and its place in isolate memory, so it is opened once per isolate
+// and its resident set read once; a file rewritten under its key is another
+// hash in the next manifest, and nothing read under the old one is used for
+// it. The manifest is the one object re-checked, every MANIFEST_TTL_MS.
 //
 // Opening is what a new isolate pays for, and the edge runs many isolates
 // per data center, so most first requests land in one that has nothing open:
 // every file a dataset reads (segments, code files, the planet) is opened at
-// once, and their sizes, ETags and the manifest come from the edge cache.
+// once, their sizes and hashes from the manifest, which comes from the edge
+// cache.
 
 import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
 import { als, forgetHeads, head, keep, readRange, remember } from "./read.js";
@@ -41,8 +44,13 @@ export class DatasetError extends Error {
   }
 }
 
-async function openIndex(env, key) {
-  const meta = await head(env, key);
+/** A file and the `meta` its chunks are read under: the manifest entry's
+ * length and content_hash when it has them, so no head is needed and the
+ * chunks are the content's, else the object's size and ETag from a head (a
+ * file= measurement, an older manifest). */
+async function openIndex(env, key, entry = null) {
+  const listed = entry && typeof entry.content_hash === "string" && Number.isInteger(entry.length);
+  const meta = listed ? { size: entry.length, etag: entry.content_hash } : await head(env, key);
   if (!meta) return null;
   const index = await remember(indexes, `${key}@${meta.etag}`, () =>
     MokujiIndex.open({
@@ -142,6 +150,7 @@ export async function manifestDataset(env, key, countries) {
   const id = `${key}@${etag}|${segments.map((s) => s.path).join(",")}`;
   return remember(datasets, id, async () => {
     const t0 = Date.now();
+    let metas;
     const tokenizerOf = (index) => JSON.stringify(index.meta?.tokenizer);
     // Beside the segments, not after them: each is a head and a resident read.
     const codes = openCodes(env, key, manifest);
@@ -151,7 +160,7 @@ export async function manifestDataset(env, key, countries) {
     const opened = await Promise.all(
       segments.map(async (s) => {
         const segKey = resolveKey(key, s.path);
-        const found = await openIndex(env, segKey);
+        const found = await openIndex(env, segKey, s);
         if (!found) throw new DatasetError(503, `segment ${segKey} is not in the bucket`);
         if (found.meta.size !== s.length) {
           throw new DatasetError(503, `${segKey} is ${found.meta.size} bytes, not the ${s.length} the manifest says`);
@@ -160,9 +169,12 @@ export async function manifestDataset(env, key, countries) {
         if (deletes.some((d, i) => d >= found.index.numDocs || (i > 0 && d <= deletes[i - 1]))) {
           throw new DatasetError(503, `${segKey} has deletes that are out of order or out of range`);
         }
-        return found.index;
+        return found;
       })
-    );
+    ).then((found) => {
+      metas = found.map((f) => f.meta);
+      return found.map((f) => f.index);
+    });
     const tokenizer = opened[0] ? tokenizerOf(opened[0]) : undefined;
     opened.forEach((index, i) => {
       if (tokenizerOf(index) !== tokenizer) {
@@ -192,6 +204,8 @@ export async function manifestDataset(env, key, countries) {
       segmentFor: segmentsByCountry(manifest.segments),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),
+      // What each segment's chunks are read under (openIndex), for warm.js.
+      metas,
       // Shards are ranked against each other; a base and its deltas keep
       // collection order (MANIFEST.md §3.3).
       sharded: segments.some((s) => s.region),
@@ -210,7 +224,7 @@ async function openCodes(env, manifestKey, manifest) {
   const opened = await Promise.all(
     listed.map(async ([scheme, c]) => {
       const key = resolveKey(manifestKey, c.path);
-      const found = await openIndex(env, key);
+      const found = await openIndex(env, key, c);
       if (!found) throw new DatasetError(503, `code file ${key} is not in the bucket`);
       if (found.meta.size !== c.length) {
         throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${c.length} the manifest says`);
@@ -227,7 +241,7 @@ async function openCodes(env, manifestKey, manifest) {
  * the shards' again, and a collection is every segment's. */
 async function openSolo(env, manifestKey, entry, tokenizer = null) {
   const key = resolveKey(manifestKey, entry.path);
-  const found = await openIndex(env, key);
+  const found = await openIndex(env, key, entry);
   if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
   if (found.meta.size !== entry.length) {
     throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${entry.length} the manifest says`);
@@ -235,7 +249,7 @@ async function openSolo(env, manifestKey, entry, tokenizer = null) {
   if (tokenizer !== null && JSON.stringify(found.index.meta?.tokenizer) !== tokenizer) {
     throw new DatasetError(503, `${entry.path} was tokenized differently from the segments`);
   }
-  return { ...soloFrom(entry, found.index), key };
+  return { ...soloFrom(entry, found.index), key, meta: found.meta };
 }
 
 /** A file a manifest lists beside its segments, by its entry ({ path,
@@ -243,7 +257,7 @@ async function openSolo(env, manifestKey, entry, tokenizer = null) {
  * isolate. */
 export async function openListed(env, manifestKey, entry) {
   const key = resolveKey(manifestKey, entry.path);
-  const found = await openIndex(env, key);
+  const found = await openIndex(env, key, entry);
   if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
   if (found.meta.size !== entry.length) {
     throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${entry.length} the manifest says`);

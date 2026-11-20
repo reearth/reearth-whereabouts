@@ -844,8 +844,10 @@ An object in the bucket, by its key (as `/v1/datasets` lists them).
 
 A mokuji file is served in ranges: 206 for a range, 416 for one past the
 end, 200 with the whole object when no range is asked. This is what a
-browser running mokuji.js reads. A file never changes under its key, so
-`Cache-Control` is immutable.
+browser running mokuji.js reads. A file can be rebuilt under its key
+(below, [Data](#data)), so a browser keeps it five minutes and then asks
+again; a reader that must not mix two builds' bytes checks the file's
+`content_hash` in `/v1/datasets`.
 
 A `.json` object, a manifest above all, is served whole, as
 `application/json`, with its ETag, whatever `Range` asks for, and
@@ -877,8 +879,14 @@ Fills the chunk cache. Off unless `WARM_SECRET` is set; see
 ## How it reads
 
 Both paths read R2 in aligned 64 KiB chunks and keep each chunk in the edge
-cache (`caches.default`), keyed by object key, ETag and chunk number. Objects
-are immutable, so a chunk never goes stale. Reads of one request that land in
+cache (`caches.default`), keyed by object key, a version of the content and
+chunk number. The version is the `content_hash` the manifest lists the file
+with, so a chunk names one content and never goes stale, and a file rebuilt
+under its key is read under its new hash once the new manifest is (below);
+`/files` and `file=`, which have no manifest, use the object's ETag. A chunk
+read from R2 whose object is not the size the file was opened at fails the
+request and is not cached: the file was replaced after its manifest was
+read. A replacement of the same size is not caught. Reads of one request that land in
 a chunk already being fetched share that fetch. What an isolate keeps
 (opened files, sizes and ETags, the manifest) is shared between requests
 once it has settled, and not before: the runtime settles a promise only in
@@ -889,10 +897,11 @@ Opened segments stay in isolate memory, so a segment's resident set is read
 once per isolate. A data center runs many isolates, and from Tokyo most
 keystrokes land in one that has nothing open yet, so opening has to be cheap
 too. Every file a dataset reads (segments, code files, the planet) is opened
-at once, and what opening needs before the first chunk comes from the edge
-cache rather than R2: each object's size and ETag (kept a day; an R2 head
-costs 100 to 150 ms from Tokyo, a cache lookup 3 to 5) and the manifest (kept
-a minute). The manifest is the one object that changes; an isolate re-checks
+at once, and what opening needs before the first chunk comes from the
+manifest: each file's length and hash, with no R2 head (one costs 100 to
+150 ms from Tokyo), and the manifest itself from the edge cache (kept a
+minute; a cache lookup costs 3 to 5 ms). `/files` and `file=` take an
+object's size and ETag from a head, kept five minutes. An isolate re-checks
 it with a conditional GET at most once a minute, after answering, so no
 request waits for the check. A rewritten manifest is served within two
 minutes.
@@ -1049,7 +1058,7 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 
 ## Data
 
-The bucket holds immutable mokuji files and one manifest per dataset version:
+The bucket holds mokuji files and one manifest per dataset version:
 
 ```
 v3/manifest.json           the collection PLACES_MANIFEST names today: v3 with places_planet and places_countries (since 2026-11-20)
@@ -1160,10 +1169,15 @@ for f in sources.lock.json attribution.json manifest.json; do   # manifest last
 done
 ```
 
-A new version goes under new keys, with a new manifest; objects are never
-overwritten, since the chunk cache, the open segments and browsers holding
-`/files` as immutable all assume they are not. A manifest that changes what a
-version lists (adding the planet, say) goes under a new name too.
+A version that no one relies on yet can be rebuilt in place: its files
+uploaded again under their keys, and its manifest last, which lists their
+new hashes. The Worker reads a file by its hash in the manifest (How it
+reads), so it moves to the new files when it next reads the manifest,
+within two minutes. Until then the old build is answered from the chunks
+cached under its hashes, and a read that misses them fails rather than
+mixing two builds, the old manifest's sizes being no longer the files'. A version that is relied on goes under new keys, with a new
+manifest, so that a reader holding the old one is not broken, and so does a
+change of what a version lists (adding the planet, say).
 
 ### Japan
 
