@@ -964,6 +964,19 @@ are checked against them.
   and 5 km, and names N02 does not have (新宿駅 東南口, 新大阪駅 20番線ホーム,
   Tokyo Station), are left as they were, and GeoNames is still the anchor
   for them and for every other landmark.
+- **Names dressed up** (`loose_station_names`): 2,077 more of Overture's
+  station records are a station's name with notes after it or a line or
+  operator before it: 志津駅 (Shizu Sta.) (KS32), 丸ノ内線 新宿駅 (M08),
+  南郷7丁目駅 (Nango 7-chome Sta.) T14, 門田屋敷停留場, 県庁前電停, 富山車站,
+  阪急桜井駅. Without them, one within 1 km of a station of that name
+  (`LOOSE_KM`) is that station again and is left out; none is lowered as
+  a copy, the match being looser. The name with its notes is tried before
+  the name without its operator, since 名鉄名古屋駅 is a station of its own.
+  A note naming a railway is a closed one's station (飾磨駅 (国鉄),
+  児島駅 (下津井電鉄), 3 km and 0.7 km from today's) and is kept, and so is
+  what follows the name: 溝の口駅 西口, 上野駅11番線ホーム and
+  大宮駅埼京線ホーム are an exit and platforms. Before this, 岡本駅 (Okamoto
+  sta.) (HK11) came fourth for `岡本駅`, after N02's three.
 - Reading the copies: nearly all are pages named after a big station far
   from it. The doubtful ones are named after a station where there is none
   today (Meta's 臼井駅 in 嘉麻市, 柳沢駅 in 六戸町), where lowering does no

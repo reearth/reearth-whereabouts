@@ -198,6 +198,9 @@ _TRAILING = re.compile(r"\s*[(\[<（【［〈][^()\[\]<>（）【】［］〈〉
 # is lowered, not dropped, so that a record wrongly taken for one still
 # completes when typed in full.
 CONFIRM_KM = 3
+# A loosely named record (loose_station_names) is the station only nearer:
+# 鞍手駅 (国鉄), 3 km from N02's, is the old one.
+LOOSE_KM = 1.0
 COPY_KM = 5
 MIN_COPIES = 2
 STATION_NODES = {"train_station", "metro_station"}
@@ -578,16 +581,56 @@ class Stations:
         """None, "same" or "copy", for a record of another source."""
         if tier_node(record)[1] not in STATION_NODES:
             return None
+        country = record.get("country")
         k = anchor_key(record["name"], True)
-        points = self.points.get((record.get("country"), k)) if k else None
-        if not points:
+        points = self.points.get((country, k)) if k else None
+        if points:
+            d = min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points)
+            if d <= CONFIRM_KM:
+                return "same"
+            if d > COPY_KM:
+                return "copy"
             return None
-        d = min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points)
-        if d <= CONFIRM_KM:
-            return "same"
-        if d > COPY_KM:
-            return "copy"
+        # A name the stations have only once dressed up (loose_station_names)
+        # is the station again when it is near, and nothing otherwise: so
+        # loose a match lowers nothing as a copy.
+        for loose in loose_station_names(record["name"]):
+            points = self.points.get((country, anchor_key(loose, True)))
+            if points and min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points) <= LOOSE_KM:
+                return "same"
         return None
+
+
+# How other sources dress a station's name (Overture's, from OpenStreetMap
+# and Meta): 志津駅 (Shizu Sta.) (KS32), 門田屋敷停留場, 県庁前電停, 富山車站,
+# 丸ノ内線 新宿駅 (M08), 南郷7丁目駅 (Nango 7-chome Sta.) T14, 阪急桜井駅.
+_LOOSE_NOTES = re.compile(r"(?:\s*(?:[(（][^()（）]*[)）]|[A-Z]{1,2}\d{1,3}))+$")
+_LOOSE_TAIL = re.compile(r"(?:停留場|停留所|電停|車站)$")
+_LOOSE_LINE = re.compile(r"^\S*(?:線|鉄道|電鉄|地下鉄)\s+(?=\S)")
+# A note naming a railway is a closed one's station, as Wikipedia titles
+# them: 飾磨駅 (国鉄), 児島駅 (下津井電鉄), 秦野駅 (湘南軌道).
+_LOOSE_OLD = re.compile(r"国鉄|鉄道|電鉄|軌道")
+
+
+def loose_station_names(name):
+    """A station's name without the notes and line other sources put around
+    it, ending in 駅, and then without an operator in front too, as far as
+    there was something to take off; tried in that order, since 名鉄名古屋駅
+    is a station of its own. None for a closed railway's (_LOOSE_OLD). Only
+    what is around the name goes: 溝の口駅 西口 and 上野駅11番線ホーム are an
+    exit and a platform, not the station."""
+    notes = _LOOSE_NOTES.search(name.strip())
+    if notes and _LOOSE_OLD.search(notes.group()):
+        return []
+    s = _LOOSE_NOTES.sub("", name.strip())
+    s = _LOOSE_LINE.sub("", s)
+    s = _LOOSE_TAIL.sub("駅", s)
+    out = [s] if s != name else []
+    for prefix in OPERATOR_PREFIXES:
+        if s.startswith(prefix) and len(s) > len(prefix) + 1:
+            out.append(s[len(prefix):])
+            break
+    return [x for x in out if _STATION_TAIL.search(x.casefold())]
 
 
 def lines_column(record):
