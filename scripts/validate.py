@@ -119,14 +119,19 @@ def main():
         for d in source.get("datasets", []):
             if not any(d.get("license") in ids for ids in families.values()):
                 problems.append(f"{where}/source.json: dataset {d.get('dataset')} is {d.get('license')}, in no accepted family")
-        for required in ("README.md", "fetch.py", "normalize.py"):
+        # A postal or address source writes a corpus for pipeline/jp.py
+        # (corpus.py) rather than records, and has no sample of them.
+        corpus = set(source.get("kind", [])) <= {"postal", "address"}
+        for required in ("README.md", "fetch.py", "corpus.py" if corpus else "normalize.py"):
             if not (folder / required).is_file():
                 problems.append(f"{where}: {required} is missing")
         pdf = folder / "LICENSE.pdf"
         if not pdf.is_file() or pdf.read_bytes()[:5] != b"%PDF-":
             problems.append(f"{where}: LICENSE.pdf is missing or not a PDF")
         sample = folder / "sample.ndjson"
-        if not sample.is_file():
+        if corpus:
+            pass
+        elif not sample.is_file():
             problems.append(f"{where}: sample.ndjson is missing")
         else:
             for n, line in enumerate(sample.read_text(encoding="utf-8").splitlines(), 1):

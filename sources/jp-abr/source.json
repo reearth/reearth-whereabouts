@@ -1,0 +1,23 @@
+{
+  "id": "jp-abr",
+  "name": "アドレス・ベース・レジストリ（町字）",
+  "producer": "デジタル庁",
+  "website": "https://www.digital.go.jp/policies/base_registry_address",
+  "license": "LicenseRef-JP-PDL-1.0",
+  "license_url": "https://www.digital.go.jp/policies/base_registry_address_tos",
+  "attribution": "「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）",
+  "kind": [
+    "address"
+  ],
+  "coverage": [
+    "JP"
+  ],
+  "fetch": [
+    "https://data.address-br.digital.go.jp/mt_town_fullset/mt_town_fullset_all.csv.zip",
+    "https://data.address-br.digital.go.jp/mt_town_pos/pref/mt_town_pos_pref<NN>.csv.zip",
+    "https://data.address-br.digital.go.jp/mt_city_pos/mt_city_pos_all.csv.zip",
+    "https://www.digital.go.jp/policies/base_registry_address_tos"
+  ],
+  "update": "monthly",
+  "accessed": "2026-11-21"
+}

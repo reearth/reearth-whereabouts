@@ -5,7 +5,8 @@
     "Apache-2.0",
     "CDLA-Permissive-2.0",
     "LicenseRef-JP-GSToU-2.0",
-    "LicenseRef-JP-PDL-1.0"
+    "LicenseRef-JP-PDL-1.0",
+    "LicenseRef-JP-JapanPost-ZipCode"
   ],
   "odbl": ["ODbL-1.0"]
 }

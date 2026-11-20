@@ -1510,7 +1510,12 @@ commercial or not, with a credit line as the only obligation.
   nothing else of the terms restricts it, checked for that source: so far
   厚生労働省's food business permits, whose site also has a clause against
   commercial reuse of its articles and images
-  ([the reasoning and the pages](../sources/jp-mhlw-food/README.md#license-and-how-we-decided-it)).
+  ([the reasoning and the pages](../sources/jp-mhlw-food/README.md#license-and-how-we-decided-it)),
+  and デジタル庁's Address Base Registry, whose terms have no such clause
+  ([jp-abr](../sources/jp-abr/README.md#license)).
+- **Japan Post's postal code data** claims no copyright and may be freely
+  distributed, in no license's words: `LicenseRef-JP-JapanPost-ZipCode`
+  ([jp-postal](../sources/jp-postal/README.md#license)).
 - **ODbL** (OpenStreetMap, Overture Divisions) is accepted because it is kept
   in separate index files. Our reading of ODbL is that search results shown in
   an application are a Produced Work, which needs a credit line only, while the

@@ -1,0 +1,21 @@
+{
+  "id": "jp-postal",
+  "name": "郵便番号データ（日本郵便株式会社）",
+  "producer": "日本郵便株式会社",
+  "website": "https://www.post.japanpost.jp/zipcode/download.html",
+  "license": "LicenseRef-JP-JapanPost-ZipCode",
+  "license_url": "https://www.post.japanpost.jp/zipcode/dl/readme.html",
+  "attribution": "郵便番号データ（日本郵便株式会社）",
+  "kind": [
+    "postal"
+  ],
+  "coverage": [
+    "JP"
+  ],
+  "fetch": [
+    "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip",
+    "https://www.post.japanpost.jp/zipcode/dl/readme.html"
+  ],
+  "update": "monthly",
+  "accessed": "2026-11-21"
+}

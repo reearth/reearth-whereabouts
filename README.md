@@ -1190,11 +1190,11 @@ mixing two builds, the old manifest's sizes being no longer the files'. A versio
 manifest, so that a reader holding the old one is not broken, and so does a
 change of what a version lists (adding the planet, say).
 
-### Monthly POIs
+### Monthly POIs, postal codes and addresses
 
 The POIs are no longer versioned by hand. `.github/workflows/update-pois.yml`
 runs every Monday (and by hand), and rebuilds them when what they are made
-from has changed since the build served (`scripts/publish-pois.py
+from has changed since the build served (`scripts/publish.py pois
 --changed`: Overture's latest release, the month of 厚生労働省's permits, the
 国土数値情報 files `source.json` names, the tree of `pipeline/`, `sources/`
 and `indexes/pois-jp.json`). It fetches and normalizes every source of
@@ -1203,7 +1203,7 @@ and `indexes/pois-jp.json`). It fetches and normalizes every source of
 1. `scripts/check-pois.mjs` asks the build the queries of
    `scripts/pois-expect.json` (東京タワ, 新宿駅, 岡本駅, 開成高等学校,
    たらこスパ...) and stops if a first result is not the one expected;
-2. `scripts/publish-pois.py` uploads the files to `pois/<date>/`, never to be
+2. `scripts/publish.py pois` uploads the files to `pois/<date>/`, never to be
    rewritten, stops if a file is more than 15% larger or smaller than the
    one served, then replaces `pois/manifest.json`, the one object the Worker
    re-reads (within two minutes), with the build's manifest pointed at that
@@ -1235,11 +1235,26 @@ mkdir -p /tmp/mokuji-src && git -C ../mokuji archive $C | tar -x -C /tmp/mokuji-
 docker run --rm --platform linux/amd64 -v /tmp/mokuji-src:/src -w /src rust:1-bookworm cargo build --release -p mokuji-cli
 op run --env-file=.env.rclone -- rclone --config rclone.conf.example copyto /tmp/mokuji-src/target/release/mokuji r2:reearth-places/_private/tools/mokuji-${C:0:12}-linux-x86_64
 shasum -a 256 /tmp/mokuji-src/target/release/mokuji   # into tools.json
-``` The same publish runs from a working copy:
+```
+
+The same publish runs from a working copy:
 
 ```sh
-op run --env-file=.env.rclone -- python3 scripts/publish-pois.py --build build/pois --label "$(date -u +%F)"
+op run --env-file=.env.rclone -- python3 scripts/publish.py pois --build build/pois --label "$(date -u +%F)"
 ```
+
+`.github/workflows/update-jp.yml` does the same for the postal codes and
+addresses, each a job of its own on Mondays: `jp-postal` when Japan Post's
+table has a new Last-Modified, `jp-address` when the Address Base
+Registry's town master does, or when `pipeline/jp.py`, `mokuji.py`,
+`tools.json` or the source's folder changed. It fetches the source
+(`sources/jp-postal`, `sources/jp-abr`), builds with `pipeline/jp.py`, asks
+the build a few known queries (`scripts/check-jp.py`), and publishes with
+`scripts/publish.py jp-postal` or `jp-address` under `jp-postal/<date>/` and
+`jp-address/<date>/`, switching `jp-postal/manifest.json` and
+`jp-address/manifest.json` (JP_POSTAL_MANIFEST, JP_ADDRESS_MANIFEST). The
+census boundaries of `/v1/jp-reverse` change every five years and are still
+built by hand.
 
 ### Japan
 
