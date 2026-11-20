@@ -1,0 +1,131 @@
+name: Update POIs
+
+# Rebuilds the POI collection from its sources and publishes it when what it
+# is made from has changed: a new Overture release, a new month of
+# 厚生労働省's permits (made on the 15th), a new 国土数値情報 edition named in
+# source.json, or a change to the pipeline (scripts/publish-pois.py
+# --changed). Weekly, so a release is picked up within a week; by hand with
+# `force` to rebuild anyway.
+#
+# Nothing is uploaded unless the build answers scripts/pois-expect.json as
+# expected; nothing is served unless production passes scripts/smoke.mjs
+# after the switch, and the previous manifest is put back if it does not.
+# Either failure opens an issue.
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and publish even if no input changed
+        type: boolean
+        default: false
+
+concurrency:
+  group: update-pois
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  update:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    # The R2 keys (Object Read & Write on reearth-places alone) are the
+    # environment's, as CLOUDFLARE_API_TOKEN is for deploys.
+    environment: production
+    env:
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install rclone
+        run: sudo apt-get update -q && sudo apt-get install -y -q rclone && rclone version
+
+      - name: Anything new?
+        id: changed
+        run: |
+          if python3 scripts/publish-pois.py --changed; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ inputs.force }}" = "true" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing changed since the served build."
+          fi
+
+      # The mokuji CLI at pipeline/tools.json's commit, built by
+      # pipeline/mokuji.py from this checkout. While reearth/mokuji is
+      # private, MOKUJI_READ_TOKEN is a token that can read it.
+      - name: Pinned mokuji commit
+        if: steps.changed.outputs.build == 'true'
+        id: pin
+        run: echo "commit=$(python3 -c 'import json;print(json.load(open("pipeline/tools.json"))["mokuji"]["commit"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.changed.outputs.build == 'true'
+        with:
+          repository: reearth/mokuji
+          ref: ${{ steps.pin.outputs.commit }}
+          token: ${{ secrets.MOKUJI_READ_TOKEN }}
+          path: mokuji
+          fetch-depth: 0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.changed.outputs.build == 'true'
+        with:
+          path: work/tools
+          key: mokuji-${{ steps.pin.outputs.commit }}
+
+      - name: Fetch and normalize
+        if: steps.changed.outputs.build == 'true'
+        env:
+          MOKUJI_REPO: ${{ github.workspace }}/mokuji
+        run: |
+          set -eux
+          python3 -m venv work/venv && work/venv/bin/pip install -q duckdb
+          python3 sources/geonames/fetch.py --out work/geonames
+          python3 sources/geonames/normalize.py --dir work/geonames --out work/geonames/records.ndjson.gz
+          work/venv/bin/python sources/overture-places/fetch.py --out work/overture-places
+          python3 sources/overture-places/normalize.py --dir work/overture-places --out work/overture-places/records.ndjson.gz
+          for s in jp-ksj-n02 jp-ksj-facilities jp-mhlw-food; do
+            python3 sources/$s/fetch.py --out work/$s
+            python3 sources/$s/normalize.py --dir work/$s --out work/$s/records.ndjson.gz
+          done
+          df -h .
+
+      - name: Build
+        if: steps.changed.outputs.build == 'true'
+        env:
+          MOKUJI_REPO: ${{ github.workspace }}/mokuji
+        run: python3 pipeline/build.py indexes/pois-jp.json --out build/pois --work work
+
+      - name: Check answers
+        if: steps.changed.outputs.build == 'true'
+        run: node scripts/check-pois.mjs build/pois/manifest.json
+
+      - name: Publish
+        if: steps.changed.outputs.build == 'true'
+        run: python3 scripts/publish-pois.py --build build/pois --label "$(date -u +%F)"
+
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --title "Update POIs failed ($(date -u +%F))" \
+            --body "The scheduled POI update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is published before the checks pass; if it failed after the switch, pois/manifest.json was put back."

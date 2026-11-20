@@ -1081,13 +1081,13 @@ v3/countries/XX.mokuji     one file per country, for prefer=
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
-pois-v6/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near and the stations' source under pois_stations
-pois-v6/JP.mokuji          Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
-pois-v6/JP.near.mokuji     the near index for near=, 410 MiB
-pois-v6/sources.lock.json  what the POI build read
-pois-v6/attribution.json   credits for the datasets the POI build used
-pois-v5/…                  the previous POI version, kept for rolling back
-pois-v4/…                  the one before, to be deleted
+pois/manifest.json         the POI collection POIS_MANIFEST names (types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (since 2026-11-21)
+pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
+pois/<date>/JP.near.mokuji the near index for near=, 410 MiB
+pois/<date>/manifest.json  the build's own manifest; previous-manifest.json, the one it replaced
+pois/<date>/sources.lock.json, attribution.json  what the build read, and its credits
+pois-v6/…                  the same build as pois/2026-11-21, served until then under POIS_MANIFEST=pois-v6/manifest.json
+pois-v5/…, pois-v4/…       earlier POI versions, to be deleted
 jp-postal-v1/manifest.json the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal)
 jp-postal-v1/postal.mokuji Japan Post's table of 2026-10-30, 2.2 MB
 jp-address-v2/manifest.json the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy
@@ -1189,6 +1189,43 @@ cached under its hashes, and a read that misses them fails rather than
 mixing two builds, the old manifest's sizes being no longer the files'. A version that is relied on goes under new keys, with a new
 manifest, so that a reader holding the old one is not broken, and so does a
 change of what a version lists (adding the planet, say).
+
+### Monthly POIs
+
+The POIs are no longer versioned by hand. `.github/workflows/update-pois.yml`
+runs every Monday (and by hand), and rebuilds them when what they are made
+from has changed since the build served (`scripts/publish-pois.py
+--changed`: Overture's latest release, the month of 厚生労働省's permits, the
+国土数値情報 files `source.json` names, the tree of `pipeline/`, `sources/`
+and `indexes/pois-jp.json`). It fetches and normalizes every source of
+`pois-jp` and GeoNames for the anchors, builds, and then:
+
+1. `scripts/check-pois.mjs` asks the build the queries of
+   `scripts/pois-expect.json` (東京タワ, 新宿駅, 岡本駅, 開成高等学校,
+   たらこスパ...) and stops if a first result is not the one expected;
+2. `scripts/publish-pois.py` uploads the files to `pois/<date>/`, never to be
+   rewritten, stops if a file is more than 15% larger or smaller than the
+   one served, then replaces `pois/manifest.json`, the one object the Worker
+   re-reads (within two minutes), with the build's manifest pointed at that
+   folder, keeping the old one as `pois/<date>/previous-manifest.json`;
+3. two and a half minutes later, `scripts/smoke.mjs` asks production, and if
+   it fails the previous manifest is put back;
+4. dated folders beyond the three newest are deleted.
+
+A failure opens an issue. Rolling back by hand is copying a
+`previous-manifest.json`, or another folder's `manifest.json` with its paths
+prefixed by the folder, to `pois/manifest.json`; no deploy is needed.
+
+The workflow runs in the `production` environment and needs its secrets
+`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 token with Object Read &
+Write on reearth-places alone, which rclone reads as
+`RCLONE_CONFIG_R2_*`), and, while reearth/mokuji is private,
+`MOKUJI_READ_TOKEN`, a token that can read it, for the mokuji CLI the build
+compiles. The same publish runs from a working copy:
+
+```sh
+op run --env-file=.env.rclone -- python3 scripts/publish-pois.py --build build/pois --label "$(date -u +%F)"
+```
 
 ### Japan
 
