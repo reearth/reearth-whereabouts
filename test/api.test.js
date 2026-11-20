@@ -83,6 +83,54 @@ describe("remember", () => {
   });
 });
 
+describe("/files, JSON", () => {
+  it("serves a manifest whole, as JSON, cached briefly, and answers If-None-Match", async () => {
+    const res = await call("/files/fixtures/jp/address.manifest.json", { headers: { Range: "bytes=0-9" } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/^application\/json/);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const body = await res.json();
+    expect(body.jp_address_fuzzy.path).toBe("fuzzy.mokuji");
+    const etag = res.headers.get("ETag");
+    expect(etag).toMatch(/^"/);
+    const again = await call("/files/fixtures/jp/address.manifest.json", { headers: { "If-None-Match": etag } });
+    expect(again.status).toBe(304);
+  });
+
+  it("answers 404 for a missing one", async () => {
+    expect((await call("/files/fixtures/none.json")).status).toBe(404);
+  });
+});
+
+describe("/v1/datasets", () => {
+  it("lists each collection with its manifest, files and credits", async () => {
+    const res = await call("/v1/datasets");
+    expect(res.status).toBe(200);
+    const { datasets } = await res.json();
+    expect(datasets.map((d) => d.id)).toEqual(["places", "pois", "jp-postal", "jp-address"]);
+    const places = datasets[0];
+    expect(places.manifest).toBe("/files/fixtures/manifest.json");
+    expect(places.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
+    expect(places.files.filter((f) => f.role === "segment").map((f) => f.url)).toEqual([
+      "/files/fixtures/east.mokuji", "/files/fixtures/west.mokuji",
+    ]);
+    expect(places.files.find((f) => f.role === "planet").url).toBe("/files/fixtures/planet.mokuji");
+    expect(places.files.find((f) => f.role === "country")).toMatchObject({ country: "JP", url: "/files/fixtures/countries/JP.mokuji" });
+    expect(datasets[1].files.find((f) => f.role === "near")).toMatchObject({ country: "JP" });
+    const address = datasets[3];
+    expect(address.tokenizer).toBe("ja-address");
+    expect(address.files.map((f) => [f.role, f.url])).toEqual([
+      ["segment", "/files/fixtures/jp/address.mokuji"], ["fuzzy", "/files/fixtures/jp/fuzzy.mokuji"],
+    ]);
+    // Every file listed is there, at the length the manifest says.
+    for (const f of datasets.flatMap((d) => d.files)) {
+      const head = await call(f.url, { method: "HEAD" });
+      expect(head.headers.get("Content-Length")).toBe(String(f.length));
+    }
+  });
+});
+
 describe("/files", () => {
   it("answers 200 with the whole object when no range is asked", async () => {
     const res = await call("/files/fixtures/blob.bin");

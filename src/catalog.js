@@ -1,0 +1,148 @@
+// What a reader of the files themselves needs besides /files: the JSON
+// objects in the bucket, served as JSON and briefly cached since a manifest
+// can be rewritten, and GET /v1/datasets, which says which manifests the API
+// answers from and what files each lists.
+//
+// A mokuji file is immutable (a new build gets a new key), so /files serves
+// it in ranges, cached for a year (index.js). A manifest is not: it is the
+// one object that says which files make up a collection (MANIFEST.md), and
+// the Worker re-checks the ones it reads every minute (dataset.js). So JSON
+// objects are read whole, from R2 or an edge copy kept for JSON_TTL_S, and a
+// browser may keep one as long.
+
+import { credits, DatasetError, loadManifest, manifestDataset, openListed, resolveKey } from "./dataset.js";
+import { als, keep } from "./read.js";
+
+const JSON_TTL_S = 60;
+const JSON_ORIGIN = "https://places.reearth.land/__json/";
+const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
+
+/** Whether /files serves `key` as a JSON object rather than in ranges. */
+export function isJsonKey(key) {
+  return key.endsWith(".json");
+}
+
+/** GET /files/<key>.json: the object whole, as JSON, with its ETag. A Range
+ * header is ignored, as RFC 9110 lets a server do; If-None-Match is
+ * answered 304. */
+export async function jsonObject(request, env, key, cors, json) {
+  const cacheKey = `${JSON_ORIGIN}${encodeURIComponent(key)}`;
+  let cached = await caches.default.match(cacheKey);
+  if (!cached) {
+    const stats = als.getStore().stats;
+    const t0 = Date.now();
+    const obj = await env.reearth_places.get(key);
+    stats.r2meta += 1;
+    stats.r2metaMs += Date.now() - t0;
+    if (!obj) return json({ error: "not found" }, 404);
+    const text = await obj.text();
+    const etag = obj.httpEtag;
+    cached = new Response(text, { headers: { "Content-Type": "application/json; charset=utf-8", ETag: etag } });
+    keep(
+      caches.default.put(
+        cacheKey,
+        new Response(text, {
+          headers: { "Content-Type": "application/json; charset=utf-8", ETag: etag, "Cache-Control": `public, max-age=${JSON_TTL_S}` },
+        })
+      )
+    );
+  }
+  const etag = cached.headers.get("ETag");
+  const headers = {
+    ...cors,
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": `public, max-age=${JSON_TTL_S}`,
+    ETag: etag,
+  };
+  const match = request.headers.get("If-None-Match");
+  if (match && match.split(",").some((t) => t.trim() === etag || t.trim() === "*")) {
+    return new Response(null, { status: 304, headers });
+  }
+  const body = request.method === "HEAD" ? null : await cached.text();
+  return new Response(body, { headers });
+}
+
+/**
+ * Every file a manifest names, with the role it plays (MANIFEST.md, and the
+ * keys this repository's builds add beside `segments`), as /files URLs.
+ */
+export function listedFiles(manifestKey, manifest) {
+  const file = (role, entry, extra = {}) => ({
+    role,
+    ...extra,
+    url: `/files/${resolveKey(manifestKey, entry.path)}`,
+    length: entry.length,
+    content_hash: entry.content_hash,
+  });
+  return [
+    ...manifest.segments.map((s) => file("segment", s, s.region ? { countries: s.region.countries } : {})),
+    ...Object.entries(manifest.places_codes ?? {}).map(([scheme, e]) => file("codes", e, { scheme })),
+    ...(manifest.places_planet ? [file("planet", manifest.places_planet)] : []),
+    ...Object.entries(manifest.places_countries ?? {}).map(([country, e]) => file("country", e, { country })),
+    ...Object.entries(manifest.pois_near ?? {}).map(([country, e]) => file("near", e, { country })),
+    ...(manifest.jp_address_fuzzy ? [file("fuzzy", manifest.jp_address_fuzzy)] : []),
+  ];
+}
+
+// What the API answers from: the endpoint, and the variable naming its manifest.
+const DATASETS = [
+  { id: "places", endpoint: "/v1/autocomplete", env: "PLACES_MANIFEST" },
+  { id: "pois", endpoint: "/v1/autocomplete?types=poi", env: "POIS_MANIFEST", experimental: true },
+  { id: "jp-postal", endpoint: "/v1/jp-postal", env: "JP_POSTAL_MANIFEST" },
+  { id: "jp-address", endpoint: "/v1/jp-address", env: "JP_ADDRESS_MANIFEST" },
+];
+
+/**
+ * GET /v1/datasets: each collection the API answers from, its manifest and
+ * every file it lists as /files URLs, and the credits its files carry. A
+ * reader running mokuji.js starts here instead of from a key it knows.
+ *
+ * Credits come from the files' own metadata (SPEC.md §6), so each segment is
+ * opened, and a file listed beside the segments (the fuzzy address file) is
+ * too when it is credited apart. The answer is kept at the edge under the
+ * manifests' ETags, so a new manifest is a new answer.
+ */
+export async function datasets(request, env, json) {
+  const configured = DATASETS.filter((d) => env[d.env]);
+  const loaded = await Promise.all(configured.map((d) => loadManifest(env, env[d.env])));
+  const cacheKey = `${CATALOG_ORIGIN}${configured
+    .map((d, i) => `${d.id}=${encodeURIComponent(env[d.env])}@${encodeURIComponent(loaded[i].etag)}`)
+    .join("&")}`;
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return json(await cached.json(), 200, { "Cache-Control": `public, max-age=${JSON_TTL_S}` });
+
+  const out = await Promise.all(
+    configured.map(async (d, i) => {
+      const key = env[d.env];
+      const { manifest } = loaded[i];
+      const dataset = await manifestDataset(env, key, null);
+      const credited = credits(dataset);
+      if (manifest.jp_address_fuzzy) {
+        const fuzzy = await openListed(env, key, manifest.jp_address_fuzzy);
+        if (fuzzy.attribution) credited.attribution = [...new Set([...credited.attribution, fuzzy.attribution])];
+        if (fuzzy.license) credited.license = [...new Set([...credited.license, fuzzy.license])];
+      }
+      return {
+        id: d.id,
+        endpoint: d.endpoint,
+        ...(d.experimental ? { experimental: true } : {}),
+        manifest: `/files/${key}`,
+        generation: manifest.generation,
+        tokenizer: dataset.collection.segments[0]?.tokenizerId ?? null,
+        ...credited,
+        files: listedFiles(key, manifest),
+      };
+    })
+  ).catch((e) => {
+    if (e instanceof DatasetError) throw e;
+    throw new DatasetError(503, String(e?.message ?? e));
+  });
+  const body = { datasets: out };
+  keep(
+    caches.default.put(
+      cacheKey,
+      new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" } })
+    )
+  );
+  return json(body, 200, { "Cache-Control": `public, max-age=${JSON_TTL_S}` });
+}

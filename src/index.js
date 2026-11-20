@@ -4,7 +4,10 @@
 //
 //   GET /                     a page for trying the API in a browser (page.js)
 //   GET /files/<key>          the file itself, with Range support; what a
-//                             browser running mokuji.js reads directly
+//                             browser running mokuji.js reads directly;
+//                             JSON (manifests) whole, cached a minute
+//   GET /v1/datasets          the manifests the API answers from, and their
+//                             files as /files URLs (catalog.js)
 //   GET /v1/autocomplete      the mokuji reader run inside the Worker, over
 //                             the collection PLACES_MANIFEST names, and
 //                             with types=poi the one POIS_MANIFEST names
@@ -30,6 +33,7 @@ import { POI_EXACT_RATIO } from "./complete.js";
 import { recordDemand } from "./demand.js";
 import { cellSize, metres } from "./geohash.js";
 import { als, head, IMMUTABLE, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
+import { datasets, isJsonKey, jsonObject } from "./catalog.js";
 import { jpAddress, jpPostal } from "./jp.js";
 import { page } from "./page.js";
 import { warm } from "./warm.js";
@@ -72,6 +76,8 @@ function json(body, status, extra = {}) {
 }
 
 async function files(request, env, key) {
+  // A manifest can be rewritten, so JSON is served whole and briefly cached.
+  if (isJsonKey(key)) return jsonObject(request, env, key, CORS, json);
   const stats = als.getStore().stats;
   const meta = await head(env, key);
   if (!meta) return json({ error: "not found" }, 404);
@@ -469,6 +475,7 @@ async function route(request, env) {
     return files(request, env, key);
   }
   if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
+  if (url.pathname === "/v1/datasets") return datasets(request, env, json);
   if (url.pathname === "/v1/jp-postal") return jpPostal(url, env, json);
   if (url.pathname === "/v1/jp-address") return jpAddress(url, env, json);
   if (url.pathname === "/") return page(request);

@@ -683,6 +683,7 @@ const HTML = `<!doctype html>
     <a href="/v1/autocomplete?q=hnd"><code>/v1/autocomplete?q=hnd</code></a>
     <a href="/v1/autocomplete?q=%E6%9D%B1%E4%BA%AC%E3%82%BF&amp;countries=JP"><code>/v1/autocomplete?q=東京タ&amp;countries=JP</code></a>
     <a href="/v1/autocomplete?q=par&amp;limit=20"><code>?q=par&amp;limit=20</code></a>
+    <a href="/v1/datasets"><code>/v1/datasets</code></a>
     <a href="/v1/jp-postal?q=100-0001"><code>/v1/jp-postal?q=100-0001</code></a>
     <a href="/v1/jp-address?q=%E6%9D%B1%E4%BA%AC%E9%83%BD%E5%8D%83%E4%BB%A3%E7%94%B0%E5%8C%BA%E4%B8%B8%E3%81%AE%E5%86%851-9-1"><code>/v1/jp-address?q=東京都千代田区丸の内1-9-1</code></a>
   </nav>

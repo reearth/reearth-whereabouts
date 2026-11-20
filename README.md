@@ -697,11 +697,74 @@ is `within` 東京都千代田区, not `fuzzy` 丸の内. The towns are the regi
 not the residence-level addresses (`1丁目9番1号`), which mokuji
 demo/addresses builds per prefecture.
 
+### `GET /v1/datasets`
+
+The collections the API answers from, for a reader that reads the files
+itself: each one's endpoint, its manifest and every file the manifest
+lists, as [`/files`](#get-fileskey) URLs, and the credits the files carry.
+
+```json
+{
+  "datasets": [
+    {
+      "id": "jp-address",
+      "endpoint": "/v1/jp-address",
+      "manifest": "/files/jp-address-v2/manifest.json",
+      "generation": 2,
+      "tokenizer": "ja-address",
+      "attribution": ["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
+      "license": ["CC-BY-4.0"],
+      "files": [
+        { "role": "segment", "countries": ["JP"], "url": "/files/jp-address-v2/town.mokuji",
+          "length": 4703441, "content_hash": "sha2-256:e2432733…" },
+        { "role": "fuzzy", "url": "/files/jp-address-v2/fuzzy.mokuji",
+          "length": 17608103, "content_hash": "sha2-256:31ed9f3f…" }
+      ]
+    }
+  ]
+}
+```
+
+`id` is `places`, `pois` (marked `experimental`), `jp-postal` or
+`jp-address`. `role` is what the file is to its manifest: a `segment`, with
+the `countries` of its region if it has one, or a file listed beside the
+segments, which a collection of the segments does not read: `codes` (with
+its `scheme`, `iata`), the `planet`, a `country` file or a POI `near` file
+(with its `country`), the address `fuzzy` file. `tokenizer` is the
+segments'; a listed file says its own in its metadata. The answer is kept
+at the edge under the manifests' ETags and may be kept by a browser for a
+minute.
+
 ### `GET /files/<key>`
 
-The object itself, with `Range` support: 206 for a range, 416 for one past the
-end, 200 with the whole object when no range is asked. This is the path a
-browser running mokuji.js reads. `Cache-Control` is immutable.
+An object in the bucket, by its key (as `/v1/datasets` lists them).
+
+A mokuji file is served in ranges: 206 for a range, 416 for one past the
+end, 200 with the whole object when no range is asked. This is what a
+browser running mokuji.js reads. A file never changes under its key, so
+`Cache-Control` is immutable.
+
+A `.json` object, a manifest above all, is served whole, as
+`application/json`, with its ETag, whatever `Range` asks for, and
+`If-None-Match` is answered 304. A manifest is the one object that can be
+rewritten, so it is cached for a minute, at the edge and in the browser,
+not for good.
+
+```js
+import { MokujiCollection, MokujiIndex } from "@reearth/mokuji";
+
+const base = "https://places.reearth.land";
+const { datasets } = await (await fetch(`${base}/v1/datasets`)).json();
+const address = datasets.find((d) => d.id === "jp-address");
+const town = await MokujiIndex.open(base + address.files.find((f) => f.role === "segment").url);
+await town.lookup("東京都千代田区丸の内", 5);   // two range reads once open
+const fuzzy = await MokujiIndex.open(base + address.files.find((f) => f.role === "fuzzy").url);
+await fuzzy.search("千代田区丸の内", { any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" });
+```
+
+Each read is a request to the Worker, and each 64 KiB chunk it touches is
+kept in the edge cache, as the API's own reads are
+([How it reads](#how-it-reads)).
 
 ### `POST /v1/_warm`
 
