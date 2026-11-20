@@ -33,6 +33,8 @@ const { values, positionals } = parseArgs({
   options: {
     limit: { type: "string", default: "10" },
     "a-k": { type: "string", default: "50" },
+    // Stations spread out, as the Worker answers POIs (src/complete.js).
+    "spread-stations": { type: "boolean", default: false },
     scale: { type: "string" },
     far: { type: "string" },
     "far-scale": { type: "string" },
@@ -46,6 +48,7 @@ const { values, positionals } = parseArgs({
 const [manifestPath] = positionals;
 const limit = Number(values.limit);
 const nearOpts = {
+  ...(values["spread-stations"] ? { spreadStations: true } : {}),
   ...(values.scale ? { nearScale: Number(values.scale) } : {}),
   ...(values.far ? { nearFar: Number(values.far) } : {}),
   ...(values["far-scale"] ? { nearFarScale: Number(values["far-scale"]) } : {}),
@@ -151,7 +154,7 @@ async function everyMatch(q) {
 }
 
 const answer = (mode, q, point) => {
-  if (mode === "none") return complete(dataset, q, limit);
+  if (mode === "none") return complete(dataset, q, limit, values["spread-stations"] ? { spreadStations: true } : {});
   if (mode === "A") {
     return complete(dataset, q, Number(values["a-k"]), { near: point, nearIndex: false, ...nearOpts })
       .then((r) => ({ ...r, places: r.places.slice(0, limit) }));
@@ -232,7 +235,7 @@ for (const [city, q, expected] of FAMOUS) {
   const [lat, lon] = PLACES[city];
   memo = new Map();
   const r = await complete(dataset, q, limit, { near: { lat, lon }, ...nearOpts });
-  const none = await complete(dataset, q, limit);
+  const none = await complete(dataset, q, limit, values["spread-stations"] ? { spreadStations: true } : {});
   // Where near= puts the expected place, or, when the data has no record of
   // that name, the first result without near=.
   const target = none.places.find((p) => p.name === expected) ?? none.places[0];

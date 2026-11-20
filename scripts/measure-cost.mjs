@@ -29,7 +29,9 @@ const DELAY = 20;
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { legacy: { type: "boolean", default: false }, "no-memo": { type: "boolean", default: false },
-    "no-planet": { type: "boolean", default: false }, prefer: { type: "string" }, limit: { type: "string", default: "10" } },
+    "no-planet": { type: "boolean", default: false }, prefer: { type: "string" }, limit: { type: "string", default: "10" },
+    // Stations spread out, as the Worker answers POIs (src/complete.js).
+    "spread-stations": { type: "boolean", default: false } },
 });
 const [manifestPath, queriesPath] = positionals;
 const limit = Number(values.limit);
@@ -99,7 +101,8 @@ for (const pass of ["first", "second"]) {
     memo = new Map();
     const t0 = performance.now();
     dataset ??= await load(manifestPath, opener);
-    await (values.legacy ? legacy(dataset, q, limit) : complete(dataset, q, limit, { planet: !values["no-planet"], prefer: values.prefer ? values.prefer.split(",") : null }));
+    await (values.legacy ? legacy(dataset, q, limit) : complete(dataset, q, limit, { planet: !values["no-planet"], prefer: values.prefer ? values.prefer.split(",") : null,
+      spreadStations: values["spread-stations"] }));
     // Reads that waited for one another add DELAY each; what is left over is
     // the CPU time of decoding, well under DELAY per query.
     rounds.push(Math.floor((performance.now() - t0) / DELAY));

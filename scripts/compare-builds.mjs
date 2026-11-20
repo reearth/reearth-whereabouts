@@ -27,6 +27,9 @@ const { values, positionals } = main ? parseArgs({
     "exact-ratio": { type: "string" },
     "exact-ascii-min": { type: "string" },
     "no-codes": { type: "boolean", default: false },
+    // The new build answered with stations spread out, as the Worker
+    // answers POIs (src/complete.js, spreadStations).
+    "spread-stations": { type: "boolean", default: false },
   },
 }) : { values: {}, positionals: [] };
 const [oldPath, newPath, queriesPath] = positionals;
@@ -87,6 +90,7 @@ export async function load(manifestPath, opener = openFile) {
     country,
     near,
     nearListed: nearListed ?? null,
+    stationsSource: typeof manifest.pois_stations === "string" ? manifest.pois_stations : null,
     segmentFor: segmentsByCountry(manifest.segments),
     collection: new MokujiCollection(manifest, segments),
   };
@@ -127,7 +131,7 @@ if (main) {
     ...(values["exact-ascii-min"] ? { exactAsciiMin: Number(values["exact-ascii-min"]) } : {}) };
   const [a, b] = await Promise.all([
     values.before === "legacy" ? legacy(before, q, limit) : complete(before, q, limit, opts),
-    complete(after, q, limit, opts),
+    complete(after, q, limit, { ...opts, spreadStations: values["spread-stations"] }),
   ]);
     const k = (byKind[kind] ??= { queries: 0, top1Same: 0, top1Name: 0, overlap: 0, emptyBefore: 0, emptyAfter: 0, codeAt: {} });
     k.queries += 1;

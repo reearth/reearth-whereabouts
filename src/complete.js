@@ -174,20 +174,34 @@ export function parsePlace(payload, { code = false, idPrefix = null } = {}) {
     labels: parseLabels(labelsAt >= 0 ? cols[labelsAt] : undefined),
   };
   if (code && cols.length >= 7) place.country = cols[cols.length - 1] || null;
-  if (!code && cols.length === POI_COLUMNS) {
+  if (!code && cols.length >= POI_COLUMNS) {
     // A POI file (pipeline/pois.py): the place columns, with population
     // empty, then category, city and the attribution codes of the datasets
-    // the record came from.
+    // the record came from, and from pois-v6 a station's lines.
     place.category = cols[7] || null;
     place.city = cols[8] || null;
     place.codes = cols[9] ?? "";
+    place.lines = parseLines(cols[10]);
   }
   return place;
 }
 
 /** Payload columns of a POI file: the seven of a place file, then category,
- * city and attribution codes (pipeline/pois.py). */
+ * city and attribution codes (pipeline/pois.py); pois-v6 adds an eleventh,
+ * lines. */
 export const POI_COLUMNS = 10;
+
+/** A station's lines, `山手線␞東日本旅客鉄道␟京王線␞京王電鉄` (U+001F between
+ * lines, U+001E between a line and its operator), as
+ * `[{ name, operator }]`; null for a POI with none, or a file from before
+ * pois-v6. */
+export function parseLines(column) {
+  if (!column) return null;
+  return column.split("\x1f").map((s) => {
+    const [name, operator] = s.split("\x1e");
+    return { name, operator: operator || null };
+  });
+}
 
 const COMPACT_ID = /^[A-Za-z0-9_-]{22}$/;
 
@@ -350,8 +364,16 @@ export async function complete(dataset, q, limit, {
   nearPerCell = NEAR_PER_CELL,
   nearPrecisions = null,
   nearRing = NEAR_RING,
+  spreadStations: spreadAsked = false,
 } = {}) {
   const { collection } = dataset;
+  // Alternating stations with the rest (spreadStations) needs candidates of
+  // both, so twice as many are looked up and the list is cut after; only
+  // for a collection whose manifest names its stations (pois-v6).
+  const stationsPrefix = dataset.stationsSource ? `${dataset.stationsSource}:` : null;
+  const spread = spreadAsked && Boolean(stationsPrefix);
+  const asked = limit;
+  limit = spread ? Math.min(limit * SPREAD_FETCH, SPREAD_FETCH_MAX) : limit;
   const code = useCodes ? codePlace(dataset.codes, q.trim(), countries) : Promise.resolve(null);
   if (collection.segments.length === 0) {
     const found = await code;
@@ -472,11 +494,48 @@ export async function complete(dataset, q, limit, {
   const taken = new Set(airport ? same(airport) : []);
   const places = list.filter((p) => !same(p).some((k) => k && taken.has(k)));
   if (airport) places.splice(places.length && score(places[0]) >= score(airport) ? 1 : 0, 0, airport);
+  const shown = spread && !STATION_QUERY.test(normalized) ? spreadStations(places, stationsPrefix) : places;
   return {
     normalized,
     fromTable,
     planet: Boolean(planet),
     prefer: homes,
-    places: places.slice(0, limit).map(({ order, score: _, distance: __, ...rest }) => rest),
+    places: shown.slice(0, asked).map(({ order, score: _, distance: __, ...rest }) => rest),
   };
+}
+
+/** A query that asks for a station: then stations are not spread out. */
+const STATION_QUERY = /(?:駅|えき|station)$/;
+const SPREAD_FETCH = 2;
+const SPREAD_FETCH_MAX = 50;
+
+/**
+ * POIs with stations no more than every other one after the leading exact
+ * matches and the first result: from pois-v6 every station of 国土数値情報
+ * ranks by ridership, and a busy one comes before the landmarks of its
+ * prefix, so that `上野` was five stations (上野駅, 京成上野駅, 上野御徒町駅,
+ * 上野広小路駅, 上野毛駅) and 上野の森美術館 sixth or later. Each kind keeps its
+ * order; when one runs out the other follows. Not applied to a query ending
+ * in 駅 or "station", which asks for stations.
+ *
+ * The stations are the records whose id starts with `prefix`, the stations
+ * source's (`jp-ksj-n02:`, the manifest's pois_stations). Overture's station
+ * records (渋谷駅地下, 品川駅東口) are not spread: they would take the
+ * stations' turns above shops that outrank them.
+ */
+export function spreadStations(places, prefix) {
+  const isStation = (p) => Boolean(p.source?.startsWith(prefix));
+  let lead = 0;
+  while (lead < places.length && places[lead].match === "exact") lead++;
+  lead = Math.max(lead, Math.min(1, places.length));
+  const out = places.slice(0, lead);
+  const stations = places.slice(lead).filter(isStation);
+  const others = places.slice(lead).filter((p) => !isStation(p));
+  let station = !(out.length && isStation(out[out.length - 1]));
+  while (stations.length || others.length) {
+    const from = (station ? stations : others).length ? (station ? stations : others) : (station ? others : stations);
+    out.push(from.shift());
+    station = !station;
+  }
+  return out;
 }

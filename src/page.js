@@ -510,6 +510,7 @@ const SCRIPT = String.raw`
       if (p.note) meta.appendChild(el("span", null, p.note));
       if (p.country) meta.appendChild(el("span", null, p.country));
       if (p.type === "poi") meta.appendChild(el("span", null, [p.category, p.city].filter(Boolean).join(" · ") || "POI"));
+      if (p.lines) meta.appendChild(el("span", null, p.lines.map(function (l) { return l.name; }).join("・")));
       else if (p.segment) meta.appendChild(el("span", null, p.segment));
       if (p.population) meta.appendChild(el("span", null, "pop. " + p.population.toLocaleString("en")));
       li.appendChild(meta);

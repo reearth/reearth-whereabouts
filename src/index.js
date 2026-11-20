@@ -354,7 +354,8 @@ async function autocomplete(request, url, env) {
     // Near a point, POIs rank by rank and distance, from the near index
     // around it and the nationwide candidates (src/complete.js). Place names
     // only say how far they are.
-    poiDataset ? complete(poiDataset, q, limit, { countries, exactRatio: POI_EXACT_RATIO, near }) : null,
+    // Stations are spread out among the rest (src/complete.js, spreadStations).
+    poiDataset ? complete(poiDataset, q, limit, { countries, exactRatio: POI_EXACT_RATIO, near, spreadStations: true }) : null,
   ]);
   const first = r ?? poi;
   const normalized = r?.normalized ?? poi?.normalized ?? null;
@@ -393,6 +394,7 @@ async function autocomplete(request, url, env) {
     ...shown(p),
     category: p.category ?? null,
     city: p.city ?? null,
+    ...(p.lines ? { lines: p.lines } : {}),
     match: p.match,
     segment: p.segment,
   }));

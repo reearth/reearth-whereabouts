@@ -328,7 +328,10 @@ passes the answer cache and reads; `file=` answers are never kept.
 
 `types=poi` completes points of interest (shops, restaurants, stations,
 landmarks) instead of place names: for now the 2.6 million places of
-[Overture Maps Places](sources/overture-places/README.md) in Japan, from a
+[Overture Maps Places](sources/overture-places/README.md) in Japan, and
+from pois-v6 Japan's 9,043 railway stations from
+[国土数値情報](sources/jp-ksj-n02/README.md) (鉄道データ, ranked by its
+駅別乗降客数データ) in place of Overture's records of them, from a
 collection of their own (`POIS_MANIFEST`; built by `pipeline/pois.py`,
 [docs/datasets.md](docs/datasets.md#poi-indexes)). They are kept out of
 place-name completion, which stays the default, so that `セブン` or `渋` do not
@@ -367,14 +370,24 @@ as "POIs (beta, Japan)". Place names are not affected.
   `convenience_store`, `train_station`, `japanese_restaurant`), and `city`,
   the locality of its address as the source wrote it (`港区`, `大阪市北区`,
   sometimes romanized: `Sapporo`), or `null`. It has no `population`.
+- From pois-v6 a station of 国土数値情報 has `source`
+  `jp-ksj-n02:<code>` (the code is not stable across the data's yearly
+  editions), `category` `train_station`, `city` `null` (the data has no
+  address), and `lines`, the lines that stop there with the company running
+  each, as the data names them:
+  `[{ "name": "山手線", "operator": "東日本旅客鉄道" }, …]`. Other POIs have
+  no `lines`.
   `name` follows `lang` as for places, from the names the record has in
   `ja`, `en`, `ko` and Chinese; few records in Japan have them.
 - `attribution` and `license` are those of **the POIs returned**, not of
-  the whole file: Overture's credit always, then the credit of each dataset
-  the results came from, as Overture words it (`Data from Meta. Available
+  the whole file: Overture's credit when an Overture record is among them,
+  then the credit of each dataset the results came from, as Overture words it (`Data from Meta. Available
   under CDLA Permissive 2.0.`). A result from Foursquare adds Foursquare's
   copyright line and its NOTICE, under Apache-2.0; one from AllThePlaces adds
-  CC0-1.0. Show them with the results.
+  CC0-1.0. A station of 国土数値情報 adds 「国土数値情報（鉄道データ）」
+  （国土交通省）…を加工して作成 and, when its rank used the ridership, the
+  same for 駅別乗降客数データ, under CC-BY-4.0; an answer of stations alone
+  carries no Overture credit. Show them with the results.
 - `countries` filters POIs as it does places (only `JP` has any); `prefer`
   does not apply to them, since a POI file is one country's.
 - With `types=place,poi` both lookups run at once and the lists are merged:
@@ -397,6 +410,19 @@ libraries), 0.25 for a brand Wikidata knows (a chain), and 0.25 less for a
 company or contractor, a parking lot or a record with no category.
 Overture has not conflated its datasets in Japan (every record has one), so
 the number of sources says nothing and is not used.
+
+From pois-v6, stations come from 国土数値情報, whose 鉄道データ has every
+passenger station: Overture's station records near a station of their name
+are left out as the same station, and those far from every one of their
+name lowered as misplaced copies (`新大阪駅` in 墨田区). A station ranks at
+0.9 plus 1 for a landmark, plus 0.1 for every factor of ten of its
+ridership above 1,000 a day: `新宿駅` 2,243, `札幌駅` 2,124, a station
+without a number 1,900, so that `渋谷`, `札幌` or `横浜` start with the
+station. After the first result these stations take every other place, so
+that `上野` is 上野駅, 上野マルイ, 京成上野駅, 上野城 rather than five
+stations; a query ending in `駅` is answered by rank. Twice the limit is
+looked up for that, about half as many range reads again
+([Stations](docs/datasets.md#stations)).
 
 The landmark and facility bonus goes only where the category can be
 believed (from pois-v2): Meta's and Foursquare's categories earn it, but a
@@ -1036,7 +1062,7 @@ v3/countries/XX.mokuji     one file per country, for prefer=
 v3/sources.lock.json       what the build read
 v3/attribution.json        credits for the sources the build used
 v2/…                       the previous version, kept for rolling back
-pois-v5/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near
+pois-v5/manifest.json      the POI collection POIS_MANIFEST names today (types=poi), with the near index under pois_near (pois-v6 is built, not yet uploaded)
 pois-v5/JP.mokuji          Overture Places in Japan, 197 MiB, with JP as its region
 pois-v5/JP.near.mokuji     the near index for near=, 239 MiB
 pois-v5/sources.lock.json  what the POI build read
@@ -1069,10 +1095,19 @@ another category ([Named exclusions](docs/datasets.md#named-exclusions)),
 and adds `cover` to its `pois_near` entry, which a Worker before the commit
 that reads it ignores (it looks the near file up everywhere, as for
 pois-v4), and which a Worker that reads it does without for pois-v4; so
-either can be deployed first. Both files are under Wrangler's 300 MiB limit:
+either can be deployed first.
+pois-v6 adds 国土数値情報's stations and an eleventh payload column,
+`lines`. A Worker from before the commit that reads it takes an
+eleven-column payload for a place's and loses every POI's category, city
+and attribution codes, and with them the credits of the datasets returned:
+deploy that Worker before pointing `POIS_MANIFEST` at
+`pois-v6/manifest.json`. The Worker reads pois-v5 as before, so it can roll
+back. pois-v6's manifest also names its stations' source,
+`pois_stations`, which the Worker spreads out among the other POIs; a
+manifest without it is answered as before. Both files are under Wrangler's 300 MiB limit:
 
 ```sh
-V=pois-v5
+V=pois-v6
 for f in JP JP.near; do
   pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
     --content-type application/octet-stream --remote

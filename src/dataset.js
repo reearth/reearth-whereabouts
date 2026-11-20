@@ -186,6 +186,9 @@ export async function manifestDataset(env, key, countries) {
       // Their manifest entries, whose `cover` says where a near file has
       // nothing, so that it is not read there (complete.js, nearCovers).
       nearListed: manifest.pois_near ?? null,
+      // The source whose records are a country's stations (pipeline/pois.py
+      // "stations", from pois-v6), which POI answers spread out.
+      stationsSource: typeof manifest.pois_stations === "string" ? manifest.pois_stations : null,
       segmentFor: segmentsByCountry(manifest.segments),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),
@@ -309,14 +312,17 @@ export function credits(dataset) {
  * result carries the codes of the datasets it came from; the file's metadata
  * (`attrs`, SPEC.md §6) has each code's credit and license, as
  * `attribution.<code>` and `license.<code>`. Code `o`, Overture itself, is
- * every record's and comes first. A file without them answers with its own
- * credits, all of them.
+ * in the codes of every Overture record and comes first; from pois-v6 a
+ * result can be another source's (`n`, 国土数値情報's stations) and carry
+ * no `o`, and an answer of such results alone does not credit Overture. A
+ * file without codes answers with its own credits, all of them.
  */
 export function poiCredits(dataset, places) {
   const attrs = Object.assign({}, ...dataset.collection.segments.map((s) => s.meta?.attrs ?? {}));
   if (!Object.keys(attrs).some((k) => k.startsWith("attribution."))) return credits(dataset);
-  const codes = new Set(["o"]);
-  for (const p of places) for (const c of p.codes ?? "") codes.add(c);
+  const seen = new Set();
+  for (const p of places) for (const c of p.codes ?? "") seen.add(c);
+  const codes = [...seen].sort((a, b) => (a === "o" ? -1 : b === "o" ? 1 : 0));
   const attribution = [];
   const license = [];
   for (const c of codes) {

@@ -2,8 +2,8 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.js";
-import { forgetIsolate, parsePlace, resolveKey } from "../src/dataset.js";
-import { expandId, nearCovers, nearKeys } from "../src/complete.js";
+import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.js";
+import { expandId, nearCovers, nearKeys, spreadStations } from "../src/complete.js";
 import { cellSize, cellsAround, encode } from "../src/geohash.js";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { als, CHUNK, parseRange, remember } from "../src/read.js";
@@ -863,6 +863,48 @@ describe("helpers", () => {
     const po = (m, i) => ({ type: "poi", match: m, i });
     expect(mergeTypes([pl("exact", 1), pl("prefix", 2), pl("prefix", 3)], [po("exact", 1), po("prefix", 2)], 5))
       .toEqual([pl("exact", 1), po("exact", 1), pl("prefix", 2), po("prefix", 2), pl("prefix", 3)]);
+  });
+
+  it("reads a station's lines from pois-v6's eleventh column, and credits only the datasets returned", () => {
+    const station = "新宿駅\t139.699927\t35.689792\t\t2500\tjp-ksj-n02:003700\tja:\ttrain_station\t\tn\t"
+      + "京王線\x1e京王電鉄\x1f山手線\x1e東日本旅客鉄道";
+    // An id with a colon is written out already, whatever the file's prefix.
+    const p = parsePlace(station, { idPrefix: "overture-places:" });
+    expect(p).toMatchObject({ source: "jp-ksj-n02:003700", category: "train_station", codes: "n" });
+    expect(p.lines).toEqual([{ name: "京王線", operator: "京王電鉄" }, { name: "山手線", operator: "東日本旅客鉄道" }]);
+    // A POI without lines, in pois-v6 (an empty eleventh column) or before.
+    expect(parsePlace("ファミマ!!\t139.76\t35.66\t\t1204\tx\t\tconvenience_store\t\tao\t").lines).toBeNull();
+    expect(parsePlace("ファミマ!!\t139.76\t35.66\t\t1204\tx\t\tconvenience_store\t\tao").lines).toBeNull();
+
+    const attrs = {
+      "attribution.o": "Overture Maps Foundation, overturemaps.org", "license.o": "CDLA-Permissive-2.0",
+      "attribution.a": "Data from AllThePlaces. Available under CC0 1.0.", "license.a": "CC0-1.0",
+      "attribution.n": "「国土数値情報（鉄道データ）」（国土交通省）を加工して作成", "license.n": "CC-BY-4.0",
+    };
+    const dataset = { collection: { segments: [{ meta: { attrs } }] } };
+    expect(poiCredits(dataset, [{ codes: "n" }])).toEqual({ attribution: [attrs["attribution.n"]], license: ["CC-BY-4.0"] });
+    // Overture's own credit first, whatever the order of the results.
+    expect(poiCredits(dataset, [{ codes: "n" }, { codes: "ao" }]).attribution)
+      .toEqual([attrs["attribution.o"], attrs["attribution.n"], attrs["attribution.a"]]);
+  });
+
+  it("spreads 国土数値情報's stations among the other POIs after the first", () => {
+    const st = (name, match = "prefix") => ({ name, match, source: `jp-ksj-n02:${name}`, category: "train_station" });
+    const po = (name, match = "prefix", category = "museum") => ({ name, match, source: `overture-places:${name}`, category });
+    const names = (list) => spreadStations(list, "jp-ksj-n02:").map((p) => p.name);
+    // 上野: the busy stations all came before the landmarks.
+    expect(names([st("上野駅"), st("京成上野駅"), st("上野御徒町駅"), po("上野マルイ"), po("上野城")]))
+      .toEqual(["上野駅", "上野マルイ", "京成上野駅", "上野城", "上野御徒町駅"]);
+    // Leading exact matches stay where they are, stations or not.
+    expect(names([st("A", "exact"), st("B", "exact"), st("C"), st("D"), po("x")])).toEqual(["A", "B", "x", "C", "D"]);
+    // Overture's station records are not spread: they compete by rank.
+    expect(names([st("渋谷駅"), po("渋谷駅地下", "prefix", "train_station"), po("渋谷マルイ")]))
+      .toEqual(["渋谷駅", "渋谷駅地下", "渋谷マルイ"]);
+    // A first result that is not a station keeps its place; nothing else
+    // to spread among leaves the order as it was.
+    expect(names([po("a"), st("S"), po("b")])).toEqual(["a", "S", "b"]);
+    expect(names([st("S1"), st("S2")])).toEqual(["S1", "S2"]);
+    expect(spreadStations([], "jp-ksj-n02:")).toEqual([]);
   });
 
   it("reads Chinese by script, then region, and plain zh as Simplified", () => {
