@@ -1088,12 +1088,12 @@ pois/<date>/manifest.json  the build's own manifest; previous-manifest.json, the
 pois/<date>/sources.lock.json, attribution.json  what the build read, and its credits
 pois-v6/…                  the same build as pois/2026-11-21, served until then under POIS_MANIFEST=pois-v6/manifest.json
 pois-v5/…, pois-v4/…       earlier POI versions, to be deleted
-jp-postal-v1/manifest.json the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal)
-jp-postal-v1/postal.mokuji Japan Post's table of 2026-10-30, 2.2 MB
-jp-address-v2/manifest.json the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy
-jp-address-v2/town.mokuji  the Address Base Registry's towns and municipalities of 2026-11-15, 4.7 MB
-jp-address-v2/fuzzy.mokuji the same as bigrams, for the fuzzy search, 17.6 MB
-jp-address-v1/…            the towns alone, kept for rolling back
+jp-postal/manifest.json    the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal), into one dated folder, with build_inputs (since 2026-11-20)
+jp-postal/<date>/postal.mokuji  Japan Post's table (2026-10-30 in the first), 2.2 MB
+jp-address/manifest.json   the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy (since 2026-11-20)
+jp-address/<date>/town.mokuji   the Address Base Registry's towns and municipalities (2026-11-20 in the first), 4.7 MB
+jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 MB
+jp-postal-v1/…, jp-address-v2/…, jp-address-v1/…  built in mokuji's demos and served until 2026-11-20, to be deleted
 jp-reverse-v2/manifest.json the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse)
 jp-reverse-v2/chome.mokuji the census's 2020 small areas, the 1 m edition, with the registry's names, 93.3 MB
 jp-reverse-v1/…            the census's names alone, kept for rolling back
@@ -1258,11 +1258,14 @@ built by hand.
 
 ### Japan
 
-The postal and address files are built in the mokuji repository, from the
-corpora of its demos, and copied here with a manifest of one segment each,
-with JP as its region; each file records the hashes, URLs and dates of what
-it was built from (`mokuji info`). Versions are numbered apart from the
-place names', as the POIs' are.
+The postal and address files are built here since 2026-11-20
+(`pipeline/jp.py`, from `sources/jp-postal` and `sources/jp-abr`, weekly by
+`update-jp.yml`; above, "Monthly POIs, postal codes and addresses"). Before
+that they were built in the mokuji repository, from the corpora of its
+demos, which the sources' `corpus.py` copy, and copied here with a manifest
+of one segment each, with JP as its region; each file records the hashes,
+URLs and dates of what it was built from (`mokuji info`). The `jp-reverse`
+file still is:
 
 - `jp-postal-v1/postal.mokuji` is demo/postal's `postal.mokuji`
   (`corpus.py --ken-all`, Japan Post's `utf_ken_all.zip` of 2026-10-30),

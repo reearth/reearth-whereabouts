@@ -7,9 +7,11 @@ for rolling back. Overture Places, for Japan, and the `pois-jp` index have
 built pois-v1 to pois-v6 ([POI indexes](#poi-indexes)); pois-v6 adds
 国土数値情報's railway stations (N02), ranked by their ridership (S12),
 with their municipalities (N03) ([Stations](#stations)). pois-v6 is
-served, and pois-v5 kept. Japan's postal codes and addresses are served too, but
-built in the mokuji repository rather than from a source folder here
-(README.md, "Japan"). The other sources in [First sources](#first-sources)
+served, and pois-v5 kept. Japan's postal codes and addresses are served too, built
+from `sources/jp-postal` and `sources/jp-abr` by `pipeline/jp.py` rather than
+as indexes of records (README.md, "Japan"), and the POIs, postal codes and
+addresses are rebuilt weekly when their sources change (README.md, "Monthly
+POIs, postal codes and addresses"). The other sources in [First sources](#first-sources)
 are still proposals.
 
 Re:Earth Places builds its search indexes from open data. This document fixes
