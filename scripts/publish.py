@@ -53,6 +53,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -79,9 +80,19 @@ def remote_json(key):
 
 
 def get(url):
+    """A page's text. A 429 or 5xx is tried again after the wait asked
+    (Retry-After), or a growing one, as sources/overture-places/fetch.py does:
+    Overture's catalog answered 429 on 2026-11-24."""
     req = urllib.request.Request(url, headers={"User-Agent": "reearth-places update"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read().decode("utf-8", errors="replace")
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            if attempt == 4 or not (e.code == 429 or e.code >= 500):
+                raise
+            wait = e.headers.get("Retry-After", "")
+            time.sleep(min(int(wait) if wait.isdigit() else 15 * 2 ** attempt, 300))
 
 
 KSJ_SOURCES = ("jp-ksj-n02", "jp-ksj-facilities")
