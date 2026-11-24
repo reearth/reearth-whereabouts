@@ -19,8 +19,9 @@ const JSON_ORIGIN = "https://places.reearth.land/__json/";
 const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
 // What a catalog answer holds, in its cache key with the manifests' ETags:
 // bumped when a Worker answers with other fields, or the edge serves the
-// old shape for a day (2: about, sources, query, the fuzzy file's search).
-const CATALOG_SHAPE = 2;
+// old shape for a day (2: about, sources, query, the fuzzy file's search;
+// 3: no experimental).
+const CATALOG_SHAPE = 3;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
 export function isJsonKey(key) {
