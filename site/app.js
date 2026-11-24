@@ -226,6 +226,38 @@ const UPDATES_JA = {
   "jp-reverse": "手動、国勢調査ごと（5年ごと）",
 };
 
+// Bytes as a person reads them, in decimal units as the downloader's sizes.
+function size(bytes) {
+  const [n, unit] = bytes >= 1e9 ? [bytes / 1e9, "GB"] : bytes >= 1e6 ? [bytes / 1e6, "MB"] : [bytes / 1e3, "kB"];
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${unit}`;
+}
+
+// The downloader's line for one dataset (scripts/download.sh), which saves
+// its files with the manifest and checks them, ready to search offline.
+const BASE = API || location.origin;
+const downloadCommand = (id) => `curl -fsSL ${BASE}/download.sh | sh -s -- ${id}`;
+
+// A dataset of a file or two links them as well, for a page that reads one
+// directly; one of many files (places' 260) is fetched with the command.
+const LINKED_FILES = 2;
+
+function downloads(d) {
+  const files = d.files ?? [];
+  const total = files.reduce((n, f) => n + f.length, 0);
+  const links =
+    files.length <= LINKED_FILES
+      ? files
+          .map(
+            (f) =>
+              `<a class="file" href="${escape(BASE + f.url)}" download>${escape(f.url.split("/").pop())}</a> <span class="size">${escape(size(f.length))}</span>`,
+          )
+          .join("<br>")
+      : "";
+  return `<span class="size">${escape(size(total))}</span>
+    <button type="button" class="copy" data-copy="${escape(d.id)}">${escape(t("Copy the command", "コマンドをコピー"))}</button>
+    ${links ? `<span class="files">${links}</span>` : ""}`;
+}
+
 async function catalog() {
   try {
     const { datasets } = await (await fetch(`${API}/v1/datasets`)).json();
@@ -237,6 +269,7 @@ async function catalog() {
           <td><span class="id">${escape(d.id)}</span><span class="endpoint">${escape(d.endpoint)}</span></td>
           <td>${escape(lang() === "ja" ? ABOUT_JA[d.id] ?? d.about : d.about)}</td>
           <td>${example ? `<button type="button" class="try" data-id="${escape(d.id)}">${escape(label)}</button>` : ""}</td>
+          <td class="download">${downloads(d)}</td>
           <td class="updated">${escape(lang() === "ja" ? UPDATES_JA[d.id] ?? d.updates : d.updates)}${d.built ? `<br>${escape(t("built", "作成"))} ${escape(d.built)}` : ""}</td>
         </tr>`;
       })
@@ -247,10 +280,25 @@ async function catalog() {
     const seen = new Set(datasets.flatMap((d) => d.attribution.flatMap((a) => a.split("; "))));
     $("sources").innerHTML = [...seen].map((a) => `<li>${escape(a)}</li>`).join("");
   } catch {
-    $("dataset-rows").innerHTML = `<tr><td colspan="4">${escape(t("The catalog could not be reached.", "カタログに接続できませんでした。"))}</td></tr>`;
+    $("dataset-rows").innerHTML = `<tr><td colspan="5">${escape(t("The catalog could not be reached.", "カタログに接続できませんでした。"))}</td></tr>`;
   }
 }
 
+// The command is copied, and the button says so for a moment; where the
+// clipboard is refused, the command is shown in its place to copy by hand.
+$("dataset-rows").addEventListener("click", async (e) => {
+  const button = e.target.closest("button[data-copy]");
+  if (!button) return;
+  const command = downloadCommand(button.dataset.copy);
+  try {
+    await navigator.clipboard.writeText(command);
+    const label = button.textContent;
+    button.textContent = t("Copied", "コピーしました");
+    setTimeout(() => (button.textContent = label), 1500);
+  } catch {
+    button.outerHTML = `<code class="command">${escape(command)}</code>`;
+  }
+});
 $("dataset-rows").addEventListener("click", (e) => {
   const button = e.target.closest("button[data-id]");
   if (!button) return;

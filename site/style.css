@@ -326,6 +326,42 @@ html[data-lang="ja"] .hero h1 {
 .dataset-table .try:hover {
   text-decoration: underline;
 }
+/* Downloading is not trying: in the ink, not the accent. */
+.dataset-table .download {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.dataset-table .download .size {
+  color: var(--ink-dim);
+}
+.dataset-table .copy {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  margin-top: 2px;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.2s ease;
+}
+.dataset-table .copy:hover,
+.dataset-table .copy:focus-visible {
+  text-decoration-color: currentColor;
+}
+.dataset-table .files {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+.dataset-table .command {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .dataset-table .updated {
   color: var(--ink-dim);
   font-size: 0.9rem;
