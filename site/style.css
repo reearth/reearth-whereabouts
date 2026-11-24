@@ -11,6 +11,7 @@
   --pin-soft: rgba(13, 122, 104, 0.1);
   --code-bg: #efece4;
   --font: "IBM Plex Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   color-scheme: light;
 }
@@ -46,6 +47,13 @@ body {
   color: var(--ink);
   font: 16px/1.65 var(--font);
   -webkit-font-smoothing: antialiased;
+  /* No last line of one short word. */
+  text-wrap: pretty;
+}
+/* Japanese breaks between phrases (表示します。 whole, not 表示しま / す。),
+   where the browser can tell them; elsewhere it breaks as before. */
+:lang(ja) {
+  word-break: auto-phrase;
 }
 a {
   color: inherit;
@@ -136,12 +144,21 @@ h2 {
   font-weight: 600;
   font-size: 0.9rem;
 }
+/* The headline alone in a mincho, the page's one change of face. */
 .hero h1 {
+  font-family: var(--display);
+  font-weight: 700;
   font-size: clamp(2rem, 4vw, 2.9rem);
+  line-height: 1.3;
   letter-spacing: -0.01em;
+  /* English lines of even length, no word left alone on the last. */
+  text-wrap: balance;
 }
+/* A mincho's kana are smaller than its kanji and stand apart at full width;
+   Shippori Mincho B1 as Google Fonts serves it has no palt to set them by
+   their own widths, so the line is drawn in by tracking. */
 html[data-lang="ja"] .hero h1 {
-  letter-spacing: 0.02em;
+  letter-spacing: -0.04em;
 }
 /* A Japanese headline breaks between its phrases, not inside a word. */
 .hero h1 .line {

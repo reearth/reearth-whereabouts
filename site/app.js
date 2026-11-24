@@ -28,7 +28,12 @@ let marker = null;
 if (window.maplibregl) {
   map = new maplibregl.Map({
     container: "map",
-    style: `https://tiles.openfreemap.org/styles/${dark ? "dark" : "positron"}`,
+    // Re:Earth Papers' rendering of the Protomaps basemap, with its labels.
+    style: {
+      version: 8,
+      sources: { papers: { type: "raster", url: `https://papers.reearth.land/styles/protomaps-${dark ? "dark" : "light"}/tilejson.json`, tileSize: 512 } },
+      layers: [{ id: "papers", type: "raster", source: "papers" }],
+    },
     center: [139.7454, 35.6586],
     zoom: 11,
     attributionControl: { compact: true },
@@ -41,6 +46,16 @@ if (window.maplibregl) {
     map.addLayer({ id: "area-line", type: "line", source: "area", paint: { "line-color": pin, "line-width": 2 } });
   });
   map.on("click", (e) => reverse(e.lngLat.lat, e.lngLat.lng));
+  // MapLibre opens a compact credit at first and folds it on the first drag;
+  // on a phone it covers too much of the map for that, so it starts folded,
+  // its (i) button opening it.
+  if (matchMedia("(max-width: 640px)").matches) {
+    map.once("idle", () => {
+      const credit = map.getContainer().querySelector(".maplibregl-ctrl-attrib.maplibregl-compact");
+      credit?.removeAttribute("open");
+      credit?.classList.remove("maplibregl-compact-show");
+    });
+  }
 }
 
 function pinAt(lat, lon) {
