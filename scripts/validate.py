@@ -130,7 +130,9 @@ def main():
         if not pdf.is_file() or pdf.read_bytes()[:5] != b"%PDF-":
             problems.append(f"{where}: LICENSE.pdf is missing or not a PDF")
         sample = folder / "sample.ndjson"
-        if corpus:
+        # A source of names alone (kind names) writes records with no
+        # place, under the ids of the source it names, and has no sample.
+        if corpus or source.get("kind") == ["names"]:
             pass
         elif not sample.is_file():
             problems.append(f"{where}: sample.ndjson is missing")

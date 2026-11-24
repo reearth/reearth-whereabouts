@@ -86,7 +86,7 @@ LANDMARK = {
 }
 FACILITY = {
     "park", "hotel", "resort", "hospital", "place_of_worship", "historic_site", "memorial_site",
-    "bus_station", "town_hall", "library", "onsen", "hot_springs", "mountain", "beach", "lake",
+    "bus_station", "town_hall", "library", "onsen", "hot_springs", "mountain", "beach", "lake", "river",
     "waterfall", "island", "botanical_garden", "movie_theater", "theatre_venue", "event_venue",
     "visitor_center", "lighthouse", "garden",
 }
@@ -164,6 +164,7 @@ HEADS = {
     "mountain": "山 岳 峰 峠 丘 高原 mt. mount",
     "beach": "浜 海岸 ビーチ 海水浴場 渚 浦 磯 岬 beach",
     "lake": "湖 池 沼 ダム 潟 lake pond",
+    "river": "川 河 江 river",
     "waterfall": "滝 falls waterfall",
     "island": "島 嶋 island",
     "botanical_garden": "植物園 ガーデン 園 庭園 garden",
@@ -328,7 +329,7 @@ def tier_bonus(record, code, chains=None, copy=False):
         return 0.0, f"{t}, category alone"
     if t == "landmark" and chains is not None and chains.branch(record, node):
         return 0.0, f"{t}, a chain's branch"
-    if t == "landmark" and copy:
+    if copy:
         return TIER["low"], f"{t}, misplaced copy"
     return TIER[t], t
 
@@ -652,6 +653,8 @@ _SPECIALTY = ["education", "place_of_learning", "specialty_school"]
 _COLLEGE = ["education", "place_of_learning", "college_university"]
 _TOWN_HALL = ["community_and_government", "government_office", "town_hall"]
 _COMMUNITY = ["community_and_government", "social_or_community_service", "community_center"]
+_LAND = ["geographic_entities", "land_feature"]
+_WATER = ["geographic_entities", "water_feature"]
 FACILITY_KINDS = {
     "P29-16001": _SCHOOL + ["elementary_school"],    # 小学校
     "P29-16002": _SCHOOL + ["middle_school"],        # 中学校
@@ -667,6 +670,25 @@ FACILITY_KINDS = {
     "P29-16015": _SPECIALTY,                         # 各種学校
     "P29-16016": _SPECIALTY + ["vocational_and_technical_school"],  # 専修学校
     "S.AIRP": ["travel_and_transportation", "air_transport_facility_or_service", "airport"],  # GeoNames' airports
+    # GeoNames' natural features (NATURAL_FEATURES), as Overture's nodes for them.
+    "T.MT": _LAND + ["mountain"],                    # 山
+    "T.PK": _LAND + ["mountain"],                    # 峰
+    "T.VLC": _LAND + ["mountain"],                   # 火山
+    "T.HLL": _LAND + ["mountain"],                   # 丘、低い山
+    "T.MTS": _LAND + ["mountain"],                   # 連峰
+    "T.PLAT": _LAND + ["mountain"],                  # 高原
+    "T.PASS": _LAND + ["mountain"],                  # 峠
+    "T.ISL": _LAND + ["island"],                     # 島
+    "T.ISLS": _LAND + ["island"],                    # 諸島
+    "T.BCH": _LAND + ["beach"],                      # 浜
+    "H.STM": _WATER + ["river"],                     # 川
+    "H.LK": _WATER + ["lake"],                       # 湖
+    "H.LKS": _WATER + ["lake"],                      # 湖群
+    "H.PND": _WATER + ["lake"],                      # 池
+    "H.RSV": _WATER + ["lake"],                      # 貯水池
+    "H.LGN": _WATER + ["lake"],                      # 潟
+    "H.FLLS": _WATER + ["waterfall"],                # 滝
+    "H.SPNT": _WATER + ["hot_springs"],              # 温泉
     "P05-1": _TOWN_HALL,                             # 本庁
     "P05-2": _TOWN_HALL,                             # 支所・出張所・連絡所
     "P05-3": ["community_and_government", "government_office"],     # その他の行政サービス施設
@@ -679,6 +701,26 @@ FACILITY_KINDS = {
 # of its name (札幌市役所観光文化局スポーツ部東区体育館 as an amusement park,
 # Overture 2026-11-18.0) kept from coming first as an exact match.
 FACILITY_LANDMARKS = {"P05-1"}
+# GeoNames' mountains, rivers, lakes, islands, waterfalls, hot springs and
+# beaches, landmarks too: the places 富士山, 利根川 and 琵琶湖 mean. Overture
+# has them as Meta's pages, a mountain at 0.5 below a museum and scattered
+# (富士山 at 30 points, the summit's at 0.39 confidence, others in 渋谷区 and
+# 大阪市), so that 富士山 typed in full found the radar dome museum and the
+# station first and no mountain at all. A feature with no Japanese name
+# (Tone Gawa alone) is left out: Japan's POIs are found by Japanese names.
+NATURAL_FEATURES = {code for code, path in FACILITY_KINDS.items() if path[0] == "geographic_entities"}
+FACILITY_LANDMARKS |= NATURAL_FEATURES
+# How well known a natural feature is, for namesakes to come in that order:
+# its Wikipedia articles, as Wikidata counts them (`importance.sitelinks`,
+# sources/wikidata-geonames). GeoNames has 高尾山 at nine places, and 東京's
+# came after five others: they were one rank, in file order. The confidence
+# goes from NATURAL_CONFIDENCE (no article) up NATURAL_FAME for every
+# factor of ten of articles, to NATURAL_CONFIDENCE_MAX: 高尾山 in 八王子市
+# (23 articles) at 0.85 and a namesake with one at 0.77
+# (docs/datasets.md, "Natural features").
+NATURAL_CONFIDENCE = 0.75
+NATURAL_FAME = 0.07
+NATURAL_CONFIDENCE_MAX = 0.95
 _JA = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 # As sure of a facility as of a station (STATION_CONFIDENCE): the authority
 # that lists it says it is there.
@@ -701,6 +743,12 @@ def as_facility(record):
     out = {**record, "category": path[-1], "category_path": path, "confidence": FACILITY_CONFIDENCE}
     if record.get("category") in FACILITY_LANDMARKS:
         out["landmark"] = True
+    if record.get("category") in NATURAL_FEATURES:
+        links = (record.get("importance") or {}).get("sitelinks", 0)
+        out["confidence"] = min(NATURAL_CONFIDENCE_MAX, NATURAL_CONFIDENCE + NATURAL_FAME * math.log10(1 + links))
+    if record.get("category") in NATURAL_FEATURES and not any(
+            n.get("lang") == "ja" and _JA.search(n["name"]) for n in [{"name": record["name"], "lang": "ja"}, *record["names"]]):
+        out["unnamed"] = True
     # GeoNames names a Japanese airport in English (Tokyo International
     # Airport); it is shown by its first Japanese name in kanji or kana
     # (東京国際空港), and found by all of them (羽田空港).
@@ -731,12 +779,20 @@ class Facilities:
         # The names of the kinds whose every place the facilities have
         # (FACILITY_COPIES), for a record far from all of them to be a copy.
         self.complete = set()
+        # The names of natural features (NATURAL_FEATURES): a record of one
+        # far from all of them that is no natural feature itself is a copy
+        # (Meta's 華厳の滝, a historic site in 日光市's town 10 km from the
+        # falls, which came first as the name shown). One that is a natural
+        # feature is not: GeoNames lacks namesakes (高尾山 in 徳島県).
+        self.natural = set()
         for r in records:
             # Every name: Overture's 麻布小学校 is P29's 港区立麻布小学校.
             for name in {fold(n["name"]) for n in r["names"]}:
                 self.points.setdefault((r["country"], name), []).append((r["lat"], r["lon"]))
                 if r.get("category") in FACILITY_COPIES:
                     self.complete.add((r["country"], name))
+                if r["category_path"][0] == "geographic_entities":
+                    self.natural.add((r["country"], name))
 
     def check(self, record):
         """None, "same" or "copy", for a record of another source: "copy"
@@ -750,6 +806,8 @@ class Facilities:
         if d <= FACILITY_KM:
             return "same"
         if d > COPY_KM and key in self.complete:
+            return "copy"
+        if d > COPY_KM and key in self.natural and category_path(record)[:1] != ["geographic_entities"]:
             return "copy"
         return None
 
@@ -987,6 +1045,12 @@ def build(definition, args, binary, mokuji_info, sources):
     source_categories = {sid: set(cats) for sid, cats in definition.get("source_categories", {}).items()}
     if unknown := facility_sources - datasets_of.keys():
         sys.exit(f"facilities: {sorted(unknown)} not among the index's sources")
+    # Sources of names alone, and the source whose records they name
+    # (Wikidata's Japanese names for GeoNames' features): read before the
+    # rest, added to those records by id, and credited on them.
+    name_sources = definition.get("names", {})
+    if unknown := (set(name_sources) | set(name_sources.values())) - datasets_of.keys():
+        sys.exit(f"names: {sorted(unknown)} not among the index's sources")
     supplement_sources = definition.get("supplements", [])
     if unknown := set(supplement_sources) - datasets_of.keys():
         sys.exit(f"supplements: {sorted(unknown)} not among the index's sources")
@@ -1011,17 +1075,44 @@ def build(definition, args, binary, mokuji_info, sources):
     id_prefix = f"{sources[0]['id']}:" if definition.get("compact_ids") else None
     counts = Counter()
 
+    # The names each names source gives, by the id of the record it names.
+    added_names = {}
+    for nsid, target in name_sources.items():
+        code = next(iter(datasets_of[nsid].values()))["code"]
+        for r in read_records(records_paths[nsid]):
+            added_names.setdefault(target, {})[r["id"]] = (r["names"], r.get("importance"), code)
+
+    def named(sid, record):
+        """The record with the names a names source gives it (the ones it
+        lacks), and that source's code under `named_by`, and the importance
+        it gives (Wikipedia articles), credited or not: a count is no name."""
+        extra = added_names.get(sid, {}).get(record["id"])
+        if not extra:
+            return record
+        names, importance, code = extra
+        if importance:
+            record = {**record, "importance": {**(record.get("importance") or {}), **importance}}
+        have = {n["name"] for n in record["names"]}
+        new = [n for n in names if n["name"] not in have]
+        if not new:
+            return record
+        counts[f"names added: {sid}"] += 1
+        return {**record, "names": record["names"] + new, "named_by": record.get("named_by", "") + code}
+
     def all_records():
         """(source id, record) of every source in turn, a stations or
         facilities source's records as the index sees them (as_station,
         as_facility)."""
         for s in sources:
+            if s["id"] in name_sources:
+                continue
             turn = (as_station if s["id"] == station_source else as_facility if s["id"] in facility_sources
                     else as_supplement if s["id"] in supplement_sources else None)
             only = source_categories.get(s["id"])
             for record in read_records(records_paths[s["id"]]):
                 if only is not None and record.get("category") not in only:
                     continue
+                record = named(s["id"], record)
                 if record["id"] in found_cities:
                     record = {**record, "address": found_cities[record["id"]]}
                 yield s["id"], (turn(record) if turn else record)
@@ -1060,11 +1151,16 @@ def build(definition, args, binary, mokuji_info, sources):
             code = codes(record, datasets_of[sid])
         if code is not None and record["id"] in found_cities and city_code not in code:
             code += city_code
+        if code is not None and record.get("named_by"):
+            code += "".join(c for c in record["named_by"] if c not in code)
         return code
 
     def kept(record):
         if wanted and record.get("country") not in wanted:
             counts["dropped: country"] += 1
+            return False
+        if record.get("unnamed"):
+            counts["dropped: no Japanese name"] += 1
             return False
         if record.get("confidence", 1) < min_conf:
             counts["dropped: confidence"] += 1
@@ -1085,10 +1181,10 @@ def build(definition, args, binary, mokuji_info, sources):
         stations = Stations(as_station(r) for r in read_records(records_paths[station_source]) if kept(as_station(r)))
     facilities = None
     if facility_sources:
-        facilities = Facilities(as_facility(r) for sid in sorted(facility_sources)
+        facilities = Facilities(as_facility(named(sid, r)) for sid in sorted(facility_sources)
                                 for r in read_records(records_paths[sid])
                                 if (sid not in source_categories or r.get("category") in source_categories[sid])
-                                and kept(as_facility(r)))
+                                and kept(as_facility(named(sid, r))))
     station_checks = {}
     # The other sources' names, filled in pass 1 before the supplements,
     # which come last, are checked against them.

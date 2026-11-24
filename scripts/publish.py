@@ -101,7 +101,7 @@ def code_of(commit, paths):
 POI_CODE = ["pipeline/build.py", "pipeline/pois.py", "pipeline/policy.py", "pipeline/geohash.py", "pipeline/shard.py",
             "pipeline/zh_script.py", "pipeline/zh_script.txt", "pipeline/mokuji.py", "pipeline/tools.json",
             "indexes/jp-pois.json", "sources/overture-places", "sources/jp-ksj-n02", "sources/jp-ksj-facilities",
-            "sources/jp-mhlw-food", "sources/geonames"]
+            "sources/jp-mhlw-food", "sources/geonames", "sources/wikidata-geonames"]
 JP_CODE = ["pipeline/jp.py", "pipeline/mokuji.py", "pipeline/tools.json"]
 
 

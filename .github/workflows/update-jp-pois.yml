@@ -113,7 +113,7 @@ jobs:
           work/venv/bin/python sources/overture-places/fetch.py --out work/overture-places
           python3 sources/overture-places/normalize.py --dir work/overture-places --out work/overture-places/records.ndjson.gz
           tidy overture-places
-          for s in jp-ksj-n02 jp-ksj-facilities jp-mhlw-food; do
+          for s in jp-ksj-n02 jp-ksj-facilities wikidata-geonames jp-mhlw-food; do
             python3 sources/$s/fetch.py --out work/$s
             python3 sources/$s/normalize.py --dir work/$s --out work/$s/records.ndjson.gz
             tidy $s

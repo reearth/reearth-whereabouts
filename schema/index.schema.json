@@ -60,6 +60,11 @@
       "additionalProperties": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
       "description": "Sources read for these of their categories alone, by source id (GeoNames' airports, S.AIRP, in a POI index)."
     },
+    "names": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+      "description": "Sources of names alone (kind `names`), by source id, and the source whose records of the same id they name: Wikidata's Japanese names for GeoNames' features in a POI index (pipeline/pois.py, docs/datasets.md \"Japanese names from Wikidata\"). They are among the sources, credited on the records they name, and indexed as nothing of their own."
+    },
     "supplements": {
       "type": "array",
       "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },

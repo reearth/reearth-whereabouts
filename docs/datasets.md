@@ -942,8 +942,9 @@ lie more than 20 km from the highest-confidence record of their name, but
 the highest is often the copy (東京ディズニーシー's is in 堺市, 葛西臨海公園
 水族館's in 佐倉市), and many are generic (1番線ホーム, メインスタンド).
 
-A copy is kept and lowered, not dropped: it loses the landmark bonus and
-gets the low tier's −0.25, so at 0.70 to 0.97 it ranks 450 to 720, below
+A copy is kept and lowered, not dropped: it loses the landmark bonus (or a
+facility's: the copies of an airport's or a natural feature's name below,
+"Airports" and "Natural features") and gets the low tier's −0.25, so at 0.70 to 0.97 it ranks 450 to 720, below
 shops of fair confidence, and is out of every list above. A record wrongly
 taken for a copy, a namesake GeoNames lacks, still completes when typed in
 full. None of the 137 read was one, but the rule's guard against it is only
@@ -1130,7 +1131,7 @@ offices and public halls (P05-22, 79,532), CC BY 4.0, as
 ### Airports
 
 GeoNames' 133 airports in Japan (S.AIRP) are a facilities source too
-(`"source_categories": {"geonames": ["S.AIRP"]}`): Overture 2026-11-18.0
+(`"source_categories"`, with its natural features below): Overture 2026-11-18.0
 lost its own 羽田空港, and copies of 成田空港 filed in 千歳市 outranked the
 one at Narita. An airport is shown by its first Japanese name in kanji or
 kana (東京国際空港 for Tokyo International Airport), found by all of them and
@@ -1141,6 +1142,64 @@ than 5 km from every airport of its name is a misplaced copy and lowered
 town to town). GeoNames gives no municipality, so the build finds the one
 the point is in from N03's areas (`"cities"`, through
 `sources/jp-ksj-n02/normalize.py`), 132 of 133, and credits N03 for it.
+
+### Natural features
+
+GeoNames' mountains, rivers, lakes, islands, waterfalls, hot springs and
+beaches in Japan are landmarks of the facilities source too, as Overture's
+nodes for them (`FACILITY_KINDS`, `NATURAL_FEATURES`): T.MT, T.PK, T.VLC,
+T.HLL, T.MTS, T.PLAT and T.PASS as mountains, H.STM as rivers, H.LK, H.LKS,
+H.PND, H.RSV and H.LGN as lakes, T.ISL and T.ISLS as islands, H.FLLS, H.SPNT
+and T.BCH. Capes, bays, shoals and rocks are left out: Overture has no node
+for them, and they are many and seldom asked for.
+
+Before them, measured in Overture 2026-11-18.0, Japan's natural features
+were Overture's alone, which has them as Meta's pages: 8,194 mountains,
+4,632 rivers and 1,938 lakes, scattered where people checked in. 富士山 is a
+mountain at about 30 points, in 渋谷区, 大阪市 and 栃木県 among them, and the
+summit's at 0.39 confidence. A mountain was a facility at 0.5 below a
+landmark, and a river in no tier, so 富士山 typed in full found
+富士山レーダードーム館 and 富士山駅 first and no mountain at all, and 利根川 not
+the river. From GeoNames' points they are found where they are, and the
+pages of their names are no longer what comes first.
+
+A feature with no Japanese name is left out: Japan's POIs are found by
+Japanese names. Of 14,550 in GeoNames (2026-11-24), 2,479 had none, the
+best known among them, from its older records in Latin script alone:
+琵琶湖 is Biwa-ko and Lake Biwa, 利根川 Tone-gawa, 槍ヶ岳 Yariga-take. So
+Wikidata's names are added to them (below), and 1,696 are left out.
+
+Namesakes come in order of how well known they are: a natural feature's
+confidence is 0.75, and 0.07 more for every factor of ten of the Wikipedia
+articles Wikidata counts for it, to 0.95 (`NATURAL_CONFIDENCE`). GeoNames
+has 高尾山 at nine places, and 八王子市's (23 articles) came after five
+others of one rank; it is first now, at 0.85 against 0.77.
+
+A record of another source of a natural feature's name more than 5 km from
+every feature of that name, and that is no natural feature itself, is a
+misplaced copy and lowered (`Facilities.natural`): Meta's 華厳の滝, a
+historic site in 日光市's town 10 km from the falls, came first, since its
+name is the query and the falls are shown as 華厳滝 (complete.js puts the
+places shown under the very name typed first). One that is a natural
+feature is left alone, since GeoNames lacks namesakes (高尾山 in 徳島県).
+
+What changed, by `scripts/check-pois.mjs`: 富士山, 琵琶湖, 利根川, 華厳の滝,
+槍ヶ岳, 四万十川 and 高尾山 find the feature first, at its point. 東京,
+上野, 新宿駅 and the airports are unchanged. Still missing: GeoNames has no
+hot spring 草津温泉 (H.SPNT), so Overture's onsen pages of the name come
+first, the first in 山梨県.
+
+### Japanese names from Wikidata
+
+`sources/wikidata-geonames` asks Wikidata's query service once for every
+item in Japan with a GeoNames ID (P1566), with its Japanese label, aliases
+and Wikipedia articles (sitelinks): 15,795 rows (2026-11-24). Its records are
+names alone, under the GeoNames ids, and the index adds them to the GeoNames
+records of the same id (`"names": {"wikidata-geonames": "geonames"}`): 1,484
+records were given names they lacked. The aliases kept are those that name
+the feature as its label does (華厳の滝 for 華厳滝, びわ湖 and びわこ for 琵琶湖),
+not epithets (近畿の水瓶). Wikidata is CC0 1.0; a record it named is credited
+to it anyway, as `q` beside GeoNames' `x`.
 
 ### Restaurants from permits
 
