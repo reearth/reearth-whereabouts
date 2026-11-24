@@ -14,8 +14,7 @@ source has (docs/datasets.md, "Restaurants from permits").
 (PDL1.0), which permits commercial use and redistribution with a credit, as
 `LicenseRef-JP-PDL-1.0`, in the `permissive` family. We have not asked
 厚生労働省; the reasons for reading the terms this way are below, with the
-pages as they read that day. If 厚生労働省 says otherwise, this source comes
-out of the index.**
+pages as they read that day.**
 
 ### What the terms say
 
@@ -62,9 +61,7 @@ apply through it), the use of the site's content, and a disclaimer.
    it (the `permissive` family promises commercial use), not only what we
    do.
 
-We found no statement by 厚生労働省 on the point, for or against. Asking
-them would settle it, and is the step to take before relying on this source
-for anything that cannot be withdrawn.
+We found no statement by 厚生労働省 on the point, for or against.
 
 ### Credit
 
