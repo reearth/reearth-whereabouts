@@ -125,6 +125,8 @@ describe("/v1/datasets", () => {
     expect(datasets[1].sources).toContain("jp-mhlw-food");
     expect(places.manifest).toBe("/files/fixtures/manifest.json");
     expect(places.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
+    expect(places.licenses).toEqual([{ id: "CC-BY-4.0", name: "CC BY 4.0", name_ja: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" }]);
+    expect(places.about_ja).toMatch(/^世界の地名/);
     expect(places.files.filter((f) => f.role === "segment").map((f) => f.url)).toEqual([
       "/files/fixtures/east.mokuji", "/files/fixtures/west.mokuji",
     ]);
@@ -270,6 +272,32 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect(Object.keys(digits.sections)).toContain("jp-postal");
     expect((await call("/v1/search?q=a&datasets=jp-reverse")).status).toBe(400);
     expect((await call("/v1/search")).status).toBe(400);
+  });
+});
+
+describe("/attribution", () => {
+  it("lists each dataset's credits and licenses, in English and Japanese", async () => {
+    const en = await call("/attribution");
+    expect(en.status).toBe(200);
+    expect(en.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    const page = await en.text();
+    for (const id of ["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]) expect(page).toContain(`id="${id}"`);
+    expect(page).toContain("GeoNames (geonames.org), CC BY 4.0");
+    expect(page).toContain('<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>');
+    const ja = await (await call("/ja/attribution")).text();
+    expect(ja).toContain('<html lang="ja"');
+    expect(ja).toContain("世界の地名");
+  });
+
+  it("gives a dataset's credits as text, and 404 for none", async () => {
+    const res = await call("/attribution/places.txt");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    const text = await res.text();
+    expect(text).toMatch(/^Re:Earth Places — places\n/);
+    expect(text).toContain("CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/");
+    expect(text).toContain("  GeoNames (geonames.org), CC BY 4.0");
+    expect((await call("/attribution/none.txt")).status).toBe(404);
   });
 });
 

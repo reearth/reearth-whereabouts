@@ -16,8 +16,9 @@
 # it replaces what was there; the manifest comes last, so a copy never points
 # at files it does not have. Run it again to update. A file already there
 # with the right hash is kept. Dated folders the manifest no longer points
-# into are removed. <out>/catalog.json is the catalog, for a reader that
-# starts from it (@reearth/places connect(), with `read`).
+# into are removed. <out>/<id>/ATTRIBUTION.txt is what to credit where the
+# copy is used (/attribution/<id>.txt). <out>/catalog.json is the catalog,
+# for a reader that starts from it (@reearth/places connect(), with `read`).
 #
 # The same steps work by hand, or from any language: fetch SHA256SUMS, fetch
 # each path it names from /files/<id>/<path>, and run `sha256sum -c
@@ -94,6 +95,9 @@ for id in "$@"; do
     echo "  $path: $(wc -c <"$dir/$path" | tr -d ' ') bytes"
   done <"$dir/SHA256SUMS.part"
   mv "$dir/SHA256SUMS.part" "$dir/SHA256SUMS"
+  # The credits to show where the copy is used, as text beside its files.
+  get -o "$dir/ATTRIBUTION.txt" "$base/attribution/$id.txt"
+  echo "  ATTRIBUTION.txt: the credits to show"
   # Dated folders this manifest no longer points into: an older build.
   for folder in "$dir"/*/; do
     [ -d "$folder" ] || continue

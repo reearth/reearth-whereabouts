@@ -34,8 +34,11 @@ explain; this page links there.
   to `/ja/` a browser that prefers Japanese, unless its visitor chose English
   (`places-lang` in localStorage); `/ja/` is always Japanese. What a crawler
   reads without running the page is replaced for `/ja/` by `build-site.py`.
-  Text from the catalog that is English (`about`, `updates`) has its Japanese
-  in `app.js` (`ABOUT_JA`, `UPDATES_JA`).
+  The catalog gives its text in both (`about_ja`, `updates_ja`, and the
+  licenses' `name_ja`).
+- **Licenses are shown by name, linked to their terms,** and what to credit
+  is on `/attribution` (src/attribution.js), which the table's note links to:
+  no one is sent to the JSON for it.
 - **The headline is provisional.**
 - **Light and dark, phone and desktop,** each checked by looking before a
   change is called done. No horizontal scroll at 390px.
@@ -47,6 +50,5 @@ explain; this page links there.
 reearth-terrain, reearth-buildings and reearth-papers (`public/`). Change all
 four together.
 
-`app.js` names the datasets by their catalog ids (`TRY`, `ABOUT_JA`,
-`UPDATES_JA`, `KIND`) and reads the fields of `/v1/search`'s answers; if
+`app.js` names the datasets by their catalog ids (`TRY`, `KIND`) and reads the fields of `/v1/search`'s answers; if
 `src/catalog.js` or the answers change, change this too.

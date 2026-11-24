@@ -369,6 +369,19 @@ html[data-lang="ja"] .hero h1 {
   overflow-wrap: anywhere;
   user-select: all;
 }
+.dataset-table .license {
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+/* A license's name on one line: 公共データ利用規約 and 1.0 apart read as two. */
+.dataset-table .license a {
+  white-space: nowrap;
+}
+.license-note {
+  margin: 16px 0 0;
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
 .dataset-table .updated {
   color: var(--ink-dim);
   font-size: 0.9rem;
@@ -467,4 +480,67 @@ html[data-lang="ja"] .hero h1 {
   section + section {
     margin-top: 64px;
   }
+}
+
+/* ---- /attribution (src/attribution.js): each dataset's credits ---- */
+main.attribution {
+  max-width: 820px;
+}
+main.attribution h1 {
+  font-size: 2rem;
+}
+main.attribution .eyebrow a {
+  text-decoration: none;
+}
+.credit-set {
+  margin-top: 28px;
+  padding: 20px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+section.credit-set + section.credit-set {
+  margin-top: 16px;
+}
+.credit-set h2 {
+  font-size: 1.1rem;
+}
+.credit-set .about {
+  margin: 4px 0 12px;
+  color: var(--ink-dim);
+}
+.credit-set .licenses {
+  margin: 0 0 12px;
+}
+.credit-set .label {
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+  margin-right: 8px;
+}
+.credit-set .note {
+  margin: 0 0 12px;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+.credit-set .sources {
+  margin: 0;
+  max-width: none;
+}
+main.attribution .json {
+  margin: 28px 0 0;
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
+.credit-set .text {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+}
+.credit-set .text span {
+  display: block;
+  color: var(--ink-dim);
+}
+.dataset-table .credits-file {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 0.82rem;
 }

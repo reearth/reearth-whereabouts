@@ -13,6 +13,7 @@
 import { credits, DatasetError, loadManifest, manifestDataset, openListed, resolveKey } from "./dataset.js";
 import { als, keep } from "./read.js";
 import { FUZZY } from "@reearth/places/jp";
+import { licensesOf } from "./licenses.js";
 
 const JSON_TTL_S = 60;
 const JSON_ORIGIN = "https://places.reearth.land/__json/";
@@ -20,8 +21,9 @@ const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
 // What a catalog answer holds, in its cache key with the manifests' ETags:
 // bumped when a Worker answers with other fields, or the edge serves the
 // old shape for a day (2: about, sources, query, the fuzzy file's search;
-// 3: no experimental; 4: count).
-const CATALOG_SHAPE = 4;
+// 3: no experimental; 4: count; 5: licenses, and jp-pois's natural features
+// in its about).
+const CATALOG_SHAPE = 5;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
 export function isJsonKey(key) {
@@ -152,32 +154,42 @@ export const DATASETS = [
   {
     id: "places", kind: "autocomplete", env: "PLACES_MANIFEST",
     about: "Place names of the world: countries, cities, towns, mountains, lakes, stations and landmarks, completed as typed",
+    about_ja: "世界の地名：国、都市、町、山、湖、駅、名所",
     coverage: "world", sources: ["geonames"], updates: "by hand",
+    updates_ja: "手動",
     query: { method: "prefix", ranked: "by the payload's rank, exact matches first (@reearth/places complete)" },
   },
   {
     id: "jp-pois", kind: "autocomplete", env: "JP_POIS_MANIFEST",
-    about: "Points of interest in Japan: shops, restaurants, stations, schools, public offices and airports, completed as typed, and near a point",
-    coverage: "JP", sources: ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "jp-mhlw-food"],
+    about: "Points of interest in Japan: shops, restaurants, stations, schools, public offices, airports, mountains, rivers and lakes, completed as typed, and near a point",
+    about_ja: "日本の施設と自然：店、飲食店、駅、学校、役所、空港、山、川、湖。地点の近くからも",
+    coverage: "JP", sources: ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "wikidata-geonames", "jp-mhlw-food"],
     updates: "weekly when a source changes (Overture's release, the permits' month, the pipeline)",
+    updates_ja: "毎週、元データが変わったとき（Overture のリリース、営業許可の月次、パイプライン）",
     query: { method: "prefix", ranked: "by the payload's rank, exact matches first, stations spread out (@reearth/places complete)", near: "the near file, keyed <geohash>:<name>" },
   },
   {
     id: "jp-postal", kind: "postal", env: "JP_POSTAL_MANIFEST",
     about: "Japan's postal codes: a code to its addresses, and an address to its codes",
+    about_ja: "日本の郵便番号：番号から住所、住所から番号",
     coverage: "JP", sources: ["jp-postal"], updates: "weekly when Japan Post's table changes",
+    updates_ja: "毎週、日本郵便の表が変わったとき",
     query: { method: "prefix", fallback: "longest-prefix", payload: "code|address" },
   },
   {
     id: "jp-address", kind: "address", env: "JP_ADDRESS_MANIFEST",
     about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each",
+    about_ja: "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点付き",
     coverage: "JP", sources: ["jp-abr"], updates: "weekly when the Address Base Registry changes",
+    updates_ja: "毎週、アドレス・ベース・レジストリが変わったとき",
     query: { method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file", payload: "lon,lat" },
   },
   {
     id: "jp-reverse", kind: "reverse", env: "JP_REVERSE_MANIFEST",
     about: "The town or 丁目 (町丁目) a point in Japan is in, by the census's small areas, named as the address registry names them",
+    about_ja: "日本の地点から、その町丁目（国勢調査の小地域）",
     coverage: "JP", sources: ["jp-estat-boundaries", "jp-abr"], updates: "by hand, with each census (every five years)",
+    updates_ja: "手動、国勢調査ごと（5年ごと）",
     query: { method: "reverse-geohash" },
   },
 ];
@@ -221,13 +233,18 @@ function builtOf(manifest) {
  * manifests' ETags, so a new manifest is a new answer.
  */
 export async function datasets(request, env, json) {
+  return json(await catalogOf(env), 200, { "Cache-Control": `public, max-age=${JSON_TTL_S}` });
+}
+
+/** The catalog /v1/datasets answers, and /attribution is made from. */
+export async function catalogOf(env) {
   const configured = DATASETS.filter((d) => env[d.env]);
   const loaded = await Promise.all(configured.map((d) => loadManifest(env, env[d.env])));
   const cacheKey = `${CATALOG_ORIGIN}v${CATALOG_SHAPE}/${configured
     .map((d, i) => `${d.id}=${encodeURIComponent(env[d.env])}@${encodeURIComponent(loaded[i].etag)}`)
     .join("&")}`;
   const cached = await caches.default.match(cacheKey);
-  if (cached) return json(await cached.json(), 200, { "Cache-Control": `public, max-age=${JSON_TTL_S}` });
+  if (cached) return cached.json();
 
   const out = await Promise.all(
     configured.map(async (d, i) => {
@@ -244,9 +261,11 @@ export async function datasets(request, env, json) {
         id: d.id,
         endpoint: `/v1/${d.id}`,
         about: d.about,
+        about_ja: d.about_ja,
         coverage: d.coverage,
         sources: d.sources,
         updates: d.updates,
+        updates_ja: d.updates_ja,
         query: d.query,
         built: builtOf(manifest),
         count: await countOf(env, d.kind, key, manifest, dataset),
@@ -254,6 +273,7 @@ export async function datasets(request, env, json) {
         generation: manifest.generation,
         tokenizer: dataset.collection.segments[0]?.tokenizerId ?? null,
         ...credited,
+        licenses: licensesOf(credited.license),
         files: listedFiles(key, manifest),
       };
     })
@@ -268,5 +288,5 @@ export async function datasets(request, env, json) {
       new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" } })
     )
   );
-  return json(body, 200, { "Cache-Control": `public, max-age=${JSON_TTL_S}` });
+  return body;
 }

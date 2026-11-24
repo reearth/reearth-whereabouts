@@ -9,6 +9,10 @@
 //                             JSON (manifests) whole, cached a minute
 //   GET /files/<id>/SHA256SUMS  the hashes of a collection's manifest and
 //                             files, for sha256sum -c (catalog.js)
+//   GET /attribution          each dataset's credits and licenses, the page a
+//                             short credit links to; /ja/attribution in
+//                             Japanese, /attribution/<id>.txt as text
+//                             (attribution.js)
 //   GET /v1/datasets          the manifests the API answers from, and their
 //                             files as /files URLs (catalog.js)
 //   GET /v1/<dataset>         each collection catalog.js lists, by the kind
@@ -39,6 +43,7 @@ import { recordDemand } from "./demand.js";
 import { cellSize, metres } from "@reearth/places/geohash";
 import { als, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog.js";
+import { attribution, attributionFile } from "./attribution.js";
 import { jpAddress, jpPostal, jpReverse } from "./jp.js";
 import { warm } from "./warm.js";
 
@@ -485,6 +490,10 @@ async function route(request, env) {
   }
   if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
   if (url.pathname === "/v1/datasets") return datasets(request, env, json);
+  if (url.pathname === "/attribution") return attribution(request, env, "en");
+  if (url.pathname === "/ja/attribution") return attribution(request, env, "ja");
+  const credit = /^\/attribution\/([a-z0-9-]+)\.txt$/.exec(url.pathname);
+  if (credit) return attributionFile(request, env, credit[1]);
   if (url.pathname === "/v1/search") return search(request, url, env);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);

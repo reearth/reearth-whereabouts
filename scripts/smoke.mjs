@@ -76,6 +76,12 @@ await check("page", "/", async (res) =>
 await check("page, Japanese", "/ja/", async (res) =>
   res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('<html lang="ja"') ? null : "not the Japanese page"
 );
+await check("attribution", "/attribution", async (res) =>
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('id="jp-pois"') ? null : "no jp-pois"
+);
+await check("attribution, as text", "/attribution/jp-pois.txt", async (res) =>
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes("Credits / 出典") ? null : "no credits"
+);
 await check("nav bar", "/reearth-nav.js", async (res) =>
   res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('"places"') ? null : "no Places in it"
 );

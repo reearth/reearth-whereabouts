@@ -23,7 +23,7 @@ library run in the Worker.
 | Dataset | Endpoint | Answers | Built from | Updated |
 |---|---|---|---|---|
 | `places` | `/v1/places` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
-| `jp-pois` | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports, [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
+| `jp-pois` | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports, mountains, rivers, lakes; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports and natural features, named by [Wikidata](sources/wikidata-geonames/README.md), [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
 | `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written | [Address Base Registry](sources/jp-abr/README.md) | weekly, when the registry changes |
 | `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
@@ -46,7 +46,8 @@ curl -fsSL https://places.reearth.land/download.sh | sh -s -- jp-address jp-post
 `shasum`. It saves each collection's manifest and files under
 `places-data/<id>/` as the bucket lays them out, checks each against
 [`SHA256SUMS`](#get-filesidsha256sums) before it replaces what was there,
-and writes `places-data/catalog.json`. Run again, it fetches only what
+and writes each one's credits beside it (`ATTRIBUTION.txt`, from
+`/attribution/<id>.txt`) and `places-data/catalog.json`. Run again, it fetches only what
 changed and removes the builds no longer served. Without the script, the
 same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
 SHA256SUMS`. The copy is asked as the files online are, with mokuji and
@@ -436,7 +437,8 @@ have closed and copies filed far from the place (the table below, and the
 
 **Ranking.** Shops have no population or names in many languages, so the
 prior is the source's confidence (0 to 1), plus 1 for a landmark (stations,
-airports, museums, stadiums, malls, department stores, universities), 0.5 for
+airports, museums, stadiums, malls, department stores, universities, and
+GeoNames' mountains, rivers and lakes), 0.5 for
 a facility (parks, hotels, hospitals, temples and shrines, historic sites,
 libraries), 0.25 for a brand Wikidata knows (a chain), and 0.25 less for a
 company or contractor, a parking lot or a record with no category.
@@ -912,7 +914,9 @@ files: `prefix` (mokuji's `prefix`), with `fallback: "longest-prefix"`
 past what the file keys finds its town), then the `fuzzy` file's `search`,
 whose options are on that file's entry as mokuji's `search()` takes them;
 or `reverse-geohash` (mokuji's `locate`). `payload` is how a result's
-payload reads. `built` is the date of the folder the manifest points
+payload reads. `about_ja` and `updates_ja` say `about` and `updates` in
+Japanese. `licenses` names each license the dataset's files are under, with
+its terms (`url`), in English and Japanese. `built` is the date of the folder the manifest points
 into, or `null` for a collection not yet laid out that way. `count` is how
 many entries the served build has: places, POIs, postal codes' rows, towns
 or census areas, from the build's `sources.lock.json` beside its files
@@ -945,6 +949,15 @@ A `.json` object, a manifest above all, is served whole, as
 `If-None-Match` is answered 304. A manifest is the one object that can be
 rewritten, so it is cached for a minute, at the edge and in the browser,
 not for good.
+
+### `GET /attribution`
+
+Each dataset's credits and licenses, as a page: what to show where a
+dataset is used, and what a short credit links to (`Re:Earth Places`, linked
+here, where there is no room for the rest). `/ja/attribution` is the same in
+Japanese, and `/attribution/<id>.txt` a dataset's credits as text, which
+`download.sh` saves with the files. It is made from the catalog (`src/attribution.js`), so every dataset
+served is on it.
 
 ### `GET /files/<id>/SHA256SUMS`
 

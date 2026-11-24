@@ -207,24 +207,7 @@ const TRY = {
   "jp-address": { q: "東京都千代田区丸の内1-9-1" },
   "jp-reverse": { point: [35.6586, 139.7454] },
 };
-// The catalog says what a dataset answers in English; the Japanese page
-// says it in Japanese.
-const ABOUT_JA = {
-  places: "世界の地名：国、都市、町、山、湖、駅、名所",
-  "jp-pois": "日本の施設：店、飲食店、駅、学校、役所、空港。地点の近くからも",
-  "jp-postal": "日本の郵便番号：番号から住所、住所から番号",
-  "jp-address": "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点付き",
-  "jp-reverse": "日本の地点から、その町丁目（国勢調査の小地域）",
-};
 
-// How often each is rebuilt, as the catalog's `updates` says it.
-const UPDATES_JA = {
-  places: "手動",
-  "jp-pois": "毎週、元データが変わったとき（Overture のリリース、営業許可の月次、パイプライン）",
-  "jp-postal": "毎週、日本郵便の表が変わったとき",
-  "jp-address": "毎週、アドレス・ベース・レジストリが変わったとき",
-  "jp-reverse": "手動、国勢調査ごと（5年ごと）",
-};
 
 // Bytes as a person reads them, in decimal units as the downloader's sizes.
 function size(bytes) {
@@ -255,7 +238,16 @@ function downloads(d) {
       : "";
   return `<span class="size">${escape(size(total))}</span>
     <button type="button" class="copy" data-copy="${escape(d.id)}">${escape(t("Copy the command", "コマンドをコピー"))}</button>
-    ${links ? `<span class="files">${links}</span>` : ""}`;
+    ${links ? `<span class="files">${links}</span>` : ""}
+    <a class="credits-file" href="${escape(BASE)}/attribution/${escape(d.id)}.txt" download="ATTRIBUTION-${escape(d.id)}.txt">${escape(t("Credits (text)", "出典（テキスト）"))}</a>`;
+}
+
+// A dataset's licenses as the catalog names them (src/licenses.js), linked to
+// their terms.
+function licenses(d) {
+  return (d.licenses ?? [])
+    .map((l) => (l.url ? `<a href="${escape(l.url)}">${escape(t(l.name, l.name_ja))}</a>` : escape(l.id)))
+    .join("<br>");
 }
 
 // How many entries a dataset has (the catalog's `count`), rounded: 約1285万件,
@@ -276,20 +268,16 @@ async function catalog() {
         const label = example?.q ?? (example?.point ? t("A point in Tokyo", "東京の1地点") : "");
         return `<tr>
           <td><span class="id">${escape(d.id)}</span><span class="endpoint">${escape(d.endpoint)}</span>${d.count != null ? `<span class="count">${escape(countLabel(d.count))}</span>` : ""}</td>
-          <td>${escape(lang() === "ja" ? ABOUT_JA[d.id] ?? d.about : d.about)}</td>
+          <td>${escape(lang() === "ja" ? d.about_ja ?? d.about : d.about)}</td>
           <td>${example ? `<button type="button" class="try" data-id="${escape(d.id)}">${escape(label)}</button>` : ""}</td>
           <td class="download">${downloads(d)}</td>
-          <td class="updated">${escape(lang() === "ja" ? UPDATES_JA[d.id] ?? d.updates : d.updates)}${d.built ? `<br>${escape(t("built", "作成"))} ${escape(d.built)}` : ""}</td>
+          <td class="license">${licenses(d)}</td>
+          <td class="updated">${escape(lang() === "ja" ? d.updates_ja ?? d.updates : d.updates)}${d.built ? `<br>${escape(t("built", "作成"))} ${escape(d.built)}` : ""}</td>
         </tr>`;
       })
       .join("");
-    // Each source once, as the files credit them (the credit names its
-    // license). A POI file credits several sources in one string, "; "
-    // between them.
-    const seen = new Set(datasets.flatMap((d) => d.attribution.flatMap((a) => a.split("; "))));
-    $("sources").innerHTML = [...seen].map((a) => `<li>${escape(a)}</li>`).join("");
   } catch {
-    $("dataset-rows").innerHTML = `<tr><td colspan="5">${escape(t("The catalog could not be reached.", "カタログに接続できませんでした。"))}</td></tr>`;
+    $("dataset-rows").innerHTML = `<tr><td colspan="6">${escape(t("The catalog could not be reached.", "カタログに接続できませんでした。"))}</td></tr>`;
   }
 }
 
