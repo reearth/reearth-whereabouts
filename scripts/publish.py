@@ -171,6 +171,19 @@ def jp_inputs(source, url):
 _postal = jp_inputs("jp-postal", "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip")
 _abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullset/mt_town_fullset_all.csv.zip")
 
+def manual_of(source):
+    """What a build of a collection made by hand read: its main source's
+    version and the commit, from its sources.lock.json."""
+    def of(build):
+        commit, version = locked(build)
+        return {source: version(source), "commit": commit}
+    return of
+
+
+def not_watched():
+    sys.exit("this collection is built by hand, and nothing watches its sources")
+
+
 # Each collection: its prefix in the bucket, the manifest keys whose entries
 # are files beside the segments, the key the served manifest records its
 # inputs under, and what the next build would read and what a build did.
@@ -181,6 +194,11 @@ DATASETS = {
                   "inputs": _postal[0], "inputs_of": _postal[1]},
     "jp-address": {"prefix": "jp-address", "listed": ["jp_address_fuzzy"], "inputs_key": "build_inputs",
                    "inputs": _abr[0], "inputs_of": _abr[1]},
+    # Built by hand (README, "Data"): published the same way, never watched.
+    "places": {"prefix": "places", "listed": ["places_codes", "places_planet", "places_countries"],
+               "inputs_key": "build_inputs", "inputs": not_watched, "inputs_of": manual_of("geonames")},
+    "jp-reverse": {"prefix": "jp-reverse", "listed": [], "inputs_key": "build_inputs",
+                   "inputs": not_watched, "inputs_of": manual_of("jp-estat-boundaries")},
 }
 
 

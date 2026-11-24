@@ -13,7 +13,7 @@
   "vars": {
     // The collection /v1/autocomplete answers from, as a key in the bucket.
     // Segment paths in it resolve against this key (MANIFEST.md §2).
-    "PLACES_MANIFEST": "v3/manifest.json",
+    "PLACES_MANIFEST": "places/manifest.json",
     // The POI collection /v1/autocomplete?types=poi answers from
     // (pipeline/pois.py). Until it is uploaded, types=poi answers 503 and
     // place names are unaffected.

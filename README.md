@@ -1098,17 +1098,14 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 The bucket holds mokuji files and one manifest per dataset version:
 
 ```
-v3/manifest.json           the collection PLACES_MANIFEST names today: v3 with places_planet and places_countries (since 2026-11-20)
-v3/manifest.countries.json v3 with places_countries and no planet, served until 2026-11-20, kept for rolling back
-v3/manifest.shards.json    v3 with neither
-v3/planet.mokuji           every shard in one file, for queries without countries=, 546 MiB
-v3/AF.mokuji … SA.mokuji   seven continent shards, each with a region
-v3/iata.mokuji             airport codes, listed under places_codes
-v3/JP.mokuji               Japan alone, for measurement with file=
-v3/countries/XX.mokuji     one file per country, for prefer=
-v3/sources.lock.json       what the build read
-v3/attribution.json        credits for the sources the build used
-v2/…                       the previous version, kept for rolling back
+places/manifest.json       the collection PLACES_MANIFEST names: segments, places_codes, places_planet and places_countries in one dated folder, with build_inputs (since 2026-11-24)
+places/<date>/planet.mokuji          every shard in one file, for queries without countries=, 546 MiB
+places/<date>/AF.mokuji … SA.mokuji  seven continent shards, each with a region
+places/<date>/iata.mokuji            airport codes, listed under places_codes
+places/<date>/JP.mokuji              Japan alone, for measurement with file=
+places/<date>/countries/XX.mokuji    one file per country, for prefer=
+places/<date>/sources.lock.json, attribution.json  what the build read, and its credits
+v3/…, v2/…                 the same build as places/2026-10-01 and the one before, served until 2026-11-24 under PLACES_MANIFEST=v3/manifest.json, to be deleted
 pois/manifest.json         the POI collection POIS_MANIFEST names (types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (since 2026-11-21)
 pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
 pois/<date>/JP.near.mokuji the near index for near=, 410 MiB
