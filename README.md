@@ -1086,14 +1086,11 @@ pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schoo
 pois/<date>/JP.near.mokuji the near index for near=, 410 MiB
 pois/<date>/manifest.json  the build's own manifest; previous-manifest.json, the one it replaced
 pois/<date>/sources.lock.json, attribution.json  what the build read, and its credits
-pois-v6/…                  the same build as pois/2026-11-21, served until then under POIS_MANIFEST=pois-v6/manifest.json
-pois-v5/…, pois-v4/…       earlier POI versions, to be deleted
 jp-postal/manifest.json    the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal), into one dated folder, with build_inputs (since 2026-11-20)
 jp-postal/<date>/postal.mokuji  Japan Post's table (2026-10-30 in the first), 2.2 MB
 jp-address/manifest.json   the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy (since 2026-11-20)
 jp-address/<date>/town.mokuji   the Address Base Registry's towns and municipalities (2026-11-20 in the first), 4.7 MB
 jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 MB
-jp-postal-v1/…, jp-address-v2/…, jp-address-v1/…  built in mokuji's demos and served until 2026-11-20, to be deleted
 jp-reverse-v2/manifest.json the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse)
 jp-reverse-v2/chome.mokuji the census's 2020 small areas, the 1 m edition, with the registry's names, 93.3 MB
 jp-reverse-v1/…            the census's names alone, kept for rolling back
