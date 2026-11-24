@@ -33,6 +33,32 @@ library run in the Worker.
 ranked together, and [`/v1/search`](#get-v1searchqlimitdatasets) asks
 several collections at once, a section each.
 
+## Offline
+
+Every collection can be downloaded and searched with no server and no
+network:
+
+```sh
+curl -sO https://places.reearth.land/download.mjs
+node download.mjs jp-address jp-postal      # or: node download.mjs all (about 2 GB)
+```
+
+`download.mjs` (`scripts/download.mjs`, Node 18 or later, nothing to
+install) saves each collection's manifest and files under `places-data/` as
+the bucket lays them out, checks every file's length and SHA-256 against
+the catalog, and writes `places-data/catalog.json`. Run again, it fetches
+only what changed and removes the builds no longer served. The copy is
+asked as the files online are, with mokuji and each collection's `query`,
+or with `@reearth/places`:
+
+```js
+import { openAsBlob } from "node:fs";
+import { connect } from "@reearth/places";
+
+const places = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
+await places.address("東京都千代田区丸の内1-9-1");   // the town, from disk
+```
+
 ## Endpoints
 
 ### `GET /`

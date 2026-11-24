@@ -282,6 +282,17 @@ describe("/", () => {
   });
 });
 
+describe("/download.mjs", () => {
+  it("serves the downloader as it is in scripts/", async () => {
+    const res = await call("/download.mjs");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
+    const text = await res.text();
+    expect(text).toContain("Download Re:Earth Places' collections, to search them offline.");
+    expect(text).toContain("/v1/datasets");
+  });
+});
+
 describe("CORS", () => {
   it("answers a preflight", async () => {
     const res = await call("/files/fixtures/blob.bin", { method: "OPTIONS" });

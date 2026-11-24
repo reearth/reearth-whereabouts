@@ -5,6 +5,8 @@
   "compatibility_date": "2026-09-01",
   // AsyncLocalStorage carries per-request stats into the shared MokujiIndex.
   "compatibility_flags": ["nodejs_als"],
+  // scripts/download.mjs, served as it is at /download.mjs (index.js).
+  "rules": [{ "type": "Text", "globs": ["**/download.mjs"], "fallthrough": true }],
   "account_id": "6bec0134af3a47eff814c2581f42993f",
   // The Cache API does not work on workers.dev, so the custom domain is the only route.
   "workers_dev": false,

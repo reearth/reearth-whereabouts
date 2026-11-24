@@ -106,6 +106,9 @@ await check("jp-pois, its own endpoint", `/v1/jp-pois?q=${q("羽田空港")}`, j
 await check("search, several at once", `/v1/search?q=${q("東京")}&limit=2`, json((b) =>
   ["places", "jp-pois", "jp-address"].every((id) => b.sections?.[id]?.status === 200) ? null : JSON.stringify(Object.keys(b.sections ?? {}))
 ));
+await check("download.mjs", "/download.mjs", async (res) =>
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes("/v1/datasets") ? null : "not the downloader"
+);
 await check("jp-reverse, at sea", `/v1/jp-reverse?lat=35.62&lon=139.83`, json((b) =>
   b.results.length === 0 ? null : JSON.stringify(b.results)
 ));

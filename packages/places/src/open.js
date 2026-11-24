@@ -7,8 +7,9 @@
 //   await places.autocomplete("places", "東京タワ");
 //   await places.address("東京都千代田区丸の内1-9-1");
 //
-//   // offline: the files a collection's manifest lists, kept on disk
-//   const local = await openManifest(manifest, (path) => MokujiIndex.open(await openAsBlob(dir + path)));
+//   // offline: a copy download.mjs made, read from disk
+//   const local = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
+//   await local.postal("100-0005");
 //
 // A collection is what the API's /v1/datasets lists: a manifest (MANIFEST.md)
 // naming mokuji files, and the role of each. Every file is opened when first
@@ -112,9 +113,12 @@ export async function openManifest(manifest, open) {
  * not asked. `catalog` may be given instead of read, for a copy kept with
  * the files.
  */
-export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch } = {}) {
+export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch, read } = {}) {
   const root = base.replace(/\/$/, "");
-  const cat = catalog ?? await (await fetcher(`${root}/v1/datasets`)).json();
+  // A copy on disk (download.mjs): `read(path)` gives a file under `base` as
+  // a Blob (Node's openAsBlob, a file the reader picked), the catalog is
+  // catalog.json, and nothing goes over the network.
+  const cat = catalog ?? (read ? JSON.parse(await (await read("catalog.json")).text()) : await (await fetcher(`${root}/v1/datasets`)).json());
   const byId = new Map(cat.datasets.map((d) => [d.id, d]));
   const opened = new Map();
 
@@ -123,6 +127,11 @@ export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch
       const d = byId.get(id);
       if (!d) throw new Error(`no dataset ${id}; the catalog has ${[...byId.keys()].join(", ")}`);
       opened.set(id, (async () => {
+        if (read) {
+          const at = d.manifest.split("/").slice(0, -1).join("/");
+          const manifest = JSON.parse(await (await read(d.manifest)).text());
+          return openManifest(manifest, async (path) => MokujiIndex.open(await read(at ? `${at}/${path}` : path)));
+        }
         const manifestUrl = new URL(d.manifest, `${root}/`);
         const manifest = await (await fetcher(manifestUrl)).json();
         return openManifest(manifest, (path) => MokujiIndex.open(new URL(path, manifestUrl).href));

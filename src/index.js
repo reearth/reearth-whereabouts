@@ -3,6 +3,7 @@
 // Both reading paths go through the same chunk cache (read.js):
 //
 //   GET /                     the site (home.js)
+//   GET /download.mjs         the downloader, to keep collections offline
 //   GET /files/<key>          the file itself, with Range support; what a
 //                             browser running mokuji.js reads directly;
 //                             JSON (manifests) whole, cached a minute
@@ -38,6 +39,9 @@ import { als, head, keep, newStats, parseRange, readRange, serverTiming } from "
 import { DATASETS, datasets, isJsonKey, jsonObject } from "./catalog.js";
 import { jpAddress, jpPostal, jpReverse } from "./jp.js";
 import { home } from "./home.js";
+// The downloader's source, as text (wrangler.jsonc "rules"); the same file
+// is scripts/download.mjs, which says so.
+import downloadScript from "../scripts/download.mjs";
 import { warm } from "./warm.js";
 
 // Long enough for any name worth completing; longer is not a prefix anyone typed.
@@ -486,6 +490,11 @@ async function route(request, env) {
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
   if (url.pathname === "/") return home(request);
+  if (url.pathname === "/download.mjs") {
+    return new Response(request.method === "HEAD" ? null : downloadScript, {
+      headers: { ...CORS, "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=300" },
+    });
+  }
   return json({ error: "not found" }, 404);
 }
 
