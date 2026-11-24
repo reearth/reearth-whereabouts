@@ -98,7 +98,7 @@ function render(items, empty) {
       (r, i) => `<li><button type="button" data-i="${i}">
         <span class="kind">${escape(kindLabel(r.kind))}</span>
         <span class="name">${escape(r.name)}</span>
-        <span class="where">${escape(r.where)}</span>
+        <span class="where" data-where="${i}">${escape(r.where)}</span>
       </button></li>`,
     )
     .join("");
@@ -119,7 +119,8 @@ function items(sections) {
   const out = [];
   for (const r of sections["jp-postal"]?.results ?? []) out.push({ kind: "jp-postal", name: r.code, where: r.address, q: r.address.replace(/（.*$/, "") });
   for (const r of sections.places?.results ?? []) {
-    out.push({ kind: "places", name: r.name, where: r.name_default && r.name_default !== r.name ? r.name_default : at(r.lat, r.lon), lat: r.lat, lon: r.lon });
+    const other = r.name_default && r.name_default !== r.name ? r.name_default : null;
+    out.push({ kind: "places", name: r.name, where: [other, continentOf(r.segment)].filter(Boolean).join(" · ") || at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   }
   for (const r of sections["jp-pois"]?.results ?? []) out.push({ kind: "jp-pois", name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   const addresses = sections["jp-address"]?.results ?? [];
@@ -128,6 +129,39 @@ function items(sections) {
     out.push({ kind: "jp-address", name: r.address, where: at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   }
   return out;
+}
+
+// The continent of a place, from the file it was found in (places is split by
+// continent: 2026-10-01/EU.mokuji); its answers name no country.
+const CONTINENTS = {
+  AF: ["Africa", "アフリカ"], AN: ["Antarctica", "南極"], AS: ["Asia", "アジア"], EU: ["Europe", "ヨーロッパ"],
+  NA: ["North America", "北アメリカ"], OC: ["Oceania", "オセアニア"], SA: ["South America", "南アメリカ"],
+};
+function continentOf(segment) {
+  const code = /([A-Z]{2})\.mokuji$/.exec(segment ?? "")?.[1];
+  return CONTINENTS[code] ? t(...CONTINENTS[code]) : "";
+}
+
+// A place found in Japan is told from its namesakes by where it is, which
+// jp-reverse says (富士山 in 富士宮市, and hills of the name in 横須賀市 and
+// 君津市); a point it has no area for (the sea, Korea inside the box) keeps
+// what it had. Its credits join those shown, since its names are shown.
+const inJapan = (r) => r.lat >= 20 && r.lat <= 46 && r.lon >= 122 && r.lon <= 154;
+async function placeAreas(found, mine, sections) {
+  const asks = found.map(async (r, i) => {
+    if (r.kind !== "places" || !inJapan(r)) return null;
+    const body = await (await fetch(`${API}/v1/jp-reverse?lat=${r.lat}&lon=${r.lon}`)).json();
+    const area = body.results?.[0];
+    if (!area || mine !== asked) return null;
+    r.where = `${area.prefecture ?? ""}${area.municipality ?? ""}` || r.where;
+    const span = document.querySelector(`#results [data-where="${i}"]`);
+    if (span) span.textContent = r.where;
+    return body;
+  });
+  const reversed = (await Promise.all(asks.map((a) => a.catch(() => null)))).find(Boolean);
+  if (reversed && mine === asked) {
+    credits([...[...new Set(found.map((r) => r.kind))].map((id) => sections[id]), reversed]);
+  }
 }
 
 async function search(q) {
@@ -148,6 +182,7 @@ async function search(q) {
     render(found, t("Nothing found.", "見つかりませんでした。"));
     // The credits of what is shown, as CC BY asks, not of every dataset asked.
     credits([...new Set(found.map((r) => r.kind))].map((id) => sections[id]));
+    placeAreas(found, mine, sections);
   } catch {
     if (mine === asked) render([], t("The search could not be reached.", "検索に接続できませんでした。"));
   }

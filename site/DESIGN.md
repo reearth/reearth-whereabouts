@@ -26,6 +26,10 @@ explain; this page links there.
   `/v1/datasets`, so the page lists what is served. Nothing is a recording.
 - **One click to try, under the box** (`EXAMPLES`, as on Mokuji's page): one
   query of each kind of answer, the page's language first.
+- **A place says where it is:** in Japan its prefecture and municipality, from
+  `/v1/jp-reverse` (富士山 in 富士宮市, not the hills of the name), elsewhere
+  its continent, from the file it was found in; places' answers name no
+  country.
 - **Credits go with what is shown:** under the results, those of the
   datasets the results came from.
 - **The three ways are the same size** and none is set apart.
