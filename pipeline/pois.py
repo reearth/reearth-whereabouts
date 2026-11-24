@@ -1268,6 +1268,20 @@ def build(definition, args, binary, mokuji_info, sources):
     t_read = time.time() - t0
     print(f"wrote corpora ({t_read:.0f} s): {dict(docs)}", file=sys.stderr)
 
+    # What the passes kept goes before mokuji starts: the update runs on a
+    # runner of 7.9 GB, where mokuji takes 5 GB and Python held 1.5 GB of
+    # what it no longer needs, and a runner left swapping that hard was lost
+    # (2026-11-24). glibc keeps freed memory unless asked to return it.
+    best = chains = candidates = station_checks = stations = facilities = supplements = found_cities = None  # noqa: F841
+    import gc  # noqa: PLC0415
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        import ctypes  # noqa: PLC0415
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except OSError:
+            pass
+
     # Per-code credits travel in the file (SPEC.md §6 attrs) for a reader
     # that shows only the credits of the results it returns; the file's own
     # attribution is all of them, for a reader that does not.
