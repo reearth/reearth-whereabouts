@@ -56,7 +56,7 @@ WHERE index1 = 'v0/manifest.json' AND timestamp > NOW() - INTERVAL '7' DAY
 GROUP BY prefix ORDER BY requests DESC LIMIT 1000
 ```
 
-`scripts/demand-prefixes.mjs` runs this query and prints the prefixes.
+`scripts/demand-prefixes.ts` runs this query and prints the prefixes.
 
 The Worker answers from its answer cache itself (`README.md`, "How it
 reads"), so those requests reach it and are recorded, with `query.cache` =

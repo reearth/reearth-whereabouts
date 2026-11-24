@@ -1,19 +1,39 @@
 // GET /attribution (English) and /ja/attribution (Japanese): each dataset's
 // credits and licenses, the page a short credit links to, as Re:Earth
-// Papers' /attribution is. It is made from the catalog (catalog.js
+// Papers' /attribution is. It is made from the catalog (catalog.ts
 // catalogOf), as /v1/datasets is, so a dataset cannot be served without
 // being here, and nothing on it is written by hand twice: the credits are
-// the files' own (SPEC.md §6), the licenses' names and terms src/licenses.js.
+// the files' own (SPEC.md §6), the licenses' names and terms src/licenses.ts.
 // It uses the landing page's stylesheet and the shared nav bar (site/).
 //
 // GET /attribution/<id>.txt is a dataset's credits as text, to keep with a
 // copy of its files: scripts/download.sh saves it as ATTRIBUTION.txt.
 
-import { catalogOf } from "./catalog.js";
+import { catalogOf } from "./catalog.ts";
+import type { DatasetEntry } from "./catalog.ts";
 
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+/** The languages the page is in. */
+export type Lang = "en" | "ja";
 
-const TEXT = {
+/** The page's words in one language; `about` names the field of a catalog
+ * entry that says what the dataset is in it. */
+interface Words {
+  title: string;
+  h1: string;
+  lede: string;
+  pois: string;
+  text: string;
+  textNote: string;
+  license: string;
+  credits: string;
+  json: string;
+  about: "about" | "about_ja";
+}
+
+const ESCAPED: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ESCAPED[c]);
+
+const TEXT: Record<Lang, Words> = {
   en: {
     title: "Attribution — Re:Earth Places",
     h1: "Attribution",
@@ -40,7 +60,7 @@ const TEXT = {
   },
 };
 
-export function attributionPage(lang, datasets) {
+export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
   const t = TEXT[lang];
   const sections = datasets
     .map((d) => {
@@ -97,7 +117,7 @@ export function attributionPage(lang, datasets) {
 
 /** A dataset's credits as text: what it is, its licenses and their terms,
  * and every credit its files carry, in English and Japanese headings. */
-export function attributionText(d) {
+export function attributionText(d: DatasetEntry): string {
   const credits = [...new Set(d.attribution.flatMap((a) => a.split("; ")))];
   const lines = [
     `Re:Earth Places — ${d.id}`,
@@ -118,7 +138,7 @@ export function attributionText(d) {
 }
 
 /** GET /attribution/<id>.txt; 404 for a dataset the catalog does not have. */
-export async function attributionFile(request, env, id) {
+export async function attributionFile(request: Request, env: Env, id: string): Promise<Response> {
   const { datasets } = await catalogOf(env);
   const d = datasets.find((x) => x.id === id);
   if (!d) return new Response("not found\n", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
@@ -132,7 +152,7 @@ export async function attributionFile(request, env, id) {
 }
 
 /** The page, in `lang`; HEAD answered without the body. */
-export async function attribution(request, env, lang) {
+export async function attribution(request: Request, env: Env, lang: Lang): Promise<Response> {
   const { datasets } = await catalogOf(env);
   return new Response(request.method === "HEAD" ? null : attributionPage(lang, datasets), {
     headers: {

@@ -5,7 +5,19 @@
 // sources/*/source.json `license_url`, except 公共データ利用規約's, the
 // Digital Agency's page for the license itself rather than one source's.
 
-export const LICENSES = {
+/** A license's name to show, in English and Japanese, and its terms. */
+export interface LicenseTerms {
+  name: string;
+  name_ja: string;
+  url: string | null;
+}
+
+/** A license a dataset is under, as the catalog lists it. */
+export interface License extends LicenseTerms {
+  id: string;
+}
+
+export const LICENSES: Record<string, LicenseTerms> = {
   "CC0-1.0": { name: "CC0 1.0", name_ja: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/" },
   "CC-BY-4.0": { name: "CC BY 4.0", name_ja: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
   "Apache-2.0": { name: "Apache 2.0", name_ja: "Apache 2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
@@ -22,7 +34,7 @@ export const LICENSES = {
 
 /** A dataset's licenses, each once, from its files' SPDX expressions
  * ("AND" between those it combines), with their names and terms. */
-export function licensesOf(expressions) {
+export function licensesOf(expressions: string[]): License[] {
   const ids = [...new Set(expressions.flatMap((l) => l.split(" AND ")).map((l) => l.trim()).filter(Boolean))];
   return ids.map((id) => ({ id, ...(LICENSES[id] ?? { name: id, name_ja: id, url: null }) }));
 }

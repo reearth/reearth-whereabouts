@@ -15,19 +15,72 @@
 // cache.
 
 import { MokujiCollection, MokujiIndex } from "mokuji";
-import { als, forgetHeads, head, keep, readRange, remember } from "./read.js";
+import type { Manifest } from "mokuji";
+import { current, forgetHeads, head, keep, readRange, remember } from "./read.ts";
+import type { FileMeta, Remembered } from "./read.ts";
 import { segmentsByCountry, soloFrom } from "@reearth/places/complete";
+import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/places/complete";
 import { credits, nearFile as nearFileOf, poiCredits } from "@reearth/places/open";
+import type { PlacesManifest } from "@reearth/places/open";
 
 export { credits, poiCredits };
 
+/** A JSON object, as far as its fields can be read. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** What an error says: its message, else itself. */
+export function messageOf(e: unknown): string {
+  return String((isRecord(e) ? e.message : undefined) ?? e);
+}
+
+/** A manifest as the bucket holds it, checked as far as it lists segments;
+ * the rest is as the pipeline writes it. */
+export function isManifest(value: unknown): value is PlacesManifest {
+  return isRecord(value) && Array.isArray(value.segments);
+}
+
+/** A file opened beside the segments (openSolo): where it is, and what its
+ * chunks are read under. */
+export type OpenedSolo = SoloFile & { key: string; meta: FileMeta };
+
+/** What a query runs against here: a dataset as complete() reads it, with
+ * the name and version an answer reports, and each segment's key and meta
+ * (warm.ts reads them). */
+export interface ServedDataset extends Dataset {
+  name: string;
+  version: string;
+  keys: string[];
+  metas: FileMeta[];
+  planet?: OpenedSolo | null;
+}
+
+/** A collection a manifest describes (manifestDataset). */
+export interface ManifestDataset extends ServedDataset {
+  codes: Record<string, CodeFile>;
+  planet: OpenedSolo | null;
+  country: ((code: string) => Promise<OpenedSolo | null>) | null;
+  near: ((code: string) => Promise<(OpenedSolo & NearFile) | null>) | null;
+  nearListed: Record<string, NearEntry> | null;
+  stationsSource: string | null;
+}
+
+/** A manifest as this isolate holds it (loadManifest). */
+export interface ManifestEntry {
+  etag: string;
+  manifest: PlacesManifest;
+  checked: number;
+  refreshing?: boolean;
+}
+
 /** A near file as complete() reads it (@reearth/places nearFile), its
  * metadata's faults an error of the dataset's. */
-export function nearFile(file, country) {
+export function nearFile<F extends SoloFile>(file: F, country: string): F & NearFile {
   try {
     return nearFileOf(file, country);
   } catch (e) {
-    throw new DatasetError(503, e.message);
+    throw new DatasetError(503, messageOf(e));
   }
 }
 
@@ -36,22 +89,24 @@ export { complete, displayName, parsePlace, POI_COLUMNS } from "@reearth/places/
 const MANIFEST_TTL_MS = 60_000;
 
 // `${key}@${etag}` -> Promise<MokujiIndex>
-const indexes = new Map();
+const indexes = new Map<string, Remembered<MokujiIndex>>();
 // manifest key -> { etag, manifest, checked, refreshing }
-const manifests = new Map();
+const manifests = new Map<string, ManifestEntry>();
 // manifest key -> Promise<entry>, while an isolate that has none fetches it
-const firstLoads = new Map();
+const firstLoads = new Map<string, Remembered<ManifestEntry>>();
 // `${manifest key}@${etag}|${segment paths}` -> Promise<dataset>
-const datasets = new Map();
+const datasets = new Map<string, Remembered<ManifestDataset>>();
 
 /** Drops everything this isolate holds, as a new isolate starts. For tests. */
-export function forgetIsolate() {
+export function forgetIsolate(): void {
   for (const m of [indexes, manifests, firstLoads, datasets]) m.clear();
   forgetHeads();
 }
 
 export class DatasetError extends Error {
-  constructor(status, message) {
+  status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
@@ -61,9 +116,15 @@ export class DatasetError extends Error {
  * length and content_hash when it has them, so no head is needed and the
  * chunks are the content's, else the object's size and ETag from a head (a
  * file= measurement, an older manifest). */
-async function openIndex(env, key, entry = null) {
-  const listed = entry && typeof entry.content_hash === "string" && Number.isInteger(entry.length);
-  const meta = listed ? { size: entry.length, etag: entry.content_hash } : await head(env, key);
+async function openIndex(
+  env: Env,
+  key: string,
+  entry: { content_hash?: unknown; length?: unknown } | null = null,
+): Promise<{ index: MokujiIndex; meta: FileMeta } | null> {
+  const hash = entry?.content_hash;
+  const length = entry?.length;
+  const listed = typeof hash === "string" && typeof length === "number" && Number.isInteger(length);
+  const meta = listed ? { size: length, etag: hash } : await head(env, key);
   if (!meta) return null;
   const index = await remember(indexes, `${key}@${meta.etag}`, () =>
     MokujiIndex.open({
@@ -81,7 +142,7 @@ async function openIndex(env, key, entry = null) {
  * reads R2 only when that has none either. A rewritten manifest is therefore
  * served within twice MANIFEST_TTL_MS, and one request later than that.
  */
-export async function loadManifest(env, key) {
+export async function loadManifest(env: Env, key: string): Promise<ManifestEntry> {
   const known = manifests.get(key);
   if (known) {
     if (Date.now() - known.checked >= MANIFEST_TTL_MS && !known.refreshing) {
@@ -89,7 +150,9 @@ export async function loadManifest(env, key) {
       keep(
         fetchManifest(env, key, known)
           .catch((e) => console.error("manifest re-check failed", e))
-          .finally(() => (known.refreshing = false))
+          .finally(() => {
+            known.refreshing = false;
+          })
       );
     }
     return known;
@@ -97,7 +160,8 @@ export async function loadManifest(env, key) {
   return remember(firstLoads, key, async () => {
     const cached = await caches.default.match(manifestCacheKey(key));
     if (cached) {
-      const entry = { etag: cached.headers.get("X-Etag"), manifest: await cached.json(), checked: Date.now() };
+      // What fetchManifest put there: a manifest it checked, and its ETag.
+      const entry: ManifestEntry = { etag: cached.headers.get("X-Etag") ?? "", manifest: await cached.json<PlacesManifest>(), checked: Date.now() };
       manifests.set(key, entry);
       return entry;
     }
@@ -105,27 +169,31 @@ export async function loadManifest(env, key) {
   }).finally(() => firstLoads.delete(key));
 }
 
-const manifestCacheKey = (key) => `https://places.reearth.land/__manifest/${encodeURIComponent(key)}`;
+const manifestCacheKey = (key: string) => `https://places.reearth.land/__manifest/${encodeURIComponent(key)}`;
 
 /** The manifest from R2, conditionally on its ETag when one is `known`, kept
  * in isolate memory and in the edge cache when it is new. */
-async function fetchManifest(env, key, known) {
-  const stats = als.getStore().stats;
+async function fetchManifest(env: Env, key: string, known: ManifestEntry | null): Promise<ManifestEntry> {
+  const stats = current().stats;
   const t0 = Date.now();
   const obj = await env.reearth_places.get(key, known ? { onlyIf: { etagDoesNotMatch: known.etag } } : undefined);
   stats.r2meta += 1;
   stats.r2metaMs += Date.now() - t0;
   if (!obj) throw new DatasetError(503, `manifest ${key} is not in the bucket`);
-  if (known && !("body" in obj)) {
+  // Only a conditional GET, with an ETag `known`, answers without a body.
+  if (!("body" in obj)) {
+    if (!known) throw new DatasetError(503, `manifest ${key} came without its body`);
     known.checked = Date.now();
     return known;
   }
   const text = await obj.text();
-  const manifest = JSON.parse(text);
-  if (String(manifest.mokuji_manifest ?? "").split(".")[0] !== "0") {
-    throw new DatasetError(503, `manifest version ${manifest.mokuji_manifest} is not one this reader implements`);
+  const manifest: unknown = JSON.parse(text);
+  const version = isRecord(manifest) ? manifest.mokuji_manifest : undefined;
+  if (String(version ?? "").split(".")[0] !== "0") {
+    throw new DatasetError(503, `manifest version ${version} is not one this reader implements`);
   }
-  const entry = { etag: obj.etag, manifest, checked: Date.now() };
+  if (!isManifest(manifest)) throw new DatasetError(503, `manifest ${key} lists no segments`);
+  const entry: ManifestEntry = { etag: obj.etag, manifest, checked: Date.now() };
   manifests.set(key, entry);
   keep(
     caches.default.put(
@@ -140,7 +208,7 @@ async function fetchManifest(env, key, known) {
 
 /** A segment path resolved against the manifest's own key (MANIFEST.md §2),
  * refusing anything that would leave the bucket. */
-export function resolveKey(manifestKey, path) {
+export function resolveKey(manifestKey: string, path: string): string {
   const base = new URL(`https://bucket.invalid/${manifestKey}`);
   const url = new URL(path, base);
   if (url.origin !== base.origin) throw new DatasetError(503, `segment ${path} is outside the bucket`);
@@ -155,7 +223,7 @@ export function resolveKey(manifestKey, path) {
  * filter; building the collection from shared segments keeps one copy of
  * each resident set per isolate, and repeats the checks open would make.
  */
-export async function manifestDataset(env, key, countries) {
+export async function manifestDataset(env: Env, key: string, countries: string[] | null): Promise<ManifestDataset> {
   const { etag, manifest } = await loadManifest(env, key);
   const segments = manifest.segments.filter(
     (s) => !countries || !s.region || s.region.countries.some((c) => countries.includes(c))
@@ -163,14 +231,13 @@ export async function manifestDataset(env, key, countries) {
   const id = `${key}@${etag}|${segments.map((s) => s.path).join(",")}`;
   return remember(datasets, id, async () => {
     const t0 = Date.now();
-    let metas;
-    const tokenizerOf = (index) => JSON.stringify(index.meta?.tokenizer);
+    const tokenizerOf = (index: MokujiIndex) => JSON.stringify(metaField(index, "tokenizer"));
     // Beside the segments, not after them: each is a head and a resident read.
     const codes = openCodes(env, key, manifest);
     const planetFile = countries || !manifest.places_planet ? null : openSolo(env, key, manifest.places_planet);
     // Awaited below unless a segment fails first, which is the error reported.
     for (const p of [codes, planetFile]) p?.catch(() => {});
-    const opened = await Promise.all(
+    const found = await Promise.all(
       segments.map(async (s) => {
         const segKey = resolveKey(key, s.path);
         const found = await openIndex(env, segKey, s);
@@ -184,10 +251,9 @@ export async function manifestDataset(env, key, countries) {
         }
         return found;
       })
-    ).then((found) => {
-      metas = found.map((f) => f.meta);
-      return found.map((f) => f.index);
-    });
+    );
+    const metas = found.map((f) => f.meta);
+    const opened = found.map((f) => f.index);
     const tokenizer = opened[0] ? tokenizerOf(opened[0]) : undefined;
     opened.forEach((index, i) => {
       if (tokenizerOf(index) !== tokenizer) {
@@ -197,9 +263,9 @@ export async function manifestDataset(env, key, countries) {
     // Only a query about no place reads the planet, and only it opens it.
     const planet = planetFile ? await planetFile : null;
     if (planet && tokenizerOf(planet.collection.segments[0]) !== tokenizer) {
-      throw new DatasetError(503, `${manifest.places_planet.path} was tokenized differently from the segments`);
+      throw new DatasetError(503, `${planet.path} was tokenized differently from the segments`);
     }
-    const dataset = {
+    const dataset: ManifestDataset = {
       name: key,
       version: String(manifest.generation),
       codes: await codes,
@@ -209,7 +275,7 @@ export async function manifestDataset(env, key, countries) {
       // A POI near file is opened when a query first asks near a point.
       near: manifest.pois_near ? nearFiles(env, key, manifest.pois_near, tokenizer) : null,
       // Their manifest entries, whose `cover` says where a near file has
-      // nothing, so that it is not read there (complete.js, nearCovers).
+      // nothing, so that it is not read there (packages/places/src/complete.ts, nearCovers).
       nearListed: manifest.pois_near ?? null,
       // The source whose records are a country's stations (pipeline/pois.py
       // "stations", from pois-v6), which POI answers spread out.
@@ -217,14 +283,14 @@ export async function manifestDataset(env, key, countries) {
       segmentFor: segmentsByCountry(manifest.segments),
       segments: segments.map((s) => s.path),
       keys: segments.map((s) => resolveKey(key, s.path)),
-      // What each segment's chunks are read under (openIndex), for warm.js.
+      // What each segment's chunks are read under (openIndex), for warm.ts.
       metas,
       // Shards are ranked against each other; a base and its deltas keep
       // collection order (MANIFEST.md §3.3).
       sharded: segments.some((s) => s.region),
       collection: new MokujiCollection({ ...manifest, segments }, opened),
     };
-    als.getStore().stats.open += Date.now() - t0;
+    current().stats.open += Date.now() - t0;
     return dataset;
   });
 }
@@ -232,7 +298,7 @@ export async function manifestDataset(env, key, countries) {
 /** The code files the manifest lists under places_codes (pipeline/build.py),
  * checked as segments are, but kept out of the collection: they are looked up
  * by exact code, never completed. */
-async function openCodes(env, manifestKey, manifest) {
+async function openCodes(env: Env, manifestKey: string, manifest: PlacesManifest): Promise<Record<string, CodeFile>> {
   const listed = Object.entries(manifest.places_codes ?? {});
   const opened = await Promise.all(
     listed.map(async ([scheme, c]) => {
@@ -242,7 +308,7 @@ async function openCodes(env, manifestKey, manifest) {
       if (found.meta.size !== c.length) {
         throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${c.length} the manifest says`);
       }
-      return [scheme, { index: found.index, path: c.path }];
+      return [scheme, { index: found.index, path: c.path }] as const;
     })
   );
   return Object.fromEntries(opened);
@@ -252,14 +318,19 @@ async function openCodes(env, manifestKey, manifest) {
  * the planet under places_planet, a country file under places_countries.
  * Checked as a segment is, but kept out of the collection: its documents are
  * the shards' again, and a collection is every segment's. */
-async function openSolo(env, manifestKey, entry, tokenizer = null) {
+async function openSolo(
+  env: Env,
+  manifestKey: string,
+  entry: ListedFile,
+  tokenizer: string | null | undefined = null,
+): Promise<OpenedSolo> {
   const key = resolveKey(manifestKey, entry.path);
   const found = await openIndex(env, key, entry);
   if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
   if (found.meta.size !== entry.length) {
     throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${entry.length} the manifest says`);
   }
-  if (tokenizer !== null && JSON.stringify(found.index.meta?.tokenizer) !== tokenizer) {
+  if (tokenizer !== null && JSON.stringify(metaField(found.index, "tokenizer")) !== tokenizer) {
     throw new DatasetError(503, `${entry.path} was tokenized differently from the segments`);
   }
   return { ...soloFrom(entry, found.index), key, meta: found.meta };
@@ -268,7 +339,7 @@ async function openSolo(env, manifestKey, entry, tokenizer = null) {
 /** A file a manifest lists beside its segments, by its entry ({ path,
  * length }), as a MokujiIndex: checked as a segment is, and opened once per
  * isolate. */
-export async function openListed(env, manifestKey, entry) {
+export async function openListed(env: Env, manifestKey: string, entry: ListedFile): Promise<MokujiIndex> {
   const key = resolveKey(manifestKey, entry.path);
   const found = await openIndex(env, key, entry);
   if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
@@ -280,8 +351,13 @@ export async function openListed(env, manifestKey, entry) {
 
 /** `country(code)`: the country file for an ISO code, opened once, or null
  * when the manifest lists none for it. */
-function countryFiles(env, manifestKey, listed, tokenizer) {
-  const opened = new Map();
+function countryFiles(
+  env: Env,
+  manifestKey: string,
+  listed: Record<string, ListedFile>,
+  tokenizer: string | undefined,
+): (code: string) => Promise<OpenedSolo | null> {
+  const opened = new Map<string, Remembered<OpenedSolo>>();
   return (code) => {
     const entry = Object.hasOwn(listed, code) ? listed[code] : null;
     return entry ? remember(opened, code, () => openSolo(env, manifestKey, entry, tokenizer)) : Promise.resolve(null);
@@ -290,8 +366,13 @@ function countryFiles(env, manifestKey, listed, tokenizer) {
 
 /** `near(code)`: a country's POI near file (pipeline/pois.py, "near"),
  * opened once, or null when the manifest lists none for it. */
-function nearFiles(env, manifestKey, listed, tokenizer) {
-  const opened = new Map();
+function nearFiles(
+  env: Env,
+  manifestKey: string,
+  listed: Record<string, NearEntry>,
+  tokenizer: string | undefined,
+): (code: string) => Promise<(OpenedSolo & NearFile) | null> {
+  const opened = new Map<string, Remembered<OpenedSolo & NearFile>>();
   return (code) => {
     const entry = Object.hasOwn(listed, code) ? listed[code] : null;
     return entry ? remember(opened, code, () => openSolo(env, manifestKey, entry, tokenizer).then((f) => nearFile(f, code))) : Promise.resolve(null);
@@ -299,16 +380,25 @@ function nearFiles(env, manifestKey, listed, tokenizer) {
 }
 
 /** One file as a collection of one, so both paths answer the same way. */
-export async function fileDataset(env, key) {
+export async function fileDataset(env: Env, key: string): Promise<ServedDataset | null> {
   const found = await openIndex(env, key);
   if (!found) return null;
+  // A collection reads no more of its manifest than its segments' deletes.
+  const manifest = { segments: [{ path: key }] } as Manifest;
   return {
     name: `file:${key}`,
     version: found.meta.etag,
     segments: [key],
     keys: [key],
+    metas: [found.meta],
     sharded: false,
     segmentFor: new Map(),
-    collection: new MokujiCollection({ segments: [{ path: key }] }, [found.index]),
+    collection: new MokujiCollection(manifest, [found.index]),
   };
+}
+
+/** A field of a file's metadata (SPEC.md §6), when its metadata is a map. */
+function metaField(index: MokujiIndex, name: string): unknown {
+  const meta = index.meta;
+  return isRecord(meta) && !Array.isArray(meta) && !(meta instanceof Uint8Array) ? meta[name] : undefined;
 }

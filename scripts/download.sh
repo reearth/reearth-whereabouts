@@ -10,7 +10,7 @@
 # whatever language you use. Each collection's `query` in the catalog
 # (/v1/datasets) says how it is asked.
 #
-# For each collection, /files/<id>/SHA256SUMS (the Worker, catalog.js) lists
+# For each collection, /files/<id>/SHA256SUMS (the Worker, catalog.ts) lists
 # its manifest and every file the manifest names, with their SHA-256. Each
 # file is saved as the bucket has it, under <out>/<id>/, and checked before
 # it replaces what was there; the manifest comes last, so a copy never points

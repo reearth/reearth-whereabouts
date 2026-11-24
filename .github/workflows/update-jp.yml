@@ -7,7 +7,7 @@ name: Update postal codes and addresses
 #
 # As for the POIs (update-jp-pois.yml): nothing is uploaded unless the build
 # answers scripts/check-jp.py's queries, and the previous manifest is put
-# back if production fails scripts/smoke.mjs after the switch. A failure
+# back if production fails scripts/smoke.ts after the switch. A failure
 # opens an issue.
 
 on:
@@ -59,7 +59,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install rclone

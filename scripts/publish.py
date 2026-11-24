@@ -29,14 +29,14 @@ Steps, each stopping the publish when it fails:
 3. `<prefix>/manifest.json` is replaced by the build's manifest with its
    paths under `<label>/`, the old one kept as
    `<prefix>/<label>/previous-manifest.json`.
-4. After the Worker's manifest check (two minutes at most, src/dataset.js),
-   scripts/smoke.mjs asks production; if it fails, the previous manifest is
+4. After the Worker's manifest check (two minutes at most, src/dataset.ts),
+   scripts/smoke.ts asks production; if it fails, the previous manifest is
    put back.
 5. Dated folders beyond the KEEP newest are deleted.
 
 A second publish on one day writes the same folder again: a build found
 broken can be replaced the same day. Its files are read by their hashes
-(src/read.js), so the switch is as safe as to a new folder, and what it
+(src/read.ts), so the switch is as safe as to a new folder, and what it
 rolls back to is the day before's.
 
 `--inputs` is what the next build would read that changes (DATASETS), and
@@ -282,7 +282,7 @@ def publish(name, build, label, dry_run):
     rclone("copyto", str(local_new), f"{REMOTE}/{prefix}/manifest.json", "--header-upload", "Content-Type: application/json")
     print(f"{prefix}/manifest.json now names {label}; waiting {MANIFEST_WAIT_S} s for the Worker", file=sys.stderr)
     time.sleep(MANIFEST_WAIT_S)
-    smoke = subprocess.run(["node", str(ROOT / "scripts" / "smoke.mjs")])
+    smoke = subprocess.run(["node", str(ROOT / "scripts" / "smoke.ts")])
     if smoke.returncode != 0:
         if rollback:
             rclone("copyto", str(build / "previous-manifest.json"), f"{REMOTE}/{prefix}/manifest.json",

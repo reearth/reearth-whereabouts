@@ -183,7 +183,7 @@ Manchester, England), `ber` Bering Strait then Berlin. The Worker needs
 nothing more than listing a place found by both its documents once, which it
 does for v1 too.
 
-Measured on files from disk (`scripts/compare-builds.mjs` and a judged set
+Measured on files from disk (`scripts/compare-builds.ts` and a judged set
 of the prefixes of 3, 4 and 6 letters and the whole display names of every
 capital, every place of a million people and the 1,000 most-named display
 names, 5,336 queries, the place itself as the answer):
@@ -216,7 +216,7 @@ the exact lookups are still reading, so exact matches cost range reads more
 than round trips: an exact lookup is one dictionary block per opened shard,
 plus a postings read where the name exists. Over the 2,776 partly typed names
 of the latency set, from files on disk with a delay per read (`node
-scripts/measure-cost.mjs`), against v1 without exact and code matches:
+scripts/measure-cost.ts`), against v1 without exact and code matches:
 
 | | range reads, mean / p50 / p99 | round trips, mean / p99 |
 |---|---|---|
@@ -235,7 +235,7 @@ prefix is itself a term.
 
 `prefer=JP` ranks places in Japan higher without leaving anything out: a
 place there counts as three times its rank (`PREFER_BOOST` in
-`src/complete.js`), and the place that would come first without the
+`packages/places/src/complete.ts`), and the place that would come first without the
 preference stays among the first three (`PREFER_KEEP`). Exact matches and
 the airport a code names keep their rules, compared on the boosted rank.
 `パリ` preferring Japan is still Paris; `to` is Tokyo, its airport, then
@@ -475,7 +475,7 @@ record named after it far from where GeoNames has a feature of that name,
 is ranked as low as a parking lot (`仙台駅` in さいたま市, `羽田空港` in 川越市;
 [Misplaced copies](docs/datasets.md#misplaced-copies)).
 
-Measured from files on disk (`node scripts/measure-cost.mjs
+Measured from files on disk (`node scripts/measure-cost.ts
 build/pois-v2/manifest.json`), every prefix of 18 queries (102 keystrokes:
 `スタバ`, `東京タワー`, `マクドナルド`, `starbucks`, `tokyo station`, …): 10.5
 range reads at the mean (p50 11, p99 22), 2.6 round trips (p99 5), 3.1
@@ -539,7 +539,7 @@ matches in Japan.
   at the coarse level and 300 m at the fine one, which has the nearest
   branches of a chain whose coarse cell has hundreds.
 - Every candidate scores its rank times `1 / (1 + d / 1 km)`, and never less
-  than `0.1 / (1 + d / 1,000 km)` (`nearWeight` in `src/complete.js`): a chain
+  than `0.1 / (1 + d / 1,000 km)` (`nearWeight` in `packages/places/src/complete.ts`): a chain
   store 500 m away (1,240 × 0.67) outranks a station 3 km away (1,700 × 0.25),
   and a famous place far away keeps about a tenth of its rank, so it still
   comes first when nothing near has its name (`東京タワ` from Osaka is
@@ -567,7 +567,7 @@ matches in Japan.
   look the file up. `near` must be two decimal numbers,
   latitude −90 to 90 and longitude −180 to 180, or the answer is 400.
 
-**Measured** (`node scripts/measure-near.mjs build/pois-v4/manifest.json
+**Measured** (`node scripts/measure-near.ts build/pois-v4/manifest.json
 --cost`): 10 places (Sapporo, Sendai, Shibuya, Yokohama, Nagoya, Kyoto, Namba,
 Hiroshima, Tenjin, Naha) × 14 prefixes (`セブン`, `ローソン`, `スタバ`,
 `マクドナルド`, `駅`, `郵便局`, `病院`, `ラーメン`, `イオン`, `公園`,
@@ -601,7 +601,7 @@ below 金閣·鹿苑寺).
 
 What it costs, per keystroke (every prefix of the 14 queries at the 10
 places, 580 keystrokes; reads from disk with a delay each, as
-`scripts/measure-cost.mjs` measures):
+`scripts/measure-cost.ts` measures):
 
 | | range reads, mean / p50 / p99 | round trips, mean / p99 |
 |---|---|---|
@@ -824,7 +824,7 @@ the registry writes it. `municipality_code` is the census's 5-digit code
 when no 町丁目 holds the point: at sea, in the 351 lakes and bays the census
 draws apart, or outside Japan.
 
-The file is built by `pipeline/jp.py reverse` (read by `src/reverse.js`): each polygon is
+The file is built by `pipeline/jp.py reverse` (read by `packages/places/src/jp.ts`): each polygon is
 covered by geohash cells, coarse inside it and fine along its boundary, and
 those cells are its terms. A cell's prefixes are the cells holding it, so
 the point's cells at the precisions the file declares (5, 6 and 7, from 4.9
@@ -846,7 +846,7 @@ reads its first ring as the outline and the rest as holes, is right for a
 ### `GET /v1/<dataset>`
 
 Each collection `/v1/datasets` lists answers at `/v1/<id>`, by the kind of
-question it answers (`kind` in `src/catalog.js`; a new collection is a new
+question it answers (`kind` in `src/catalog.ts`; a new collection is a new
 entry there):
 
 - `/v1/places` and `/v1/jp-pois`: completion as typed, with the parameters
@@ -908,7 +908,7 @@ URLs, and the credits the files carry.
 
 `about`, `coverage` (`world` or a country), `sources` (folders under
 `sources/`), `updates` and `query` are the Worker's own description
-(`src/catalog.js`). `query` says how a client holding only mokuji asks the
+(`src/catalog.ts`). `query` says how a client holding only mokuji asks the
 files: `prefix` (mokuji's `prefix`), with `fallback: "longest-prefix"`
 (mokuji's `lookupPrefix` with the query as its reading: an address typed
 past what the file keys finds its town), then the `fuzzy` file's `search`,
@@ -956,7 +956,7 @@ Each dataset's credits and licenses, as a page: what to show where a
 dataset is used, and what a short credit links to (`Re:Earth Places`, linked
 here, where there is no room for the rest). `/ja/attribution` is the same in
 Japanese, and `/attribution/<id>.txt` a dataset's credits as text, which
-`download.sh` saves with the files. It is made from the catalog (`src/attribution.js`), so every dataset
+`download.sh` saves with the files. It is made from the catalog (`src/attribution.ts`), so every dataset
 served is on it.
 
 ### `GET /files/<id>/SHA256SUMS`
@@ -1093,14 +1093,14 @@ same cache the API reads from:
   others a `countries=` filter left out, so this covers filtered requests too.
 
 ```sh
-WARM_SECRET=... node scripts/warm.mjs --structural
-CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... node scripts/demand-prefixes.mjs --top 1000 > prefixes.json
-WARM_SECRET=... node scripts/warm.mjs --prefixes prefixes.json
+WARM_SECRET=... node scripts/warm.ts --structural
+CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... node scripts/demand-prefixes.ts --top 1000 > prefixes.json
+WARM_SECRET=... node scripts/warm.ts --prefixes prefixes.json
 ```
 
 **One warm run fills the cache of one data center.** The Cache API is local
 to the data center that runs the Worker; it is not tiered, and nothing copies
-it elsewhere. `scripts/warm.mjs` is answered by the data center nearest the
+it elsewhere. `scripts/warm.ts` is answered by the data center nearest the
 machine that runs it, so run from Tokyo it warms Tokyo and nothing else. The
 response's `colo` says which one it was. Warming another region means running
 the script from there. A cron trigger would warm whatever data center the cron
@@ -1130,7 +1130,7 @@ instead of through the R2 binding needs:
 3. Smart Tiered Cache on the zone (Caching → Tiered Cache), and a Cache Rule
    for that hostname: eligible for cache, edge TTL a year (the keys are
    immutable).
-4. `read.js` fetching `https://<domain>/<key>.chunks/<n>` with
+4. `read.ts` fetching `https://<domain>/<key>.chunks/<n>` with
    `cf: { cacheEverything: true, cacheTtl: 31536000 }` instead of
    `env.reearth_places.get` plus `caches.default`, still keyed by ETag (as
    a query string, or a versioned path) and still sharing a fetch in flight.
@@ -1174,6 +1174,14 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 `pnpm test` runs the tests in the Workers runtime
 (`@cloudflare/vitest-pool-workers`) against two small shards in
 `test/fixtures`, which `test/fixtures/build.sh` rebuilds with the mokuji CLI.
+
+The Worker, `packages/places` and the scripts are TypeScript, run as they
+are: wrangler and vitest bundle them, and Node 24 or later strips the types
+of `node scripts/<name>.ts`. Imports name the `.ts` files and only syntax
+that erases is used (`tsconfig.base.json`). `pnpm typecheck` checks them
+(`tsconfig.json` for the Worker, the package and the tests against the
+Workers runtime, `scripts/tsconfig.json` for the scripts); `pnpm types`
+rewrites `worker-configuration.d.ts` after a change to `wrangler.jsonc`.
 
 ## Data
 
@@ -1250,7 +1258,7 @@ from has changed since the build served (`scripts/publish.py jp-pois
 and `indexes/jp-pois.json`). It fetches and normalizes every source of
 `jp-pois` and GeoNames for the anchors, builds, and then:
 
-1. `scripts/check-pois.mjs` asks the build the queries of
+1. `scripts/check-pois.ts` asks the build the queries of
    `scripts/pois-expect.json` (東京タワ, 新宿駅, 岡本駅, 開成高等学校,
    たらこスパ...) and stops if a first result is not the one expected;
 2. `scripts/publish.py jp-pois` uploads the files to `jp-pois/<date>/`, never to be
@@ -1258,7 +1266,7 @@ and `indexes/jp-pois.json`). It fetches and normalizes every source of
    one served, then replaces `jp-pois/manifest.json`, the one object the Worker
    re-reads (within two minutes), with the build's manifest pointed at that
    folder, keeping the old one as `jp-pois/<date>/previous-manifest.json`;
-3. two and a half minutes later, `scripts/smoke.mjs` asks production, and if
+3. two and a half minutes later, `scripts/smoke.ts` asks production, and if
    it fails the previous manifest is put back;
 4. dated folders beyond the three newest are deleted.
 
@@ -1338,7 +1346,7 @@ after `pipeline/build.py indexes/places-world.json`.
 
 A push to `main` deploys (`.github/workflows/deploy.yml`): the tests, then
 `wrangler deploy` in the `production` environment with the organization's
-`CLOUDFLARE_API_TOKEN`, then `scripts/smoke.mjs`, which asks every endpoint
+`CLOUDFLARE_API_TOKEN`, then `scripts/smoke.ts`, which asks every endpoint
 one question with a known answer and reads the first bytes of every file
 `/v1/datasets` lists. A red smoke test leaves the new version serving; roll
 back with `git revert`, or `pnpm exec wrangler rollback` for the version

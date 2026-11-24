@@ -5,7 +5,7 @@ const fixtures = new URL("./test/fixtures/", import.meta.url).pathname;
 
 export default defineConfig({
   // work/ holds the mokuji source the pipeline builds, with tests of its own.
-  test: { include: ["test/**/*.test.js"] },
+  test: { include: ["test/**/*.test.ts"] },
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },

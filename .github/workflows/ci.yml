@@ -28,11 +28,16 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          # wrangler 4.x requires Node 22+
-          node-version: 22
+          # Node 24 runs the scripts' .ts as they are (wrangler 4 needs 22+)
+          node-version: 24
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # The Worker, the package and the scripts, by their types (tsconfig.json,
+      # scripts/tsconfig.json). Nothing is built from it: wrangler, vitest and
+      # Node 24 run the .ts files as they are.
+      - run: pnpm typecheck
 
       # The Worker in the Workers runtime, against test/fixtures.
       - run: pnpm test

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // The top-N prefixes in the query-demand dataset (docs/query-demand.md), as a
-// JSON array on stdout, for scripts/warm.mjs --prefixes.
+// JSON array on stdout, for scripts/warm.ts --prefixes.
 //
 //   CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... \
-//     node scripts/demand-prefixes.mjs [--dataset v0/manifest.json] [--days 7] [--top 1000] > prefixes.json
+//     node scripts/demand-prefixes.ts [--dataset v0/manifest.json] [--days 7] [--top 1000] > prefixes.json
 //
 // The token needs Account Analytics: Read. Nothing is written anywhere.
 
@@ -53,6 +53,13 @@ if (!res.ok) {
   console.error(`Analytics Engine answered ${res.status}: ${await res.text()}`);
   process.exit(1);
 }
-const { data } = await res.json();
-console.error(`${data.length} prefixes, ${data.reduce((a, r) => a + Number(r.requests), 0)} requests`);
-console.log(JSON.stringify(data.map((r) => r.prefix).filter(Boolean)));
+// Analytics Engine's FORMAT JSON: the rows under `data`.
+const body: unknown = await res.json();
+const data = typeof body === "object" && body !== null && "data" in body ? body.data : undefined;
+if (!Array.isArray(data) || !data.every((r: unknown) => typeof r === "object" && r !== null)) {
+  console.error(`Analytics Engine answered no rows: ${JSON.stringify(body).slice(0, 200)}`);
+  process.exit(1);
+}
+const rows: { prefix?: unknown; requests?: unknown }[] = data;
+console.error(`${rows.length} prefixes, ${rows.reduce((a, r) => a + Number(r.requests), 0)} requests`);
+console.log(JSON.stringify(rows.map((r) => r.prefix).filter(Boolean)));

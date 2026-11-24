@@ -1,11 +1,11 @@
 // What answering costs, per query, the way the Worker pays for it: range
 // reads (what /v1/autocomplete reports as cost.range_reads), 64 KiB chunks
-// fetched from storage on a cache miss (read.js keeps chunks in the edge
+// fetched from storage on a cache miss (read.ts keeps chunks in the edge
 // cache and shares a chunk being fetched), and round trips, the reads that
 // had to wait for one another.
 //
-//   node scripts/measure-cost.mjs <manifest.json> <queries> [--legacy] [--limit 10]
-//                                 [--no-planet] [--no-memo] [--prefer JP]
+//   node scripts/measure-cost.ts <manifest.json> <queries> [--legacy] [--limit 10]
+//                                [--no-planet] [--no-memo] [--prefer JP]
 //
 // Two passes over the queries in one process: the first opens every file and
 // starts with an empty chunk cache, the second finds both warm. Round trips
@@ -14,14 +14,16 @@
 // --legacy answers as /v1/autocomplete did before exact and code matches.
 // --no-planet leaves the manifest's planet unread and asks every shard, as
 // before there was one; --no-memo reads a range again when one query asks
-// for it twice, as read.js did before it remembered ranges per request.
+// for it twice, as read.ts did before it remembered ranges per request.
 // --prefer answers as /v1/autocomplete?prefer= does, reading the country
 // files too.
 
 import { open, readFile } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { complete } from "../src/dataset.js";
-import { legacy, load } from "./compare-builds.mjs";
+import { complete } from "../src/dataset.ts";
+import { legacy, load } from "./compare-builds.ts";
+import type { Dataset } from "@reearth/places/complete";
 import { MokujiIndex } from "mokuji";
 
 const CHUNK = 64 * 1024;
@@ -30,34 +32,35 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { legacy: { type: "boolean", default: false }, "no-memo": { type: "boolean", default: false },
     "no-planet": { type: "boolean", default: false }, prefer: { type: "string" }, limit: { type: "string", default: "10" },
-    // Stations spread out, as the Worker answers POIs (src/complete.js).
+    // Stations spread out, as the Worker answers POIs (packages/places/src/complete.ts).
     "spread-stations": { type: "boolean", default: false } },
 });
 const [manifestPath, queriesPath] = positionals;
 const limit = Number(values.limit);
 
-const cache = new Map(); // `${path}:${chunk}` -> Promise
+const cache = new Map<string, Promise<Uint8Array>>(); // `${path}:${chunk}` -> Promise
 const counts = { reads: 0, misses: 0 };
-let memo = new Map(); // ranges read in the current query
-const handles = [];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let memo = new Map<string, Promise<Uint8Array>>(); // ranges read in the current query
+const handles: FileHandle[] = [];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function opener(path) {
+async function opener(path: string): Promise<MokujiIndex> {
   const file = await open(path);
   handles.push(file);
-  const chunk = (i) => {
+  const chunk = (i: number) => {
     const k = `${path}:${i}`;
-    if (!cache.has(k)) {
+    let got = cache.get(k);
+    if (!got) {
       counts.misses += 1;
-      cache.set(k, (async () => {
+      cache.set(k, (got = (async () => {
         const buf = new Uint8Array(CHUNK);
         const { bytesRead } = await file.read(buf, 0, CHUNK, i * CHUNK);
         return buf.subarray(0, bytesRead);
-      })());
+      })()));
     }
-    return cache.get(k);
+    return got;
   };
-  const read = async (offset, length) => {
+  const read = async (offset: number, length: number) => {
     counts.reads += 1;
     const first = Math.floor(offset / CHUNK);
     const last = Math.floor((offset + length - 1) / CHUNK);
@@ -73,13 +76,14 @@ async function opener(path) {
     }
     return out;
   };
-  // As read.js does: the same range twice in one query is read once.
+  // As read.ts does: the same range twice in one query is read once.
   return MokujiIndex.open({
     read: (offset, length) => {
       if (values["no-memo"]) return read(offset, length);
       const k = `${path}:${offset}:${length}`;
-      if (!memo.has(k)) memo.set(k, read(offset, length));
-      return memo.get(k);
+      let got = memo.get(k);
+      if (!got) memo.set(k, (got = read(offset, length)));
+      return got;
     },
   });
 }
@@ -87,15 +91,18 @@ async function opener(path) {
 const queries = (await readFile(queriesPath, "utf8"))
   .split("\n")
   .filter(Boolean)
-  .map((line) => line.split("\t").at(-1));
+  .map((line) => {
+    const cols = line.split("\t");
+    return cols[cols.length - 1];
+  });
 
-const pct = (xs, p) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor((xs.length * p) / 100))];
-const summary = (xs) => ({ mean: Number((xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2)), p50: pct(xs, 50), p90: pct(xs, 90), p99: pct(xs, 99) });
+const pct = (xs: number[], p: number) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor((xs.length * p) / 100))];
+const summary = (xs: number[]) => ({ mean: Number((xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2)), p50: pct(xs, 50), p90: pct(xs, 90), p99: pct(xs, 99) });
 
-let dataset = null;
-const result = {};
+let dataset: Dataset | null = null;
+const result: Record<string, unknown> = {};
 for (const pass of ["first", "second"]) {
-  const reads = [], misses = [], rounds = [];
+  const reads: number[] = [], misses: number[] = [], rounds: number[] = [];
   for (const q of queries) {
     const before = { ...counts };
     memo = new Map();

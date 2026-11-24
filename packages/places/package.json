@@ -6,11 +6,11 @@
   "type": "module",
   "license": "MIT",
   "exports": {
-    ".": "./src/index.js",
-    "./jp": "./src/jp.js",
-    "./complete": "./src/complete.js",
-    "./geohash": "./src/geohash.js",
-    "./open": "./src/open.js"
+    ".": "./src/index.ts",
+    "./jp": "./src/jp.ts",
+    "./complete": "./src/complete.ts",
+    "./geohash": "./src/geohash.ts",
+    "./open": "./src/open.ts"
   },
   "dependencies": {
     "mokuji": "0.1.1"

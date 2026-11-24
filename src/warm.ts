@@ -17,8 +17,29 @@
 //
 // Off unless WARM_SECRET is set, and then only with it as a bearer token.
 
-import { complete, fileDataset, manifestDataset } from "./dataset.js";
-import { als, readRange } from "./read.js";
+import type { MokujiIndex } from "mokuji";
+import { complete, fileDataset, isRecord, manifestDataset } from "./dataset.ts";
+import type { ServedDataset } from "./dataset.ts";
+import { current, readRange } from "./read.ts";
+import type { FileMeta, IncomingRequest } from "./read.ts";
+import type { Json } from "./index.ts";
+
+/** The Worker's bindings, with the secret that turns warming on (a secret,
+ * so not in wrangler.jsonc, nor in the Env `wrangler types` writes from it). */
+export type WarmEnv = Env & { WARM_SECRET?: string };
+
+/** A file a dataset reads, and what its chunks are read under. */
+interface WarmFile {
+  index: MokujiIndex;
+  key: string;
+  meta: FileMeta;
+}
+
+/** A payload block, by its file and the first document in it. */
+interface Block {
+  segment: number;
+  doc: number;
+}
 
 const MAX_BUDGET = 500;
 const MAX_PREFIXES = 100;
@@ -29,26 +50,26 @@ const RESIDENT = new Set([0x0001, 0x0010, 0x0012, 0x0013, 0x0031, 0x0032, 0x0033
 // mokuji.js reads this much of a file's head when it opens it.
 const OPEN_PREFIX = 256 * 1024;
 
-async function authorized(request, secret) {
+async function authorized(request: Request, secret: string): Promise<boolean> {
   const got = new TextEncoder().encode(request.headers.get("Authorization") ?? "");
   const want = new TextEncoder().encode(`Bearer ${secret}`);
   return got.length === want.length && crypto.subtle.timingSafeEqual(got, want);
 }
 
 /** The files a dataset reads: its segments, then its planet if it has one. */
-function filesOf(dataset) {
-  const files = dataset.collection.segments.map((index, i) => ({ index, key: dataset.keys[i], meta: dataset.metas[i] }));
+function filesOf(dataset: ServedDataset): WarmFile[] {
+  const files = dataset.collection.segments.map((index, i): WarmFile => ({ index, key: dataset.keys[i], meta: dataset.metas[i] }));
   if (dataset.planet) files.push({ index: dataset.planet.collection.segments[0], key: dataset.planet.key, meta: dataset.planet.meta });
   return files;
 }
 
 /** Every payload block a completion entry points at, per file, in order. */
-function structuralBlocks(files) {
-  const out = [];
+function structuralBlocks(files: WarmFile[]): Block[] {
+  const out: Block[] = [];
   files.forEach(({ index }, segment) => {
     if (!index.completions || !index.payloadOffsets) return;
     const perBlock = new DataView(index.payloadOffsets.buffer, index.payloadOffsets.byteOffset).getUint32(4, true);
-    const ordinals = new Set();
+    const ordinals = new Set<number>();
     for (const docs of index.completions.entries.values()) {
       for (const doc of docs) ordinals.add(Math.floor(doc / perBlock));
     }
@@ -60,7 +81,7 @@ function structuralBlocks(files) {
   return out;
 }
 
-async function warmResident(env, files) {
+async function warmResident(env: Env, files: WarmFile[]): Promise<void> {
   await Promise.all(
     // The meta the dataset reads them under, so that the chunks warmed are
     // the ones it asks for.
@@ -72,7 +93,12 @@ async function warmResident(env, files) {
   );
 }
 
-async function warmStructural(env, dataset, cursor, budget) {
+async function warmStructural(
+  env: Env,
+  dataset: ServedDataset,
+  cursor: number,
+  budget: number,
+): Promise<{ total: number; blocks: number; next: number | null }> {
   const files = filesOf(dataset);
   const blocks = structuralBlocks(files);
   if (cursor === 0) await warmResident(env, files);
@@ -87,7 +113,7 @@ async function warmStructural(env, dataset, cursor, budget) {
   return { total: blocks.length, blocks: batch.length, next: next < blocks.length ? next : null };
 }
 
-async function warmPrefixes(dataset, prefixes, limit) {
+async function warmPrefixes(dataset: ServedDataset, prefixes: string[], limit: number): Promise<{ prefixes: number }> {
   let answered = 0;
   for (const p of prefixes) {
     await complete(dataset, p, limit);
@@ -99,37 +125,39 @@ async function warmPrefixes(dataset, prefixes, limit) {
   return { prefixes: answered };
 }
 
-export async function warm(request, env, json) {
+export async function warm(request: IncomingRequest, env: WarmEnv, json: Json): Promise<Response> {
   if (!env.WARM_SECRET) return json({ error: "not found" }, 404);
   if (!(await authorized(request, env.WARM_SECRET))) return json({ error: "unauthorized" }, 401);
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405, { Allow: "POST" });
 
-  let body;
+  let parsed: unknown;
   try {
-    body = await request.json();
+    parsed = await request.json();
   } catch {
     return json({ error: "body must be JSON" }, 400);
   }
+  const body = isRecord(parsed) ? parsed : {};
 
   // Every segment, not a country's: a warm run is for everyone who asks here.
-  let dataset;
+  let dataset: ServedDataset | null;
   if (body.file) {
-    dataset = await fileDataset(env, body.file);
+    dataset = await fileDataset(env, String(body.file));
     if (!dataset) return json({ error: "file not found" }, 404);
   } else {
     if (!env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
     dataset = await manifestDataset(env, env.PLACES_MANIFEST, null);
   }
 
-  const store = als.getStore();
-  store.pending = [];
+  const store = current();
+  const pending: Promise<unknown>[] = (store.pending = []);
   let result;
-  if (Array.isArray(body.prefixes)) {
-    if (body.prefixes.length > MAX_PREFIXES || !body.prefixes.every((p) => typeof p === "string" && p)) {
+  const prefixes: unknown = body.prefixes;
+  if (Array.isArray(prefixes)) {
+    if (prefixes.length > MAX_PREFIXES || !prefixes.every((p): p is string => typeof p === "string" && p !== "")) {
       return json({ error: `prefixes must be at most ${MAX_PREFIXES} non-empty strings` }, 400);
     }
     const limit = Math.min(Math.max(Number(body.limit) || 20, 1), 50);
-    result = await warmPrefixes(dataset, body.prefixes, limit);
+    result = await warmPrefixes(dataset, prefixes, limit);
   } else if (body.structural) {
     const cursor = Math.max(Number(body.cursor) || 0, 0);
     const budget = Math.min(Math.max(Number(body.budget) || 100, 1), MAX_BUDGET);
@@ -138,13 +166,13 @@ export async function warm(request, env, json) {
     return json({ error: "give prefixes or structural" }, 400);
   }
   // Wait for the cache writes, so a finished response means a warm cache.
-  await Promise.all(store.pending);
+  await Promise.all(pending);
   const { stats } = store;
   return json(
     {
       dataset: { name: dataset.name, version: dataset.version, segments: dataset.segments },
       ...result,
-      chunks: { hits: stats.hits, misses: stats.misses, written: store.pending.length },
+      chunks: { hits: stats.hits, misses: stats.misses, written: pending.length },
       colo: request.cf?.colo ?? null,
     },
     200,

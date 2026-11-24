@@ -8,11 +8,15 @@
     "seed:local": "sh scripts/seed-local.sh",
     "deploy": "python3 scripts/build-site.py && wrangler deploy",
     "deploy:dry-run": "python3 scripts/build-site.py && wrangler deploy --dry-run --outdir dist",
-    "smoke": "node scripts/smoke.mjs",
-    "build:site": "python3 scripts/build-site.py"
+    "smoke": "node scripts/smoke.ts",
+    "build:site": "python3 scripts/build-site.py",
+    "typecheck": "tsc -p tsconfig.json && tsc -p scripts/tsconfig.json",
+    "types": "wrangler types"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.22.0",
+    "@types/node": "^24",
+    "typescript": "^5.9",
     "vitest": "^4.1.0",
     "wrangler": "4"
   },

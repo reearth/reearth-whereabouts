@@ -242,7 +242,7 @@ function downloads(d) {
     <a class="credits-file" href="${escape(BASE)}/attribution/${escape(d.id)}.txt" download="ATTRIBUTION-${escape(d.id)}.txt">${escape(t("Credits (text)", "出典（テキスト）"))}</a>`;
 }
 
-// A dataset's licenses as the catalog names them (src/licenses.js), linked to
+// A dataset's licenses as the catalog names them (src/licenses.ts), linked to
 // their terms.
 function licenses(d) {
   return (d.licenses ?? [])

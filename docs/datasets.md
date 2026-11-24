@@ -667,10 +667,10 @@ longest first.
   other names get a second document, whose payload is the first one's
   again. `JP.mokuji` grows from 198 to 316 MiB and `JP.near.mokuji` from 239
   to 380 MiB, both past Wrangler's 300 MiB per object (README, "Data", for
-  the upload). Over README's 89 keystrokes (`scripts/measure-cost.mjs
+  the upload). Over README's 89 keystrokes (`scripts/measure-cost.ts
   --spread-stations`), 21.7 range reads a keystroke against 15.6, as a
   prefix now matches more documents, in 2.9 round trips against 2.8. Over
-  the near test set (`scripts/measure-near.mjs`) the first result is within
+  the near test set (`scripts/measure-near.ts`) the first result is within
   2 km for 121 of 140 pairs against 113.
 
 ### Named exclusions
@@ -707,7 +707,7 @@ Foursquare's. The same rules match 7,790 of the 63,199 records filed as
 by the bank or the shop alone, セブン銀行, PUDOステーション's host shops), so
 they read the names the way the categories mean them.
 
-Over README "Near a point"'s 140 pairs (`scripts/measure-near.mjs`), pois-v5
+Over README "Near a point"'s 140 pairs (`scripts/measure-near.ts`), pois-v5
 changes the first ten of 5, all `セブン`: in Shibuya, Kyoto, Hiroshima and
 Tenjin the ATM booths among them are replaced by stores (Kyoto's first
 result was one, セブン銀行ATM エディオン 京都四条河原町店 共同出張所, 157 m,
@@ -1042,7 +1042,7 @@ are checked against them.
   Overture's.
 
 What changed, first results of `types=poi` without `near=`, from files on
-disk, as the Worker answers POIs (`scripts/compare-builds.mjs --before
+disk, as the Worker answers POIs (`scripts/compare-builds.ts --before
 current --exact-ratio 0.8 --spread-stations`; pois-v5 against pois-v6, 31
 queries, 26 first results changed):
 
@@ -1067,7 +1067,7 @@ their prefix: `上野` was 上野駅, 京成上野駅, 上野御徒町駅, 上�
 it: a station's comes from ridership and a landmark's from Overture's
 confidence, which is near 0.99 for most of them, and lowering stations to
 let landmarks through put 札幌駅 below fifteen (above, "lines"). So the
-Worker spreads them out (`src/complete.js`, `spreadStations`): after the
+Worker spreads them out (`packages/places/src/complete.ts`, `spreadStations`): after the
 leading exact matches and the first result, 国土数値情報's stations take
 every other place, each kind in its own order, and when one runs out the
 other follows. Overture's station records are not spread (渋谷駅地下 and
@@ -1077,14 +1077,14 @@ answered by rank. The manifest names the stations' source
 (`"pois_stations": "jp-ksj-n02"`), whose ids tell a station from the rest;
 a collection without it (pois-v5) is answered as before. To have both kinds
 to alternate, twice the limit is looked up and the list is cut after: over every prefix of the 31 queries
-(89 keystrokes, `scripts/measure-cost.mjs --spread-stations`), 15.6 range
+(89 keystrokes, `scripts/measure-cost.ts --spread-stations`), 15.6 range
 reads at the mean (p99 39), against 10.7 (p99 21), in the same round trips
 (2.8); 1.5 times the limit read 13.3 but ran out of landmarks (`上野`'s
 fourth was the minor historic site 上野, 1,075, rather than 上野城). The
 reads are of 64 KiB chunks, which the edge cache keeps.
 
 `near=` is unchanged over README "Near a point"'s 140 pairs
-(`scripts/measure-near.mjs --spread-stations`: 113 first results within
+(`scripts/measure-near.ts --spread-stations`: 113 first results within
 2 km and 68 nearest first, as with pois-v5, and 127 nearest in the first
 ten, against 125). Of the ten famous places, 9 are first, against 8.
 
@@ -1179,11 +1179,11 @@ A record of another source of a natural feature's name more than 5 km from
 every feature of that name, and that is no natural feature itself, is a
 misplaced copy and lowered (`Facilities.natural`): Meta's 華厳の滝, a
 historic site in 日光市's town 10 km from the falls, came first, since its
-name is the query and the falls are shown as 華厳滝 (complete.js puts the
+name is the query and the falls are shown as 華厳滝 (packages/places/src/complete.ts puts the
 places shown under the very name typed first). One that is a natural
 feature is left alone, since GeoNames lacks namesakes (高尾山 in 徳島県).
 
-What changed, by `scripts/check-pois.mjs`: 富士山, 琵琶湖, 利根川, 華厳の滝,
+What changed, by `scripts/check-pois.ts`: 富士山, 琵琶湖, 利根川, 華厳の滝,
 槍ヶ岳, 四万十川 and 高尾山 find the feature first, at its point. 東京,
 上野, 新宿駅 and the airports are unchanged. Still missing: GeoNames has no
 hot spring 草津温泉 (H.SPNT), so Overture's onsen pages of the name come
@@ -1271,7 +1271,7 @@ cells terms:
   of `near.cover_precision` characters (3 unless set; no finer than the
   coarsest of the precisions) that its documents are in. Before looking a
   point up, the Worker checks whether any cell it would look in, at any
-  precision, lies within a listed cell (`nearCovers` in `src/complete.js`),
+  precision, lies within a listed cell (`nearCovers` in `packages/places/src/complete.ts`),
   and skips the file, without opening it, when none does. Every document is
   in a listed cell, so a skip never loses a result: it is not a bounding box,
   which for Japan (24.0° to 45.5° N, 122.9° to 154.0° E, 与那国 to 南鳥島)
@@ -1301,13 +1301,13 @@ name before putting the cell in front of it, with the same three steps
 full-width space would otherwise keep a space after the colon, where the
 query has none. The separator is not a space for the same reason. The cell
 is computed the same way on both sides, by halving intervals
-(`pipeline/geohash.py`, `src/geohash.js`; checked equal on 100,000 points).
+(`pipeline/geohash.py`, `packages/places/src/geohash.ts`; checked equal on 100,000 points).
 No change to mokuji or its reader is needed: a key is a prefix like any
 other, looked up with `MokujiCollection.liveIn`.
 
 **Choosing the cells.** Built from the same records as pois-v3 with each
 choice of precisions, and queried as README "Near a point" describes, over
-its 140 pairs of place and prefix (`scripts/measure-near.mjs`); "quarter" is
+its 140 pairs of place and prefix (`scripts/measure-near.ts`); "quarter" is
 a cell and the three beside the point's quarter of it, "around" a cell and
 the eight around it:
 
@@ -1357,7 +1357,7 @@ text split on tabs, with names split on U+001F, so the id has to be text
 without either; base64url is ASCII letters, digits, `-` and `_`, and has no
 colon. The file's metadata names what was left out, `id_prefix` in `attrs`
 (`mokuji build --meta id_prefix=overture-places:`), and the Worker writes the
-id out again (`src/complete.js`, `expandId`), so the API's `source` is what
+id out again (`packages/places/src/complete.ts`, `expandId`), so the API's `source` is what
 it was. The version is told by the id itself, not by a column count: an id
 with a colon is written out (pois-v1, every place file), one of 22 base64url
 characters in a file with `id_prefix` is compact. A file without `id_prefix`
@@ -1386,7 +1386,7 @@ needs no Foursquare NOTICE. So:
   nothing else. The file's own `attribution` and `license` are all of them,
   for a reader that does not look at the codes (mokuji.js, the CLI).
 - The Worker answers with the credit of each code among the results it
-  returns, Overture's first, and their licenses (`src/dataset.js`,
+  returns, Overture's first, and their licenses (`src/dataset.ts`,
   `poiCredits`). Every Overture record has `o`; from pois-v6 a station of
   N02 has `n` (and `j`), and an answer of stations alone carries
   国土数値情報's credits and not Overture's. Foursquare's credit names its NOTICE, which the README

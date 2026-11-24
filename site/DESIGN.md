@@ -37,7 +37,7 @@ explain; this page links there.
   The catalog gives its text in both (`about_ja`, `updates_ja`, and the
   licenses' `name_ja`).
 - **Licenses are shown by name, linked to their terms,** and what to credit
-  is on `/attribution` (src/attribution.js), which the table's note links to:
+  is on `/attribution` (src/attribution.ts), which the table's note links to:
   no one is sent to the JSON for it.
 - **The headline is provisional.**
 - **Light and dark, phone and desktop,** each checked by looking before a
@@ -51,4 +51,4 @@ reearth-terrain, reearth-buildings and reearth-papers (`public/`). Change all
 four together.
 
 `app.js` names the datasets by their catalog ids (`TRY`, `KIND`) and reads the fields of `/v1/search`'s answers; if
-`src/catalog.js` or the answers change, change this too.
+`src/catalog.ts` or the answers change, change this too.

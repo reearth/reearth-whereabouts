@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "reearth-places",
-  "main": "src/index.js",
+  "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   // AsyncLocalStorage carries per-request stats into the shared MokujiIndex.
   "compatibility_flags": ["nodejs_als"],
@@ -24,11 +24,11 @@
     // place names are unaffected.
     "JP_POIS_MANIFEST": "jp-pois/manifest.json",
     // Japan's postal codes, addresses and 町丁目, /v1/jp-postal, /v1/jp-address
-    // and /v1/jp-reverse (src/jp.js). Each answers 503 until its manifest is
+    // and /v1/jp-reverse (src/jp.ts). Each answers 503 until its manifest is
     // uploaded.
     "JP_POSTAL_MANIFEST": "jp-postal/manifest.json",
     "JP_ADDRESS_MANIFEST": "jp-address/manifest.json",
-    // The 町丁目 boundaries /v1/jp-reverse answers from (src/reverse.js).
+    // The 町丁目 boundaries /v1/jp-reverse answers from (packages/places/src/jp.ts).
     "JP_REVERSE_MANIFEST": "jp-reverse/manifest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset

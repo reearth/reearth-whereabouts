@@ -4,16 +4,100 @@
 // answers from and what files each lists.
 //
 // A mokuji file is immutable (a new build gets a new key), so /files serves
-// it in ranges, cached for a year (index.js). A manifest is not: it is the
+// it in ranges, cached for a year (index.ts). A manifest is not: it is the
 // one object that says which files make up a collection (MANIFEST.md), and
-// the Worker re-checks the ones it reads every minute (dataset.js). So JSON
+// the Worker re-checks the ones it reads every minute (dataset.ts). So JSON
 // objects are read whole, from R2 or an edge copy kept for JSON_TTL_S, and a
 // browser may keep one as long.
 
-import { credits, DatasetError, loadManifest, manifestDataset, openListed, resolveKey } from "./dataset.js";
-import { als, keep } from "./read.js";
+import type { ManifestSegment, SearchOptions } from "mokuji";
+import { credits, DatasetError, isManifest, isRecord, loadManifest, manifestDataset, messageOf, openListed, resolveKey } from "./dataset.ts";
+import type { ManifestDataset } from "./dataset.ts";
+import { current, keep } from "./read.ts";
 import { FUZZY } from "@reearth/places/jp";
-import { licensesOf } from "./licenses.js";
+import type { ListedFile } from "@reearth/places/complete";
+import type { CatalogEntry, PlacesManifest } from "@reearth/places/open";
+import { licensesOf } from "./licenses.ts";
+import type { License } from "./licenses.ts";
+import type { Json } from "./index.ts";
+
+/** The kind of question a collection answers, which picks its handler. */
+export type Kind = "autocomplete" | "postal" | "address" | "reverse";
+
+/** The variables naming the manifests the API answers from (wrangler.jsonc). */
+export type ManifestVar = "PLACES_MANIFEST" | "JP_POIS_MANIFEST" | "JP_POSTAL_MANIFEST" | "JP_ADDRESS_MANIFEST" | "JP_REVERSE_MANIFEST";
+
+/** How a collection is asked, as the catalog tells a reader. */
+export interface QueryDescription {
+  method: string;
+  ranked?: string;
+  near?: string;
+  fallback?: string;
+  then?: string;
+  payload?: string;
+}
+
+/** A collection the API answers from (DATASETS). */
+export interface DatasetDef {
+  id: string;
+  kind: Kind;
+  env: ManifestVar;
+  about: string;
+  about_ja: string;
+  coverage: string;
+  sources: string[];
+  updates: string;
+  updates_ja: string;
+  query: QueryDescription;
+}
+
+/** The role a file plays in a collection (listedFiles). */
+export type FileRole = "segment" | "codes" | "planet" | "country" | "near" | "fuzzy";
+
+/** A file a manifest names, as /v1/datasets lists it. */
+export interface FileEntry {
+  role: FileRole;
+  countries?: string[];
+  scheme?: string;
+  country?: string;
+  search?: SearchOptions;
+  url: string;
+  length: number;
+  content_hash: string;
+}
+
+/** One collection of /v1/datasets. */
+export interface DatasetEntry extends CatalogEntry {
+  id: string;
+  endpoint: string;
+  about: string;
+  about_ja: string;
+  coverage: string;
+  sources: string[];
+  updates: string;
+  updates_ja: string;
+  query: QueryDescription;
+  built: string | null;
+  count: number | null;
+  manifest: string;
+  generation: number;
+  tokenizer: string | null;
+  attribution: string[];
+  license: string[];
+  licenses: License[];
+  files: FileEntry[];
+}
+
+/** What /v1/datasets answers. */
+export interface CatalogAnswer {
+  datasets: DatasetEntry[];
+}
+
+/** A JSON object as readJson reads it. */
+interface JsonText {
+  text: string;
+  etag: string;
+}
 
 const JSON_TTL_S = 60;
 const JSON_ORIGIN = "https://places.reearth.land/__json/";
@@ -26,18 +110,19 @@ const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
 const CATALOG_SHAPE = 5;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
-export function isJsonKey(key) {
+export function isJsonKey(key: string): boolean {
   return key.endsWith(".json");
 }
 
 /** A JSON object's text and ETag, from the edge copy kept for JSON_TTL_S
  * or from R2; null if there is none. Both /files/<key>.json and
  * SHA256SUMS read it here, so the sums are those of the manifest served. */
-async function readJson(env, key) {
+async function readJson(env: Env, key: string): Promise<JsonText | null> {
   const cacheKey = `${JSON_ORIGIN}${encodeURIComponent(key)}`;
   const cached = await caches.default.match(cacheKey);
-  if (cached) return { text: await cached.text(), etag: cached.headers.get("ETag") };
-  const stats = als.getStore().stats;
+  // Put there below, with its ETag.
+  if (cached) return { text: await cached.text(), etag: cached.headers.get("ETag") ?? "" };
+  const stats = current().stats;
   const t0 = Date.now();
   const obj = await env.reearth_places.get(key);
   stats.r2meta += 1;
@@ -59,7 +144,7 @@ async function readJson(env, key) {
 /** GET /files/<key>.json: the object whole, as JSON, with its ETag. A Range
  * header is ignored, as RFC 9110 lets a server do; If-None-Match is
  * answered 304. */
-export async function jsonObject(request, env, key, cors, json) {
+export async function jsonObject(request: Request, env: Env, key: string, cors: Record<string, string>, json: Json): Promise<Response> {
   const object = await readJson(env, key);
   if (!object) return json({ error: "not found" }, 404);
   const { text, etag } = object;
@@ -72,7 +157,7 @@ export async function jsonObject(request, env, key, cors, json) {
   // Weak comparison, as RFC 9110 has If-None-Match use: Cloudflare weakens
   // the ETag of a response it compresses (W/"…"), and that is what a
   // browser sends back.
-  const opaque = (t) => t.trim().replace(/^W\//, "");
+  const opaque = (t: string) => t.trim().replace(/^W\//, "");
   const match = request.headers.get("If-None-Match");
   if (match && match.split(",").some((t) => t.trim() === "*" || opaque(t) === opaque(etag))) {
     return new Response(null, { status: 304, headers });
@@ -80,7 +165,7 @@ export async function jsonObject(request, env, key, cors, json) {
   return new Response(request.method === "HEAD" ? null : text, { headers });
 }
 
-const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 /**
  * GET /files/<dir>/SHA256SUMS: the SHA-256 of `<dir>/manifest.json` and of
@@ -91,17 +176,18 @@ const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).pa
  * is of the bytes /files serves. manifest.json is the last line: a reader
  * that fetches in order has the files before the manifest pointing at them.
  */
-export async function sha256sums(request, env, dir, cors, json) {
+export async function sha256sums(request: Request, env: Env, dir: string, cors: Record<string, string>, json: Json): Promise<Response> {
   const manifestKey = `${dir}/manifest.json`;
   const object = await readJson(env, manifestKey);
   if (!object) return json({ error: "not found" }, 404);
-  let manifest;
+  let manifest: unknown;
   try {
     manifest = JSON.parse(object.text);
   } catch {
     return json({ error: `${manifestKey} is not JSON` }, 500);
   }
-  const lines = new Set();
+  if (!isManifest(manifest)) return json({ error: `${manifestKey} lists no segments` }, 500);
+  const lines = new Set<string>();
   for (const f of listedFiles(manifestKey, manifest)) {
     const path = f.url.slice(`/files/${dir}/`.length);
     const sum = /^sha2-256:([0-9a-f]{64})$/.exec(f.content_hash ?? "")?.[1];
@@ -122,8 +208,12 @@ export async function sha256sums(request, env, dir, cors, json) {
  * Every file a manifest names, with the role it plays (MANIFEST.md, and the
  * keys this repository's builds add beside `segments`), as /files URLs.
  */
-export function listedFiles(manifestKey, manifest) {
-  const file = (role, entry, extra = {}) => ({
+export function listedFiles(manifestKey: string, manifest: PlacesManifest): FileEntry[] {
+  const file = (
+    role: FileRole,
+    entry: ListedFile | ManifestSegment,
+    extra: Pick<FileEntry, "countries" | "scheme" | "country" | "search"> = {},
+  ): FileEntry => ({
     role,
     ...extra,
     url: `/files/${resolveKey(manifestKey, entry.path)}`,
@@ -143,14 +233,14 @@ export function listedFiles(manifestKey, manifest) {
 }
 
 // What the API answers from: each collection's id, which is its endpoint
-// (/v1/<id>, routed by index.js from this list), the kind of question it
+// (/v1/<id>, routed by index.ts from this list), the kind of question it
 // answers (autocomplete, postal, address, reverse: which handler), the
 // variable naming its manifest, and what a reader is told of it: what it answers, where, from which of
 // this repository's sources (sources/<id>), and how it is rebuilt. When the
 // served build was made comes from its manifest (scripts/publish.py records
 // it as pois_inputs or build_inputs). The landing page (site/app.js) names
 // these ids too; change it with them.
-export const DATASETS = [
+export const DATASETS: DatasetDef[] = [
   {
     id: "places", kind: "autocomplete", env: "PLACES_MANIFEST",
     about: "Place names of the world: countries, cities, towns, mountains, lakes, stations and landmarks, completed as typed",
@@ -202,24 +292,25 @@ export const DATASETS = [
  * documents. A place or POI is a document for its names and another for its
  * other names, so without a lock its count is null, not twice what it is.
  */
-async function countOf(env, kind, key, manifest, dataset) {
+async function countOf(env: Env, kind: Kind, key: string, manifest: PlacesManifest, dataset: ManifestDataset): Promise<number | null> {
   const folder = resolveKey(key, manifest.segments[0].path).split("/").slice(0, -1).join("/");
   const lock = await readJson(env, `${folder ? `${folder}/` : ""}sources.lock.json`);
-  let kept = null;
+  let kept: unknown = null;
   try {
-    kept = lock ? JSON.parse(lock.text).counts?.kept ?? null : null;
+    const parsed: unknown = lock ? JSON.parse(lock.text) : null;
+    kept = isRecord(parsed) && isRecord(parsed.counts) ? parsed.counts.kept ?? null : null;
   } catch {
     // a lock that is not JSON says nothing
   }
-  if (Number.isInteger(kept)) return kept;
+  if (typeof kept === "number" && Number.isInteger(kept)) return kept;
   if (kind === "autocomplete") return null;
   return dataset.collection.segments.reduce((n, s) => n + s.numDocs, 0);
 }
 
 /** The date the served build was made, as its manifest records it. */
-function builtOf(manifest) {
+function builtOf(manifest: PlacesManifest & { pois_inputs?: unknown; build_inputs?: unknown }): string | null {
   const inputs = manifest.pois_inputs ?? manifest.build_inputs;
-  return typeof inputs?.label === "string" ? inputs.label : null;
+  return isRecord(inputs) && typeof inputs.label === "string" ? inputs.label : null;
 }
 
 /**
@@ -232,19 +323,20 @@ function builtOf(manifest) {
  * too when it is credited apart. The answer is kept at the edge under the
  * manifests' ETags, so a new manifest is a new answer.
  */
-export async function datasets(request, env, json) {
+export async function datasets(request: Request, env: Env, json: Json): Promise<Response> {
   return json(await catalogOf(env), 200, { "Cache-Control": `public, max-age=${JSON_TTL_S}` });
 }
 
 /** The catalog /v1/datasets answers, and /attribution is made from. */
-export async function catalogOf(env) {
+export async function catalogOf(env: Env): Promise<CatalogAnswer> {
   const configured = DATASETS.filter((d) => env[d.env]);
   const loaded = await Promise.all(configured.map((d) => loadManifest(env, env[d.env])));
   const cacheKey = `${CATALOG_ORIGIN}v${CATALOG_SHAPE}/${configured
     .map((d, i) => `${d.id}=${encodeURIComponent(env[d.env])}@${encodeURIComponent(loaded[i].etag)}`)
     .join("&")}`;
   const cached = await caches.default.match(cacheKey);
-  if (cached) return cached.json();
+  // What this function put there, below.
+  if (cached) return cached.json<CatalogAnswer>();
 
   const out = await Promise.all(
     configured.map(async (d, i) => {
@@ -257,7 +349,7 @@ export async function catalogOf(env) {
         if (fuzzy.attribution) credited.attribution = [...new Set([...credited.attribution, fuzzy.attribution])];
         if (fuzzy.license) credited.license = [...new Set([...credited.license, fuzzy.license])];
       }
-      return {
+      const entry: DatasetEntry = {
         id: d.id,
         endpoint: `/v1/${d.id}`,
         about: d.about,
@@ -276,12 +368,13 @@ export async function catalogOf(env) {
         licenses: licensesOf(credited.license),
         files: listedFiles(key, manifest),
       };
+      return entry;
     })
-  ).catch((e) => {
+  ).catch((e: unknown) => {
     if (e instanceof DatasetError) throw e;
-    throw new DatasetError(503, String(e?.message ?? e));
+    throw new DatasetError(503, messageOf(e));
   });
-  const body = { datasets: out };
+  const body: CatalogAnswer = { datasets: out };
   keep(
     caches.default.put(
       cacheKey,

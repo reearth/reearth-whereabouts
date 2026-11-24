@@ -482,7 +482,7 @@ html[data-lang="ja"] .hero h1 {
   }
 }
 
-/* ---- /attribution (src/attribution.js): each dataset's credits ---- */
+/* ---- /attribution (src/attribution.ts): each dataset's credits ---- */
 main.attribution {
   max-width: 820px;
 }

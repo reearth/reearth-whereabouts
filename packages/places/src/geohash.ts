@@ -5,7 +5,7 @@
 const ALPHABET = "0123456789bcdefghjkmnpqrstuvwxyz";
 
 /** The cell of `precision` characters that holds (lat, lon). */
-export function encode(lat, lon, precision) {
+export function encode(lat: number, lon: number, precision: number): string {
   let latLo = -90, latHi = 90, lonLo = -180, lonHi = 180;
   let out = "";
   let bits = 0, value = 0, even = true;
@@ -29,7 +29,7 @@ export function encode(lat, lon, precision) {
 
 /** A cell's size in degrees, [height, width]: 5 × precision bits, split
  * between longitude (the extra one when odd) and latitude. */
-export function cellSize(precision) {
+export function cellSize(precision: number): [height: number, width: number] {
   const bits = 5 * precision;
   const lonBits = Math.ceil(bits / 2);
   return [180 / 2 ** (bits - lonBits), 360 / 2 ** lonBits];
@@ -42,7 +42,7 @@ export function cellSize(precision) {
  * every direction. Across the antimeridian longitude wraps; past a pole
  * there is nothing, and the cells are fewer.
  */
-export function cellsAround(lat, lon, precision, ring = 3) {
+export function cellsAround(lat: number, lon: number, precision: number, ring = 3): string[] {
   const [h, w] = cellSize(precision);
   // The centre of the point's own cell, from which neighbours are a whole
   // cell away, so each lands well inside its cell, never on a boundary.
@@ -67,7 +67,7 @@ export function cellsAround(lat, lon, precision, ring = 3) {
 }
 
 /** Metres between two points, on a sphere of the Earth's mean radius. */
-export function metres(lat1, lon1, lat2, lon2) {
+export function metres(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = Math.PI / 180;
   const a = Math.sin(((lat2 - lat1) * r) / 2) ** 2 +
     Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lon2 - lon1) * r) / 2) ** 2;

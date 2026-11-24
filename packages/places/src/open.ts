@@ -16,26 +16,109 @@
 // asked, and only the ranges a query needs are read.
 
 import { MokujiCollection, MokujiIndex } from "mokuji";
-import { complete, segmentsByCountry, soloFrom, spreadStations } from "./complete.js";
-import { address, postal, reverse } from "./jp.js";
+import type { Manifest } from "mokuji";
+import { attrsOf } from "./attrs.ts";
+import { complete, segmentsByCountry, soloFrom, spreadStations } from "./complete.ts";
+import type { CodeFile, CompleteOptions, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "./complete.ts";
+import { address, postal, reverse } from "./jp.ts";
+
+/** A collection's manifest as Re:Earth Places writes it: mokuji's, with the
+ * files it lists beside its segments (pipeline/build.py, pipeline/pois.py,
+ * pipeline/jp.py), which other readers ignore (MANIFEST.md §2). */
+export interface PlacesManifest extends Manifest {
+  places_codes?: Record<string, ListedFile>;
+  places_planet?: ListedFile;
+  places_countries?: Record<string, ListedFile>;
+  pois_near?: Record<string, NearEntry>;
+  pois_stations?: string;
+  jp_address_fuzzy?: ListedFile;
+}
+
+/** A collection as openManifest opens it. */
+export interface OpenedDataset extends Dataset {
+  manifest: PlacesManifest;
+  version: string;
+  codes: Record<string, CodeFile>;
+  planet: SoloFile | null;
+  country: ((code: string) => Promise<SoloFile | null>) | null;
+  near: ((code: string) => Promise<NearFile | null>) | null;
+  nearListed: Record<string, NearEntry> | null;
+  stationsSource: string | null;
+  fuzzy: (() => Promise<MokujiIndex>) | null;
+}
+
+/** The credits of an answer: each attribution and license once. */
+export interface Credits {
+  attribution: string[];
+  license: string[];
+}
+
+/** One collection of the catalog (/v1/datasets, src/catalog.ts): connect()
+ * reads its `id` and `manifest`, the URL of its manifest.json. */
+export interface CatalogEntry {
+  id: string;
+  manifest: string;
+  endpoint?: string;
+  generation?: number;
+  tokenizer?: string | null;
+  attribution?: string[];
+  license?: string[];
+  [key: string]: unknown;
+}
+
+/** What /v1/datasets answers, and a copy's catalog.json. */
+export interface Catalog {
+  datasets: CatalogEntry[];
+  [key: string]: unknown;
+}
+
+/** How connect() reads: a catalog given rather than read, the fetch to read
+ * with, or `read(path)`, a file of a copy on disk as a Blob. */
+export interface ConnectOptions {
+  catalog?: Catalog;
+  fetch?: typeof globalThis.fetch;
+  read?: (path: string) => Blob | Promise<Blob>;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** A catalog read as JSON, checked as far as connect() reads it. */
+function asCatalog(value: unknown): Catalog {
+  const datasets = isObject(value) ? value.datasets : undefined;
+  if (!Array.isArray(datasets) || !datasets.every((d) => isObject(d) && typeof d.id === "string" && typeof d.manifest === "string")) {
+    throw new Error("the catalog does not list datasets, each with an id and a manifest");
+  }
+  return value as Catalog;
+}
+
+/** A manifest read as JSON, checked as far as it lists segments; the rest is
+ * as the pipeline writes it. */
+function asManifest(value: unknown): PlacesManifest {
+  if (!isObject(value) || !Array.isArray(value.segments)) throw new Error("the manifest lists no segments");
+  return value as unknown as PlacesManifest;
+}
 
 /** A near file as complete() reads it: the precisions its terms are keyed
  * at and the separator between cell and name, from its own metadata. */
-export function nearFile(file, country) {
-  const attrs = file.collection.segments[0].meta?.attrs ?? {};
+export function nearFile<F extends SoloFile>(file: F, country: string): F & NearFile {
+  const attrs = attrsOf(file.collection.segments[0]);
   const precisions = String(attrs.near_precisions ?? "").split(",").filter(Boolean).map(Number);
   if (!precisions.length || precisions.some((p) => !Number.isInteger(p) || p < 1 || p > 12)) {
     throw new Error(`${file.path} does not say which geohash precisions it is keyed at`);
   }
-  return { ...file, country, precisions, separator: attrs.near_separator || ":" };
+  // Written into the near keys, so a separator is a string either way.
+  return { ...file, country, precisions, separator: String(attrs.near_separator || ":") };
 }
 
 /** The credits a collection's files carry, all of them. */
-export function credits(dataset) {
+export function credits(dataset: Pick<Dataset, "collection">): Credits {
   const { segments } = dataset.collection;
+  const given = (s: string | null): s is string => Boolean(s);
   return {
-    attribution: [...new Set(segments.map((s) => s.attribution).filter(Boolean))],
-    license: [...new Set(segments.map((s) => s.license).filter(Boolean))],
+    attribution: [...new Set(segments.map((s) => s.attribution).filter(given))],
+    license: [...new Set(segments.map((s) => s.license).filter(given))],
   };
 }
 
@@ -48,20 +131,22 @@ export function credits(dataset) {
  * first; a result of another source alone does not credit Overture. A file
  * without codes answers with its own credits, all of them.
  */
-export function poiCredits(dataset, places) {
-  const attrs = Object.assign({}, ...dataset.collection.segments.map((s) => s.meta?.attrs ?? {}));
+export function poiCredits(dataset: Pick<Dataset, "collection">, places: { codes?: string }[]): Credits {
+  const attrs = Object.assign({}, ...dataset.collection.segments.map(attrsOf));
   if (!Object.keys(attrs).some((k) => k.startsWith("attribution."))) return credits(dataset);
-  const seen = new Set();
+  const seen = new Set<string>();
   for (const p of places) for (const c of p.codes ?? "") seen.add(c);
   // Overture's first, then as the results' codes list them: a record's
   // codes are in its source's order (pipeline/pois.py), since a file's
   // metadata keeps no order of its own.
-  const codes = [...seen].sort((a, b) => (b === "o") - (a === "o"));
-  const attribution = [];
-  const license = [];
+  const codes = [...seen].sort((a, b) => Number(b === "o") - Number(a === "o"));
+  const attribution: string[] = [];
+  const license: string[] = [];
   for (const c of codes) {
-    if (attrs[`attribution.${c}`]) attribution.push(attrs[`attribution.${c}`]);
-    if (attrs[`license.${c}`]) license.push(attrs[`license.${c}`]);
+    const credit = attrs[`attribution.${c}`];
+    const licensed = attrs[`license.${c}`];
+    if (typeof credit === "string" && credit) attribution.push(credit);
+    if (typeof licensed === "string" && licensed) license.push(licensed);
   }
   return { attribution: [...new Set(attribution)], license: [...new Set(license)] };
 }
@@ -73,21 +158,26 @@ export function poiCredits(dataset, places) {
  * planet, a country's file, a near file, the fuzzy address file) are opened
  * when first asked.
  */
-export async function openManifest(manifest, open) {
-  const once = new Map();
-  const file = (path) => {
-    if (!once.has(path)) once.set(path, open(path));
-    return once.get(path);
+export async function openManifest(manifest: PlacesManifest, open: (path: string) => Promise<MokujiIndex>): Promise<OpenedDataset> {
+  const once = new Map<string, Promise<MokujiIndex>>();
+  const file = (path: string) => {
+    let opened = once.get(path);
+    if (!opened) once.set(path, (opened = open(path)));
+    return opened;
   };
   const segments = await Promise.all(manifest.segments.map((s) => file(s.path)));
-  const codes = {};
+  const codes: Record<string, CodeFile> = {};
   for (const [scheme, c] of Object.entries(manifest.places_codes ?? {})) {
     codes[scheme] = { index: await file(c.path), path: c.path };
   }
   const p = manifest.places_planet;
-  const listed = (entries, make) => (entries
-    ? (key) => (Object.hasOwn(entries, key) ? file(entries[key].path).then((index) => make(entries[key], index, key)) : Promise.resolve(null))
+  const listed = <E extends ListedFile, T>(
+    entries: Record<string, E> | undefined,
+    make: (entry: E, index: MokujiIndex, key: string) => T,
+  ) => (entries
+    ? (key: string) => (Object.hasOwn(entries, key) ? file(entries[key].path).then((index) => make(entries[key], index, key)) : Promise.resolve(null))
     : null);
+  const fuzzy = manifest.jp_address_fuzzy;
   return {
     manifest,
     version: String(manifest.generation),
@@ -99,7 +189,7 @@ export async function openManifest(manifest, open) {
     near: listed(manifest.pois_near, (entry, index, c) => nearFile(soloFrom(entry, index), c)),
     nearListed: manifest.pois_near ?? null,
     stationsSource: typeof manifest.pois_stations === "string" ? manifest.pois_stations : null,
-    fuzzy: manifest.jp_address_fuzzy ? () => file(manifest.jp_address_fuzzy.path) : null,
+    fuzzy: fuzzy ? () => file(fuzzy.path) : null,
     segmentFor: segmentsByCountry(manifest.segments),
     collection: new MokujiCollection(manifest, segments),
   };
@@ -113,34 +203,35 @@ export async function openManifest(manifest, open) {
  * not asked. `catalog` may be given instead of read, for a copy kept with
  * the files.
  */
-export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch, read } = {}) {
+export async function connect(base: string, { catalog, fetch: fetcher = globalThis.fetch, read }: ConnectOptions = {}) {
   const root = base.replace(/\/$/, "");
   // A copy on disk (download.sh): `read(path)` gives a file under `base` as
   // a Blob (Node's openAsBlob, a file the reader picked), the catalog is
   // catalog.json, and nothing goes over the network. The catalog names each
   // manifest by its URL, /files/<id>/manifest.json; the copy has it at
   // <id>/manifest.json.
-  const cat = catalog ?? (read ? JSON.parse(await (await read("catalog.json")).text()) : await (await fetcher(`${root}/v1/datasets`)).json());
+  const cat = catalog ?? asCatalog(read ? JSON.parse(await (await read("catalog.json")).text()) : await (await fetcher(`${root}/v1/datasets`)).json());
   const byId = new Map(cat.datasets.map((d) => [d.id, d]));
-  const opened = new Map();
+  const opened = new Map<string, Promise<OpenedDataset>>();
 
-  function dataset(id) {
-    if (!opened.has(id)) {
+  function dataset(id: string): Promise<OpenedDataset> {
+    let found = opened.get(id);
+    if (!found) {
       const d = byId.get(id);
       if (!d) throw new Error(`no dataset ${id}; the catalog has ${[...byId.keys()].join(", ")}`);
-      opened.set(id, (async () => {
+      opened.set(id, (found = (async () => {
         if (read) {
           const local = d.manifest.replace(/^\/files\//, "");
           const at = local.split("/").slice(0, -1).join("/");
-          const manifest = JSON.parse(await (await read(local)).text());
+          const manifest = asManifest(JSON.parse(await (await read(local)).text()));
           return openManifest(manifest, async (path) => MokujiIndex.open(await read(at ? `${at}/${path}` : path)));
         }
         const manifestUrl = new URL(d.manifest, `${root}/`);
-        const manifest = await (await fetcher(manifestUrl)).json();
+        const manifest = asManifest(await (await fetcher(manifestUrl)).json());
         return openManifest(manifest, (path) => MokujiIndex.open(new URL(path, manifestUrl).href));
-      })());
+      })()));
     }
-    return opened.get(id);
+    return found;
   }
 
   return {
@@ -149,24 +240,24 @@ export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch
     dataset,
     /** Place names (`places`) or POIs (`jp-pois`) completed as typed, as
      * /v1/autocomplete answers them, with the credits of what is returned. */
-    async autocomplete(id, q, { limit = 10, ...options } = {}) {
+    async autocomplete(id: string, q: string, { limit = 10, ...options }: CompleteOptions & { limit?: number } = {}) {
       const d = await dataset(id);
       const poi = Boolean(d.stationsSource || d.nearListed);
       const r = await complete(d, q, limit, { ...(poi ? { exactRatio: 0.8, spreadStations: true } : {}), ...options });
       return { results: r.places, ...(poi ? poiCredits(d, r.places) : credits(d)) };
     },
     /** A postal code to its addresses, or an address to its codes. */
-    async postal(q, { limit = 10, id = "jp-postal" } = {}) {
+    async postal(q: string, { limit = 10, id = "jp-postal" }: { limit?: number; id?: string } = {}) {
       const d = await dataset(id);
       return { ...(await postal(d.collection.segments[0], q, limit)), ...credits(d) };
     },
     /** An address to its towns, as typed or written loosely. */
-    async address(q, { limit = 10, id = "jp-address" } = {}) {
+    async address(q: string, { limit = 10, id = "jp-address" }: { limit?: number; id?: string } = {}) {
       const d = await dataset(id);
       return { ...(await address(d.collection.segments[0], d.fuzzy?.(), q, limit)), ...credits(d) };
     },
     /** The 町丁目 a point is in. */
-    async reverse(lat, lon, { geometry = false, id = "jp-reverse" } = {}) {
+    async reverse(lat: number, lon: number, { geometry = false, id = "jp-reverse" }: { geometry?: boolean; id?: string } = {}) {
       const d = await dataset(id);
       return { lat, lon, ...(await reverse(d.collection.segments[0], lat, lon, { geometry })), ...credits(d) };
     },
@@ -174,3 +265,6 @@ export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch
 }
 
 export { spreadStations };
+
+/** What connect() gives. */
+export type Places = Awaited<ReturnType<typeof connect>>;

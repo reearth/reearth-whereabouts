@@ -1,13 +1,48 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
-import { env } from "cloudflare:workers";
+import { env as workerEnv } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
-import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.js";
-import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.js";
+import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.ts";
+import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.ts";
 import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/places/complete";
 import { cellSize, cellsAround, encode } from "@reearth/places/geohash";
-import { recordDemand, recordedPrefix } from "../src/demand.js";
-import { als, CHUNK, parseRange, remember } from "../src/read.js";
+import { recordDemand, recordedPrefix } from "../src/demand.ts";
+import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/places/jp";
+import type { Dataset } from "@reearth/places/complete";
+
+// An answer as the tests read it: field by field, as a client would, each
+// endpoint's own shape (src/index.ts, src/jp.ts, src/catalog.ts). The
+// assertions check the shape; typing each answer here would only restate it.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Answer = any;
+
+// The bindings vitest.config.ts adds for the tests: the fixtures' bytes, and
+// the warm secret.
+interface Fixtures {
+  FIXTURE_MANIFEST: ArrayBuffer;
+  FIXTURE_EAST: ArrayBuffer;
+  FIXTURE_WEST: ArrayBuffer;
+  FIXTURE_IATA: ArrayBuffer;
+  FIXTURE_PLANET: ArrayBuffer;
+  FIXTURE_COUNTRY_JP: ArrayBuffer;
+  FIXTURE_POIS_MANIFEST: ArrayBuffer;
+  FIXTURE_POIS_JP: ArrayBuffer;
+  FIXTURE_POIS_JP_NEAR: ArrayBuffer;
+  FIXTURE_JP_POSTAL_MANIFEST: ArrayBuffer;
+  FIXTURE_JP_POSTAL: ArrayBuffer;
+  FIXTURE_JP_ADDRESS_MANIFEST: ArrayBuffer;
+  FIXTURE_JP_ADDRESS: ArrayBuffer;
+  FIXTURE_JP_ADDRESS_FUZZY: ArrayBuffer;
+  FIXTURE_JP_REVERSE_MANIFEST: ArrayBuffer;
+  FIXTURE_JP_REVERSE: ArrayBuffer;
+  WARM_SECRET: string;
+}
+const env = workerEnv as Env & Fixtures;
+
+/** The Worker's bindings with other values, as the tests point it at other
+ * manifests or a fake demand dataset (Env types each manifest variable as
+ * the one wrangler.jsonc gives). */
+const envWith = (changes: Record<string, unknown>) => ({ ...env, ...changes }) as Env;
 
 // Three chunks and a bit, with every byte telling where it is.
 const BLOB_SIZE = 3 * CHUNK + 1234;
@@ -33,16 +68,19 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
-async function call(path, init) {
+/** A request as the edge hands it to the Worker. */
+const request = (url: string, init?: RequestInit<IncomingRequestCfProperties>) => new Request<unknown, IncomingRequestCfProperties>(url, init);
+
+async function call(path: string, init?: RequestInit<IncomingRequestCfProperties>) {
   const ctx = createExecutionContext();
-  const res = await worker.fetch(new Request(`https://places.test${path}`, init), env, ctx);
+  const res = await worker.fetch(request(`https://places.test${path}`, init), env, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
   return res;
 }
 
-function timing(res, name) {
-  const m = new RegExp(`${name};desc="(\\w+)"`).exec(res.headers.get("Server-Timing"));
+function timing(res: Response, name: string) {
+  const m = new RegExp(`${name};desc="(\\w+)"`).exec(res.headers.get("Server-Timing") ?? "");
   return m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : m[1]) : null;
 }
 
@@ -71,8 +109,8 @@ describe("parseRange", () => {
 describe("remember", () => {
   it("shares a settled promise between requests, and never a pending one", async () => {
     const map = new Map();
-    const a = { stats: {} };
-    const b = { stats: {} };
+    const a = { stats: newStats(), ctx: createExecutionContext() };
+    const b = { stats: newStats(), ctx: createExecutionContext() };
     // A's promise never settles, as when A ends first and the runtime drops it.
     const stuck = als.run(a, () => remember(map, "k", () => new Promise(() => {})));
     expect(als.run(a, () => remember(map, "k", () => Promise.resolve("again")))).toBe(stuck);
@@ -92,11 +130,11 @@ describe("/files, JSON", () => {
     expect(res.headers.get("Content-Type")).toMatch(/^application\/json/);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(body.jp_address_fuzzy.path).toBe("fuzzy.mokuji");
     const etag = res.headers.get("ETag");
     expect(etag).toMatch(/^"/);
-    const again = await call("/files/fixtures/jp/address.manifest.json", { headers: { "If-None-Match": etag } });
+    const again = await call("/files/fixtures/jp/address.manifest.json", { headers: { "If-None-Match": etag ?? "" } });
     expect(again.status).toBe(304);
     // As a browser sends it back from a compressed response.
     const weak = await call("/files/fixtures/jp/address.manifest.json", { headers: { "If-None-Match": `W/${etag}` } });
@@ -112,9 +150,9 @@ describe("/v1/datasets", () => {
   it("lists each collection with its manifest, files and credits", async () => {
     const res = await call("/v1/datasets");
     expect(res.status).toBe(200);
-    const { datasets } = await res.json();
-    expect(datasets.map((d) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]);
-    expect(datasets.map((d) => d.endpoint)).toEqual(["/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse"]);
+    const { datasets } = await res.json<Answer>();
+    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]);
+    expect(datasets.map((d: Answer) => d.endpoint)).toEqual(["/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse"]);
     const places = datasets[0];
     expect(places).toMatchObject({ coverage: "world", sources: ["geonames"], updates: "by hand", built: null });
     // No lock beside the fixtures: a place is two documents, so no count;
@@ -127,22 +165,22 @@ describe("/v1/datasets", () => {
     expect(places.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
     expect(places.licenses).toEqual([{ id: "CC-BY-4.0", name: "CC BY 4.0", name_ja: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" }]);
     expect(places.about_ja).toMatch(/^世界の地名/);
-    expect(places.files.filter((f) => f.role === "segment").map((f) => f.url)).toEqual([
+    expect(places.files.filter((f: Answer) => f.role === "segment").map((f: Answer) => f.url)).toEqual([
       "/files/fixtures/east.mokuji", "/files/fixtures/west.mokuji",
     ]);
-    expect(places.files.find((f) => f.role === "planet").url).toBe("/files/fixtures/planet.mokuji");
-    expect(places.files.find((f) => f.role === "country")).toMatchObject({ country: "JP", url: "/files/fixtures/countries/JP.mokuji" });
-    expect(datasets[1].files.find((f) => f.role === "near")).toMatchObject({ country: "JP" });
+    expect(places.files.find((f: Answer) => f.role === "planet").url).toBe("/files/fixtures/planet.mokuji");
+    expect(places.files.find((f: Answer) => f.role === "country")).toMatchObject({ country: "JP", url: "/files/fixtures/countries/JP.mokuji" });
+    expect(datasets[1].files.find((f: Answer) => f.role === "near")).toMatchObject({ country: "JP" });
     const address = datasets[3];
     expect(address.tokenizer).toBe("ja-address");
     expect(address.query).toMatchObject({ method: "prefix", fallback: "longest-prefix" });
-    expect(address.files.find((f) => f.role === "fuzzy").search).toEqual({ any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" });
-    expect(datasets.find((d) => d.id === "jp-reverse").query).toEqual({ method: "reverse-geohash" });
-    expect(address.files.map((f) => [f.role, f.url])).toEqual([
+    expect(address.files.find((f: Answer) => f.role === "fuzzy").search).toEqual({ any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" });
+    expect(datasets.find((d: Answer) => d.id === "jp-reverse").query).toEqual({ method: "reverse-geohash" });
+    expect(address.files.map((f: Answer) => [f.role, f.url])).toEqual([
       ["segment", "/files/fixtures/jp/address.mokuji"], ["fuzzy", "/files/fixtures/jp/fuzzy.mokuji"],
     ]);
     // Every file listed is there, at the length the manifest says.
-    for (const f of datasets.flatMap((d) => d.files)) {
+    for (const f of datasets.flatMap((d: Answer) => d.files)) {
       const head = await call(f.url, { method: "HEAD" });
       expect(head.headers.get("Content-Length")).toBe(String(f.length));
     }
@@ -199,16 +237,16 @@ describe("/files", () => {
 
 describe("a file rewritten under its key", () => {
   const KEY = "fixtures/rw/manifest.json";
-  const manifestOf = (segment) => {
-    const { region, ...listed } = JSON.parse(new TextDecoder().decode(env.FIXTURE_MANIFEST)).segments.find((s) => s.path === segment);
+  const manifestOf = (segment: string) => {
+    const { region, ...listed } = JSON.parse(new TextDecoder().decode(env.FIXTURE_MANIFEST)).segments.find((s: Answer) => s.path === segment);
     return JSON.stringify({ mokuji_manifest: "0.1", generation: 1, segments: [{ ...listed, path: "one.mokuji" }] });
   };
-  const ask = async (q) => {
+  const ask = async (q: string) => {
     const ctx = createExecutionContext();
-    const req = new Request(`https://places.test/v1/autocomplete?q=${q}&limit=1`, NO_CACHE);
-    const res = await worker.fetch(req, { ...env, PLACES_MANIFEST: KEY }, ctx);
+    const req = request(`https://places.test/v1/autocomplete?q=${q}&limit=1`, NO_CACHE);
+    const res = await worker.fetch(req, envWith({ PLACES_MANIFEST: KEY }), ctx);
     await waitOnExecutionContext(ctx);
-    return (await res.json()).results.map((r) => r.name);
+    return (await res.json<Answer>()).results.map((r: Answer) => r.name);
   };
 
   it("is read as the new manifest lists it, not from the old one's chunks", async () => {
@@ -235,8 +273,8 @@ describe("a file rewritten under its key", () => {
     await env.reearth_places.put(key, manifestOf("west.mokuji").replace("one.mokuji", "two.mokuji"));
     const once = async () => {
       const ctx = createExecutionContext();
-      const req = new Request("https://places.test/v1/autocomplete?q=London&limit=1", NO_CACHE);
-      const res = await worker.fetch(req, { ...env, PLACES_MANIFEST: key }, ctx);
+      const req = request("https://places.test/v1/autocomplete?q=London&limit=1", NO_CACHE);
+      const res = await worker.fetch(req, envWith({ PLACES_MANIFEST: key }), ctx);
       await waitOnExecutionContext(ctx);
       return res;
     };
@@ -245,19 +283,19 @@ describe("a file rewritten under its key", () => {
     await env.reearth_places.put("fixtures/rw/two.mokuji", env.FIXTURE_WEST);
     forgetIsolate();
     const res = await once();
-    expect((await res.json()).results.map((r) => r.name)).toEqual(["London"]);
+    expect((await res.json<Answer>()).results.map((r: Answer) => r.name)).toEqual(["London"]);
   });
 });
 
 describe("/v1/<dataset> and /v1/search", () => {
   it("answers each collection at its own endpoint, as /v1/autocomplete does for its type", async () => {
-    const places = await (await call("/v1/places?q=Iw&countries=jp&limit=2")).json();
-    const before = await (await call("/v1/autocomplete?q=Iw&countries=jp&limit=2")).json();
-    expect(places.results.map((r) => r.name)).toEqual(before.results.map((r) => r.name));
-    const pois = await (await call("/v1/jp-pois?q=%E6%9D%B1%E4%BA%AC&limit=3&types=place")).json();
+    const places = await (await call("/v1/places?q=Iw&countries=jp&limit=2")).json<Answer>();
+    const before = await (await call("/v1/autocomplete?q=Iw&countries=jp&limit=2")).json<Answer>();
+    expect(places.results.map((r: Answer) => r.name)).toEqual(before.results.map((r: Answer) => r.name));
+    const pois = await (await call("/v1/jp-pois?q=%E6%9D%B1%E4%BA%AC&limit=3&types=place")).json<Answer>();
     // types= is the endpoint's, whatever is asked.
     expect(pois.results.length).toBeGreaterThan(0);
-    expect(pois.results.every((r) => r.type === undefined || r.type === "poi")).toBe(true);
+    expect(pois.results.every((r: Answer) => r.type === undefined || r.type === "poi")).toBe(true);
     const postal = await call("/v1/jp-postal?q=1000005");
     expect(postal.status).toBe(200);
   });
@@ -265,10 +303,10 @@ describe("/v1/<dataset> and /v1/search", () => {
   it("asks several collections at once, a section each", async () => {
     const res = await call("/v1/search?q=%E6%9D%B1%E4%BA%AC&limit=2");
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(Object.keys(body.sections)).toEqual(["places", "jp-pois", "jp-address"]);
-    for (const s of Object.values(body.sections)) expect(s.status).toBe(200);
-    const digits = await (await call("/v1/search?q=100-0005")).json();
+    for (const s of Object.values<Answer>(body.sections)) expect(s.status).toBe(200);
+    const digits = await (await call("/v1/search?q=100-0005")).json<Answer>();
     expect(Object.keys(digits.sections)).toContain("jp-postal");
     expect((await call("/v1/search?q=a&datasets=jp-reverse")).status).toBe(400);
     expect((await call("/v1/search")).status).toBe(400);
@@ -302,7 +340,7 @@ describe("/attribution", () => {
 });
 
 describe("/files/<dir>/SHA256SUMS", () => {
-  const sha256 = async (buffer) =>
+  const sha256 = async (buffer: ArrayBuffer) =>
     [...new Uint8Array(await crypto.subtle.digest("SHA-256", buffer))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
   it("lists the manifest and each file it names, as sha256sum -c reads them, matching what /files serves", async () => {
@@ -310,8 +348,9 @@ describe("/files/<dir>/SHA256SUMS", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    const lines = (await res.text()).trimEnd().split("\n").map((l) => /^([0-9a-f]{64})  (\S+)$/.exec(l));
-    expect(lines.every(Boolean)).toBe(true);
+    const matched = (await res.text()).trimEnd().split("\n").map((l) => /^([0-9a-f]{64})  (\S+)$/.exec(l));
+    expect(matched.every(Boolean)).toBe(true);
+    const lines = matched.filter((m) => m !== null);
     const paths = lines.map((m) => m[2]);
     expect(paths.at(-1)).toBe("manifest.json");
     expect(paths).toContain("east.mokuji");
@@ -350,9 +389,9 @@ describe("/v1/autocomplete", () => {
   it("completes within a country from its shard alone", async () => {
     const res = await call("/v1/autocomplete?q=Na&countries=jp&limit=3");
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(body.normalized).toBe("na");
-    expect(body.results.map((r) => r.name)).toEqual([
+    expect(body.results.map((r: Answer) => r.name)).toEqual([
       "Narita International Airport",
       "Tokyo National Museum",
       "Iwo Jima",
@@ -371,7 +410,7 @@ describe("/v1/autocomplete", () => {
   });
 
   it("ranks across shards by the rank in the payload", async () => {
-    const body = await (await call("/v1/autocomplete?q=lo&limit=5")).json();
+    const body = await (await call("/v1/autocomplete?q=lo&limit=5")).json<Answer>();
     expect(body.dataset.segments).toEqual(["east.mokuji", "west.mokuji"]);
     expect(body.results[0]).toMatchObject({ name: "London", segment: "west.mokuji" });
     expect(body.results).toHaveLength(5);
@@ -385,8 +424,8 @@ describe("/v1/autocomplete", () => {
     for (const q of ["lo", "l", "mo", "Moscow", "red", "b", "tokyo", "tok", "Tokyo Tower", "東京", "とうきょう", "zzz"]) {
       for (const limit of [1, 3, 10]) {
         const qs = `q=${encodeURIComponent(q)}&limit=${limit}`;
-        const fromPlanet = await (await call(`/v1/autocomplete?${qs}`)).json();
-        const fromShards = await (await call(`/v1/autocomplete?${qs}&countries=GB,JP`)).json();
+        const fromPlanet = await (await call(`/v1/autocomplete?${qs}`)).json<Answer>();
+        const fromShards = await (await call(`/v1/autocomplete?${qs}&countries=GB,JP`)).json<Answer>();
         expect(fromPlanet.results, qs).toEqual(fromShards.results);
         expect(fromPlanet.dataset.planet).toBe("planet.mokuji");
         expect(fromShards.dataset.planet).toBeUndefined();
@@ -395,12 +434,12 @@ describe("/v1/autocomplete", () => {
   });
 
   it("reads less from the planet", async () => {
-    const reads = {};
+    const reads: Record<string, number> = {};
     for (const q of ["lo", "tokyo", "zzz"]) {
       for (const [how, extra] of [["planet", ""], ["shards", "&countries=GB,JP"]]) {
         await call(`/v1/autocomplete?q=${q}&limit=3${extra}`); // opened and cached
         // Past the answer cache, to count what the read path reads.
-        const body = await (await call(`/v1/autocomplete?q=${q}&limit=3${extra}`, NO_CACHE)).json();
+        const body = await (await call(`/v1/autocomplete?q=${q}&limit=3${extra}`, NO_CACHE)).json<Answer>();
         reads[how] = (reads[how] ?? 0) + body.cost.range_reads;
       }
     }
@@ -408,47 +447,47 @@ describe("/v1/autocomplete", () => {
   });
 
   it("ranks places in a preferred country higher, and still lists the rest", async () => {
-    const plain = await (await call("/v1/autocomplete?q=lo&limit=5")).json();
-    const jp = await (await call("/v1/autocomplete?q=lo&limit=5&prefer=jp")).json();
+    const plain = await (await call("/v1/autocomplete?q=lo&limit=5")).json<Answer>();
+    const jp = await (await call("/v1/autocomplete?q=lo&limit=5&prefer=jp")).json<Answer>();
     expect(plain.results[0].name).toBe("London");
     expect(jp.prefer).toEqual(["JP"]);
     // Kinkaku-ji ranks 44 to London's 113: three times higher, it goes first.
     expect(jp.results[0]).toMatchObject({ name: "Kinkaku-ji", segment: "east.mokuji" });
-    expect(jp.results.map((r) => r.name)).toContain("London");
+    expect(jp.results.map((r: Answer) => r.name)).toContain("London");
   });
 
   it("finds a preferred country's places that the others do not reach", async () => {
     // No Japanese place is among the first five for "b"; the country file has them.
-    const plain = await (await call("/v1/autocomplete?q=b&limit=5")).json();
-    expect(plain.results.every((r) => r.segment === "west.mokuji")).toBe(true);
-    const jp = await (await call("/v1/autocomplete?q=b&limit=5&prefer=JP")).json();
+    const plain = await (await call("/v1/autocomplete?q=b&limit=5")).json<Answer>();
+    expect(plain.results.every((r: Answer) => r.segment === "west.mokuji")).toBe(true);
+    const jp = await (await call("/v1/autocomplete?q=b&limit=5&prefer=JP")).json<Answer>();
     expect(jp.results[0]).toMatchObject({ name: "Tokyo International Airport", segment: "east.mokuji" });
   });
 
   it("prefers the same with the planet and with the shards", async () => {
     for (const q of ["lo", "b", "na", "tokyo", "Tokyo Tower", "東京", "zzz"]) {
-      const fromPlanet = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}&prefer=JP`)).json();
-      const fromShards = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}&prefer=JP&countries=GB,JP`)).json();
+      const fromPlanet = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}&prefer=JP`)).json<Answer>();
+      const fromShards = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}&prefer=JP&countries=GB,JP`)).json<Answer>();
       expect(fromPlanet.results, q).toEqual(fromShards.results);
     }
   });
 
   it("applies no bias without a country file, nor without prefer", async () => {
-    const plain = await (await call("/v1/autocomplete?q=lo&limit=5")).json();
-    const gb = await (await call("/v1/autocomplete?q=lo&limit=5&prefer=GB")).json();
+    const plain = await (await call("/v1/autocomplete?q=lo&limit=5")).json<Answer>();
+    const gb = await (await call("/v1/autocomplete?q=lo&limit=5&prefer=GB")).json<Answer>();
     expect(plain.prefer).toEqual([]);
     expect(gb.prefer).toEqual([]);
     expect(gb.results).toEqual(plain.results);
     // A preferred country outside a countries= filter stays out.
-    const filtered = await (await call("/v1/autocomplete?q=lo&limit=5&countries=GB&prefer=JP")).json();
+    const filtered = await (await call("/v1/autocomplete?q=lo&limit=5&countries=GB&prefer=JP")).json<Answer>();
     expect(filtered.prefer).toEqual([]);
-    expect(filtered.results.every((r) => r.segment === "west.mokuji")).toBe(true);
+    expect(filtered.results.every((r: Answer) => r.segment === "west.mokuji")).toBe(true);
   });
 
   it("puts a place with exactly the name typed above longer names", async () => {
     // Sheremetyevo has more names and one beginning "moscow", but Moscow is
     // called exactly that.
-    const body = await (await call("/v1/autocomplete?q=Moscow&limit=3")).json();
+    const body = await (await call("/v1/autocomplete?q=Moscow&limit=3")).json<Answer>();
     expect(body.results[0]).toMatchObject({ name: "Moscow", match: "exact", segment: "west.mokuji" });
     expect(body.results[1]).toMatchObject({ name: "Sheremetyevo International Airport", match: "prefix" });
   });
@@ -456,7 +495,7 @@ describe("/v1/autocomplete", () => {
   it("promotes an exact match only with half the names of the best prefix match", async () => {
     // Tōkyō (52 names) and Tokyo (46) are both called "tokyo"; the airport,
     // a prefix match, has 97. Tōkyō goes first, Tokyo keeps its rank.
-    const body = await (await call("/v1/autocomplete?q=tokyo&limit=5")).json();
+    const body = await (await call("/v1/autocomplete?q=tokyo&limit=5")).json<Answer>();
     expect(body.results[0]).toMatchObject({ name: "Tōkyō", match: "exact" });
     expect(body.results[1]).toMatchObject({ name: "Tokyo International Airport", match: "prefix" });
     expect(body.results[4]).toMatchObject({ name: "Tokyo", match: "exact" });
@@ -465,32 +504,32 @@ describe("/v1/autocomplete", () => {
   it("lists a place found by both its documents once, at the better rank", async () => {
     // east.tsv has Tokyo Tower as a v2 build writes it: "Tokyo Tower" at rank
     // 60, and its other names ("Tokyo Touer", "東京タワー") at 15.
-    const both = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP")).json();
-    const towers = both.results.filter((r) => r.source === "geonames:8030107");
+    const both = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP")).json<Answer>();
+    const towers = both.results.filter((r: Answer) => r.source === "geonames:8030107");
     expect(towers).toHaveLength(1);
     expect(both.results[0]).toMatchObject({ name: "Tokyo Tower", match: "prefix" });
     // Found by another name only, it is still found, and exactly.
-    const other = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タワー")}&countries=JP`)).json();
+    const other = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タワー")}&countries=JP`)).json<Answer>();
     expect(other.results[0]).toMatchObject({ name: "Tokyo Tower", match: "exact", source: "geonames:8030107" });
   });
 
   it("puts the airport a three-letter code names first when it outranks the rest", async () => {
-    const body = await (await call("/v1/autocomplete?q=HND&limit=3")).json();
+    const body = await (await call("/v1/autocomplete?q=HND&limit=3")).json<Answer>();
     expect(body.results[0]).toMatchObject({
       source: "geonames:6300412",
       name: "Tokyo International Airport",
       match: "code",
       segment: "iata.mokuji",
     });
-    expect(body.results.filter((r) => r.match === "code")).toHaveLength(1);
+    expect(body.results.filter((r: Answer) => r.match === "code")).toHaveLength(1);
     // Found by code, so not listed again from the shard that also has it.
-    expect(body.results.filter((r) => r.name === "Tokyo International Airport")).toHaveLength(1);
+    expect(body.results.filter((r: Answer) => r.name === "Tokyo International Airport")).toHaveLength(1);
   });
 
   it("puts it directly below the first result otherwise", async () => {
     // Moses Point Airport (2 names) is MOS; Sheremetyevo (110) completes "mos".
-    const body = await (await call("/v1/autocomplete?q=mos&limit=3")).json();
-    expect(body.results.map((r) => [r.name, r.match])).toEqual([
+    const body = await (await call("/v1/autocomplete?q=mos&limit=3")).json<Answer>();
+    expect(body.results.map((r: Answer) => [r.name, r.match])).toEqual([
       ["Sheremetyevo International Airport", "prefix"],
       ["Moses Point Airport", "code"],
       ["Akashi Kaikyō Bridge", "prefix"],
@@ -498,17 +537,17 @@ describe("/v1/autocomplete", () => {
   });
 
   it("filters code matches by country, and leaves other queries alone", async () => {
-    const gb = await (await call("/v1/autocomplete?q=nrt&countries=GB")).json();
-    expect(gb.results.some((r) => r.match === "code")).toBe(false);
+    const gb = await (await call("/v1/autocomplete?q=nrt&countries=GB")).json<Answer>();
+    expect(gb.results.some((r: Answer) => r.match === "code")).toBe(false);
     for (const q of ["ha", "hndx", "h n"]) {
-      const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}`)).json();
-      expect(body.results.some((r) => r.match === "code"), q).toBe(false);
+      const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent(q)}`)).json<Answer>();
+      expect(body.results.some((r: Answer) => r.match === "code"), q).toBe(false);
     }
   });
 
   it("costs a payload read and a dictionary block, at once, for a table prefix", async () => {
     await call("/v1/autocomplete?q=lo&countries=GB");
-    const body = await (await call("/v1/autocomplete?q=lo&countries=GB&limit=2", NO_CACHE)).json();
+    const body = await (await call("/v1/autocomplete?q=lo&countries=GB&limit=2", NO_CACHE)).json<Answer>();
     expect(body.results[0].name).toBe("London");
     // The payload block the table points at, and the dictionary block that
     // says no place is called exactly "lo", read side by side.
@@ -516,34 +555,34 @@ describe("/v1/autocomplete", () => {
   });
 
   it("returns nothing for countries no shard covers", async () => {
-    const body = await (await call("/v1/autocomplete?q=lo&countries=BR")).json();
+    const body = await (await call("/v1/autocomplete?q=lo&countries=BR")).json<Answer>();
     expect(body.results).toEqual([]);
     expect(body.dataset.segments).toEqual([]);
   });
 
   it("still takes a single file for measurement", async () => {
-    const body = await (await call("/v1/autocomplete?q=na&file=fixtures/east.mokuji&limit=1")).json();
+    const body = await (await call("/v1/autocomplete?q=na&file=fixtures/east.mokuji&limit=1")).json<Answer>();
     expect(body.results[0].name).toBe("Narita International Airport");
     expect(body.dataset.name).toBe("file:fixtures/east.mokuji");
   });
 
   it("shows a place by its name in the language asked for", async () => {
-    const ja = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タ")}&countries=JP&lang=ja`)).json();
+    const ja = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タ")}&countries=JP&lang=ja`)).json<Answer>();
     expect(ja.lang).toBe("ja");
     expect(ja.results[0]).toMatchObject({ name: "東京タワー", name_default: "Tokyo Tower", name_lang: "ja" });
     // A region subtag is dropped; en-GB asks for en.
-    const en = await (await call("/v1/autocomplete?q=kyu&countries=JP&lang=en-GB")).json();
+    const en = await (await call("/v1/autocomplete?q=kyu&countries=JP&lang=en-GB")).json<Answer>();
     expect(en.results[0]).toMatchObject({ name: "Kyūshū", name_default: "Kyushu", name_lang: "en" });
     // "en:" alone says the display name is the English name.
-    const same = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=en")).json();
+    const same = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=en")).json<Answer>();
     expect(same.results[0]).toMatchObject({ name: "Tokyo Tower", name_default: "Tokyo Tower", name_lang: "en" });
   });
 
   it("has names in Korean, Chinese by script, French, German and Spanish", async () => {
     const q = "/v1/autocomplete?q=tokyo%20to&countries=JP&lang=";
-    const names = {};
+    const names: Record<string, unknown[]> = {};
     for (const lang of ["ko", "zh-CN", "zh", "fr", "de", "es"]) {
-      const body = await (await call(q + lang)).json();
+      const body = await (await call(q + lang)).json<Answer>();
       names[lang] = [body.lang, body.results[0].name, body.results[0].name_lang];
     }
     expect(names).toEqual({
@@ -558,18 +597,18 @@ describe("/v1/autocomplete", () => {
 
   it("falls back to the display name", async () => {
     // A language the files have no names in.
-    const it_ = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=it")).json();
+    const it_ = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=it")).json<Answer>();
     expect(it_.results[0]).toMatchObject({ name: "Tokyo Tower", name_default: "Tokyo Tower", name_lang: null });
     // A language the files have, but this place has no name in: Tokyo Tower
     // is 东京铁塔 in Simplified Chinese and has no Traditional name.
-    const hant = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=zh-TW")).json();
+    const hant = await (await call("/v1/autocomplete?q=tokyo%20to&countries=JP&lang=zh-TW")).json<Answer>();
     expect(hant.lang).toBe("zh-Hant");
     expect(hant.results[0]).toMatchObject({ name: "Tokyo Tower", name_lang: null });
     // west.mokuji has v0's payload, which has no names in any language.
-    const v0 = await (await call("/v1/autocomplete?q=lo&countries=GB&lang=ja")).json();
+    const v0 = await (await call("/v1/autocomplete?q=lo&countries=GB&lang=ja")).json<Answer>();
     expect(v0.results[0]).toMatchObject({ name: "London", name_default: "London", name_lang: null });
     // Nor does the code file, in v1's layout.
-    const code = await (await call("/v1/autocomplete?q=HND&lang=ja")).json();
+    const code = await (await call("/v1/autocomplete?q=HND&lang=ja")).json<Answer>();
     expect(code.results[0]).toMatchObject({ match: "code", name_default: "Tokyo International Airport", name_lang: null });
   });
 
@@ -577,10 +616,10 @@ describe("/v1/autocomplete", () => {
     const q = `/v1/autocomplete?q=${encodeURIComponent("東京タ")}&countries=JP`;
     const header = await call(q, { headers: { "Accept-Language": "it-IT, ja;q=0.8, en;q=0.5" } });
     expect(header.headers.get("Vary")).toBe("Accept-Language");
-    expect((await header.json()).results[0]).toMatchObject({ name: "東京タワー", name_lang: "ja" });
-    const given = await (await call(`${q}&lang=en`, { headers: { "Accept-Language": "ja" } })).json();
+    expect((await header.json<Answer>()).results[0]).toMatchObject({ name: "東京タワー", name_lang: "ja" });
+    const given = await (await call(`${q}&lang=en`, { headers: { "Accept-Language": "ja" } })).json<Answer>();
     expect(given.results[0]).toMatchObject({ name: "Tokyo Tower", name_lang: "en" });
-    const none = await (await call(q)).json();
+    const none = await (await call(q)).json<Answer>();
     expect(none.lang).toBeNull();
     expect(none.results[0]).toMatchObject({ name: "Tokyo Tower", name_lang: null });
   });
@@ -616,12 +655,12 @@ describe("/v1/autocomplete", () => {
 });
 
 describe("/v1/autocomplete?types=poi", () => {
-  const poi = (q, extra = "") => call(`/v1/autocomplete?q=${encodeURIComponent(q)}&types=poi${extra}`, NO_CACHE);
+  const poi = (q: string, extra = "") => call(`/v1/autocomplete?q=${encodeURIComponent(q)}&types=poi${extra}`, NO_CACHE);
 
   it("completes POIs from their own file, with category and city", async () => {
     const res = await poi("東京タワ", "&limit=3");
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(body.types).toEqual(["poi"]);
     expect(body.results[0]).toMatchObject({
       type: "poi",
@@ -632,7 +671,7 @@ describe("/v1/autocomplete?types=poi", () => {
     });
     // The file's compact id, written out as the record's GERS id.
     expect(body.results[0].source).toBe("overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288");
-    expect(body.results.every((r) => /^overture-places:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(r.source))).toBe(true);
+    expect(body.results.every((r: Answer) => /^overture-places:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(r.source))).toBe(true);
     expect(body.results[0]).not.toHaveProperty("population");
     expect(body.pois_dataset.name).toBe("fixtures/pois/manifest.json");
     expect(body).not.toHaveProperty("dataset");
@@ -640,63 +679,63 @@ describe("/v1/autocomplete?types=poi", () => {
   });
 
   it("leaves place names alone without types=", async () => {
-    const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent("スターバックス")}`, NO_CACHE)).json();
-    expect(body.results.every((r) => !r.source?.startsWith("overture-places:"))).toBe(true);
+    const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent("スターバックス")}`, NO_CACHE)).json<Answer>();
+    expect(body.results.every((r: Answer) => !r.source?.startsWith("overture-places:"))).toBe(true);
     expect(body).not.toHaveProperty("types");
     expect(body.results[0]?.type).toBeUndefined();
   });
 
   it("credits the datasets of the POIs returned, and no others", async () => {
     // The Microsoft record alone: Overture and Microsoft.
-    const tower = await (await poi("東京タワ", "&limit=1")).json();
+    const tower = await (await poi("東京タワ", "&limit=1")).json<Answer>();
     expect(tower.attribution).toEqual([
       "Overture Maps Foundation, overturemaps.org",
       "Data from Microsoft. Available under CDLA Permissive 2.0.",
     ]);
     expect(tower.license).toEqual(["CDLA-Permissive-2.0"]);
     // Foursquare's records: its copyright line and NOTICE, under Apache-2.0.
-    const fsq = await (await poi("Starbucks", "&limit=3")).json();
+    const fsq = await (await poi("Starbucks", "&limit=3")).json<Answer>();
     expect(fsq.results.length).toBe(3);
     expect(fsq.attribution[0]).toBe("Overture Maps Foundation, overturemaps.org");
     expect(fsq.attribution[1]).toMatch(/^Data from Foursquare\. Copyright 2024 Foursquare Labs.*NOTICE/);
     expect(fsq.attribution).toHaveLength(2);
     expect(fsq.license).toEqual(["CDLA-Permissive-2.0", "Apache-2.0"]);
     // AllThePlaces: CC0.
-    const atp = await (await poi("マクドナルド 倉敷")).json();
+    const atp = await (await poi("マクドナルド 倉敷")).json<Answer>();
     expect(atp.results[0].name).toBe("マクドナルド 倉敷エス・パーク店");
     expect(atp.attribution).toContain("Data from AllThePlaces. Available under CC0 1.0.");
     expect(atp.license).toContain("CC0-1.0");
   });
 
   it("ranks a landmark above shops of the same name, and a chain above a shop", async () => {
-    const tower = await (await poi("東京タワー")).json();
-    expect(tower.results.map((r) => r.category).slice(0, 2)).toEqual(["observatory", "historic_site"]);
-    const famima = await (await poi("ファミマ")).json();
+    const tower = await (await poi("東京タワー")).json<Answer>();
+    expect(tower.results.map((r: Answer) => r.category).slice(0, 2)).toEqual(["observatory", "historic_site"]);
+    const famima = await (await poi("ファミマ")).json<Answer>();
     // AllThePlaces' FamilyMart has a brand Wikidata knows; the others none.
     expect(famima.results[0].name).toBe("ファミマ!!");
     expect(famima.results[0].name_default).toBe("ファミマ!!");
   });
 
   it("shows a POI by its name in the language asked for", async () => {
-    const body = await (await poi("ファミマ!", "&lang=en")).json();
+    const body = await (await poi("ファミマ!", "&lang=en")).json<Answer>();
     expect(body.results[0]).toMatchObject({ name: "Famima!!", name_default: "ファミマ!!", name_lang: "en" });
   });
 
   it("returns no POIs outside the countries asked for", async () => {
-    const body = await (await poi("東京タワ", "&countries=GB")).json();
+    const body = await (await poi("東京タワ", "&countries=GB")).json<Answer>();
     expect(body.results).toEqual([]);
   });
 
   it("merges places and POIs, exact matches first, then one of each in turn", async () => {
-    const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タワー")}&types=poi,place&lang=ja`, NO_CACHE)).json();
+    const body = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京タワー")}&types=poi,place&lang=ja`, NO_CACHE)).json<Answer>();
     expect(body.types).toEqual(["place", "poi"]);
-    const kinds = body.results.map((r) => `${r.type}:${r.match}`);
+    const kinds = body.results.map((r: Answer) => `${r.type}:${r.match}`);
     // Every leading exact place, then every leading exact POI.
-    const firstPoi = kinds.findIndex((k) => k.startsWith("poi"));
-    expect(kinds.slice(0, firstPoi).every((k) => k === "place:exact")).toBe(true);
+    const firstPoi = kinds.findIndex((k: Answer) => k.startsWith("poi"));
+    expect(kinds.slice(0, firstPoi).every((k: Answer) => k === "place:exact")).toBe(true);
     expect(body.results[0]).toMatchObject({ type: "place", name: "東京タワー", source: "geonames:8030107" });
-    expect(body.results.some((r) => "experimental" in r)).toBe(false);
-    expect(body.results.find((r) => r.type === "poi")).toMatchObject({ name: "東京タワー", category: "observatory" });
+    expect(body.results.some((r: Answer) => "experimental" in r)).toBe(false);
+    expect(body.results.find((r: Answer) => r.type === "poi")).toMatchObject({ name: "東京タワー", category: "observatory" });
     expect(body.attribution).toContain("GeoNames (geonames.org), CC BY 4.0");
     expect(body.attribution).toContain("Overture Maps Foundation, overturemaps.org");
     expect(body.dataset.name).toBe("fixtures/manifest.json");
@@ -708,18 +747,18 @@ describe("/v1/autocomplete?types=poi", () => {
   const IKEBUKURO = "35.7295,139.7109";
 
   it("ranks POIs near a point first, and says how far each is", async () => {
-    const anywhere = await (await poi("マクドナルド")).json();
+    const anywhere = await (await poi("マクドナルド")).json<Answer>();
     expect(anywhere.results[0]).toMatchObject({ name: "マクドナルド", city: "横須賀市" });
     expect(anywhere.results[0]).not.toHaveProperty("distance_m");
     expect(anywhere).not.toHaveProperty("near");
     const res = await poi("マクドナルド", `&near=${IKEBUKURO}`);
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(body.results[0]).toMatchObject({ name: "マクドナルド", city: "豊島区" });
     expect(body.results[0].distance_m).toBeGreaterThan(1500);
     expect(body.results[0].distance_m).toBeLessThan(1700);
-    const d = body.results.map((r) => r.distance_m);
-    expect(d.every((x) => Number.isInteger(x))).toBe(true);
+    const d = body.results.map((r: Answer) => r.distance_m);
+    expect(d.every((x: Answer) => Number.isInteger(x))).toBe(true);
     // The rest by rank and distance: 葛飾区 (13 km) before Yokosuka and Kurashiki.
     expect(body.results[1].city).toBe("葛飾区");
     // The point as quantized: the centre of its geohash cell of 7 characters.
@@ -728,33 +767,33 @@ describe("/v1/autocomplete?types=poi", () => {
   });
 
   it("still gives a famous place from far away", async () => {
-    const body = await (await poi("東京タワ", "&near=34.6664,135.5010")).json();
+    const body = await (await poi("東京タワ", "&near=34.6664,135.5010")).json<Answer>();
     expect(body.results[0]).toMatchObject({ name: "東京タワー", category: "observatory" });
     expect(body.results[0].distance_m).toBeGreaterThan(390000);
   });
 
   it("does not read the near index far from every POI it has", async () => {
-    const reads = async (extra) => {
+    const reads = async (extra: string) => {
       await poi("マクドナルド", extra); // opened and cached
-      return (await (await poi("マクドナルド", extra)).json());
+      return (await (await poi("マクドナルド", extra)).json<Answer>());
     };
     const plain = await reads("");
     // Seoul: no cell around it is in the area pois_near lists (`cover`).
     const seoul = await reads("&near=37.5665,126.978");
     expect(seoul.cost.range_reads).toBe(plain.cost.range_reads);
     // The nationwide candidates, reordered by distance.
-    expect(seoul.results.map((r) => r.source).sort()).toEqual(plain.results.map((r) => r.source).sort());
-    expect(seoul.results.every((r) => Number.isInteger(r.distance_m))).toBe(true);
+    expect(seoul.results.map((r: Answer) => r.source).sort()).toEqual(plain.results.map((r: Answer) => r.source).sort());
+    expect(seoul.results.every((r: Answer) => Number.isInteger(r.distance_m))).toBe(true);
     // In Japan the near index is read as before.
     const ikebukuro = await reads(`&near=${IKEBUKURO}`);
     expect(ikebukuro.cost.range_reads).toBeGreaterThan(plain.cost.range_reads);
   });
 
   it("gives place names their distance, ranked as before", async () => {
-    const plain = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}`, NO_CACHE)).json();
-    const near = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}&near=${IKEBUKURO}`, NO_CACHE)).json();
-    expect(near.results.map((r) => r.source)).toEqual(plain.results.map((r) => r.source));
-    expect(near.results.every((r) => Number.isInteger(r.distance_m))).toBe(true);
+    const plain = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}`, NO_CACHE)).json<Answer>();
+    const near = await (await call(`/v1/autocomplete?q=${encodeURIComponent("東京")}&near=${IKEBUKURO}`, NO_CACHE)).json<Answer>();
+    expect(near.results.map((r: Answer) => r.source)).toEqual(plain.results.map((r: Answer) => r.source));
+    expect(near.results.every((r: Answer) => Number.isInteger(r.distance_m))).toBe(true);
   });
 
   it("keys near answers by the point's cell in the answer cache", async () => {
@@ -763,7 +802,7 @@ describe("/v1/autocomplete?types=poi", () => {
     // A few metres off, in the same cell: the same answer.
     const same = await call(`${q}&near=35.72952,139.71092`);
     expect(timing(same, "answer")).toBe("hit");
-    expect((await same.json()).results[0].city).toBe("豊島区");
+    expect((await same.json<Answer>()).results[0].city).toBe("豊島区");
     expect(timing(await call(`${q}&near=34.6664,135.5010`), "answer")).toBe("miss");
     expect(timing(await call(q), "answer")).toBe("miss");
   });
@@ -775,8 +814,8 @@ describe("/v1/autocomplete?types=poi", () => {
     expect(timing(pois, "answer")).toBe("miss");
     const again = await call(`${q}&types=poi`);
     expect(timing(again, "answer")).toBe("hit");
-    expect((await again.json()).results[0].type).toBe("poi");
-    expect((await places.json()).results[0].type).toBeUndefined();
+    expect((await again.json<Answer>()).results[0].type).toBe("poi");
+    expect((await places.json<Answer>()).results[0].type).toBeUndefined();
     const both = await call(`${q}&types=place,poi`);
     expect(timing(both, "answer")).toBe("miss");
   });
@@ -784,15 +823,14 @@ describe("/v1/autocomplete?types=poi", () => {
 
 describe("answer cache", () => {
   // Demand points, from an env whose dataset only collects them.
-  async function counted(path, init) {
-    const points = [];
+  async function counted(path: string, init?: RequestInit<IncomingRequestCfProperties>) {
+    const points: Answer[] = [];
     const ctx = createExecutionContext();
-    const res = await worker.fetch(new Request(`https://places.test${path}`, init), {
-      ...env,
-      query_demand: { writeDataPoint: (p) => points.push(p) },
-    }, ctx);
+    const res = await worker.fetch(request(`https://places.test${path}`, init), envWith({
+      query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) },
+    }), ctx);
     await waitOnExecutionContext(ctx);
-    return { res, body: await res.json(), point: points[0] };
+    return { res, body: await res.json<Answer>(), point: points[0] };
   }
 
   it("answers a repeated request from the edge cache, read nothing, and still counts it", async () => {
@@ -828,10 +866,10 @@ describe("answer cache", () => {
     expect(timing(ja, "answer")).toBe("miss");
     const sameLang = await call(`${q}&lang=ja`);
     expect(timing(sameLang, "answer")).toBe("hit");
-    expect((await sameLang.json()).results[0].name).toBe("東京タワー");
+    expect((await sameLang.json<Answer>()).results[0].name).toBe("東京タワー");
     const en = await call(q, { headers: { "Accept-Language": "en" } });
     expect(timing(en, "answer")).toBe("miss");
-    expect((await en.json()).results[0].name).toBe("Tokyo Tower");
+    expect((await en.json<Answer>()).results[0].name).toBe("Tokyo Tower");
   });
 
   it("opens a dataset in a new isolate without asking R2 for anything but chunks", async () => {
@@ -850,7 +888,7 @@ describe("answer cache", () => {
     await call(path);
     const fresh = await call(path, NO_CACHE);
     expect(timing(fresh, "answer")).toBe("miss");
-    expect((await fresh.json()).cost.range_reads).toBeGreaterThan(0);
+    expect((await fresh.json<Answer>()).cost.range_reads).toBeGreaterThan(0);
     const file = "/v1/autocomplete?q=Narit&file=fixtures/east.mokuji";
     await call(file);
     const again = await call(file);
@@ -878,7 +916,7 @@ describe("/v1/_warm", () => {
         body: JSON.stringify({ structural: true, cursor, budget: 2 }),
       });
       expect(res.status).toBe(200);
-      const body = await res.json();
+      const body = await res.json<Answer>();
       total ??= body.total;
       expect(body.total).toBe(total);
       cursor = body.next;
@@ -894,7 +932,7 @@ describe("/v1/_warm", () => {
       headers: auth,
       body: JSON.stringify({ prefixes: ["tok", "par", "zzz"] }),
     });
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(body.prefixes).toBe(3);
     // Everything the prefixes read is now cached.
     const after = await call("/v1/autocomplete?q=tok&limit=20");
@@ -972,8 +1010,8 @@ describe("helpers", () => {
     expect(parsePlace(v1, { idPrefix: "overture-places:" }).source).toBe("overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288");
     expect(expandId("AAAAAAAAAAAAAAAAAAAAAA", "x:")).toBe("x:00000000-0000-0000-0000-000000000000");
     expect(expandId("_____________________w", "x:")).toBe("x:ffffffff-ffff-ffff-ffff-ffffffffffff");
-    const pl = (m, i) => ({ type: "place", match: m, i });
-    const po = (m, i) => ({ type: "poi", match: m, i });
+    const pl = (m: string, i: number) => ({ type: "place", match: m, i });
+    const po = (m: string, i: number) => ({ type: "poi", match: m, i });
     expect(mergeTypes([pl("exact", 1), pl("prefix", 2), pl("prefix", 3)], [po("exact", 1), po("prefix", 2)], 5))
       .toEqual([pl("exact", 1), po("exact", 1), pl("prefix", 2), po("prefix", 2), pl("prefix", 3)]);
   });
@@ -994,7 +1032,8 @@ describe("helpers", () => {
       "attribution.a": "Data from AllThePlaces. Available under CC0 1.0.", "license.a": "CC0-1.0",
       "attribution.n": "「国土数値情報（鉄道データ）」（国土交通省）を加工して作成", "license.n": "CC-BY-4.0",
     };
-    const dataset = { collection: { segments: [{ meta: { attrs } }] } };
+    // Only what poiCredits reads of a collection: its segments' metadata.
+    const dataset = { collection: { segments: [{ meta: { attrs } }] } } as unknown as Pick<Dataset, "collection">;
     expect(poiCredits(dataset, [{ codes: "n" }])).toEqual({ attribution: [attrs["attribution.n"]], license: ["CC-BY-4.0"] });
     // Overture's own credit first, then in the order the results' codes
     // give them.
@@ -1003,9 +1042,9 @@ describe("helpers", () => {
   });
 
   it("spreads 国土数値情報's stations among the other POIs after the first", () => {
-    const st = (name, match = "prefix") => ({ name, match, source: `jp-ksj-n02:${name}`, category: "train_station" });
-    const po = (name, match = "prefix", category = "museum") => ({ name, match, source: `overture-places:${name}`, category });
-    const names = (list) => spreadStations(list, "jp-ksj-n02:").map((p) => p.name);
+    const st = (name: string, match = "prefix") => ({ name, match, source: `jp-ksj-n02:${name}`, category: "train_station" });
+    const po = (name: string, match = "prefix", category = "museum") => ({ name, match, source: `overture-places:${name}`, category });
+    const names = (list: { name: string; match: string; source: string }[]) => spreadStations(list, "jp-ksj-n02:").map((p) => p.name);
     // 上野: the busy stations all came before the landmarks.
     expect(names([st("上野駅"), st("京成上野駅"), st("上野御徒町駅"), po("上野マルイ"), po("上野城")]))
       .toEqual(["上野駅", "上野マルイ", "京成上野駅", "上野城", "上野御徒町駅"]);
@@ -1051,10 +1090,10 @@ describe("helpers", () => {
   });
 
   it("records a demand point with only the capped prefix, and nothing about who asked", () => {
-    const points = [];
-    const fake = { query_demand: { writeDataPoint: (p) => points.push(p) } };
-    const request = new Request("https://places.test/", { headers: { "User-Agent": "ua", "CF-Connecting-IP": "192.0.2.1" } });
-    const stats = { reads: 3, hits: 2, misses: 1, r2ms: 150, start: Date.now() };
+    const points: Answer[] = [];
+    const fake = { query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) } };
+    const request = new Request<unknown, IncomingRequestCfProperties>("https://places.test/", { headers: { "User-Agent": "ua", "CF-Connecting-IP": "192.0.2.1" } });
+    const stats = { ...newStats(), reads: 3, hits: 2, misses: 1, r2ms: 150 };
     recordDemand(fake, request, {
       dataset: "v0/manifest.json", version: "8", normalized: "x".repeat(50), countries: ["GB", "JP"],
       fromTable: false, limit: 10, results: 4, stats,
@@ -1080,25 +1119,25 @@ describe("/v1/jp-postal", () => {
   it("answers a code with its address, in two reads once open", async () => {
     const res = await call("/v1/jp-postal?q=100-0001");
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(body.by).toBe("code");
     expect(body.normalized).toBe("1000001");
     expect(body.results).toEqual([{ code: "1000001", address: "東京都千代田区千代田", match: "exact" }]);
     expect(body.attribution).toEqual(["郵便番号データ（日本郵便株式会社）"]);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     // Once the file is open: a dictionary block and a payload block.
-    const again = await (await call("/v1/jp-postal?q=1000002")).json();
+    const again = await (await call("/v1/jp-postal?q=1000002")).json<Answer>();
     expect(again.cost.range_reads).toBe(2);
   });
 
   it("lists the codes a prefix of digits begins", async () => {
-    const body = await (await call("/v1/jp-postal?q=10000&limit=3")).json();
-    expect(body.results.map((r) => r.code)).toEqual(["1000000", "1000001", "1000002"]);
-    expect(body.results.every((r) => r.match === "prefix")).toBe(true);
+    const body = await (await call("/v1/jp-postal?q=10000&limit=3")).json<Answer>();
+    expect(body.results.map((r: Answer) => r.code)).toEqual(["1000000", "1000001", "1000002"]);
+    expect(body.results.every((r: Answer) => r.match === "prefix")).toBe(true);
   });
 
   it("answers an address with every code it has, notes and all", async () => {
-    const body = await (await call("/v1/jp-postal?q=" + encodeURIComponent("北海道 札幌市中央区大通西"))).json();
+    const body = await (await call("/v1/jp-postal?q=" + encodeURIComponent("北海道 札幌市中央区大通西"))).json<Answer>();
     expect(body.by).toBe("address");
     expect(body.results).toEqual([
       { code: "0600042", address: "北海道札幌市中央区大通西（１〜１９丁目）", match: "exact" },
@@ -1107,8 +1146,8 @@ describe("/v1/jp-postal", () => {
   });
 
   it("finds the town an address typed past it is in", async () => {
-    const body = await (await call("/v1/jp-postal?q=" + encodeURIComponent("北海道札幌市中央区大通西5丁目"))).json();
-    expect(body.results.map((r) => [r.code, r.match])).toEqual([["0600042", "within"], ["0640820", "within"]]);
+    const body = await (await call("/v1/jp-postal?q=" + encodeURIComponent("北海道札幌市中央区大通西5丁目"))).json<Answer>();
+    expect(body.results.map((r: Answer) => [r.code, r.match])).toEqual([["0600042", "within"], ["0640820", "within"]]);
   });
 
   it("refuses more than seven digits", async () => {
@@ -1121,8 +1160,8 @@ describe("/v1/jp-address", () => {
   it("completes a town, normalized as the file is, with its point", async () => {
     const res = await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内"));
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.results.map((r) => r.address)).toEqual([
+    const body = await res.json<Answer>();
+    expect(body.results.map((r: Answer) => r.address)).toEqual([
       "東京都千代田区丸の内1丁目", "東京都千代田区丸の内2丁目", "東京都千代田区丸の内3丁目",
     ]);
     expect(body.results[0]).toEqual({
@@ -1130,35 +1169,35 @@ describe("/v1/jp-address", () => {
     });
     expect(body.attribution).toEqual(["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"]);
     expect(body.license).toEqual(["CC-BY-4.0"]);
-    const again = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区大手町"))).json();
+    const again = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区大手町"))).json<Answer>();
     expect(again.results.length).toBeGreaterThan(0);
     expect(again.cost.range_reads).toBe(2);
   });
 
   it("finds the town of a street address, written any way", async () => {
-    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内一丁目９－１"))).json();
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内一丁目９－１"))).json<Answer>();
     expect(body.normalized).toBe("東京都千代田区丸の内1丁目9-1");
-    expect(body.results.map((r) => [r.address, r.match])).toEqual([["東京都千代田区丸の内1丁目", "within"]]);
+    expect(body.results.map((r: Answer) => [r.address, r.match])).toEqual([["東京都千代田区丸の内1丁目", "within"]]);
   });
 
   it("reads the first number of a hyphenated block address as its chome", async () => {
     expect(chomeReading("東京都千代田区丸の内1-9-1")).toBe("東京都千代田区丸の内1丁目9-1");
     expect(chomeReading("東京都千代田区丸の内1丁目9-1")).toBeNull();
     expect(chomeReading("東京都利島村")).toBeNull();
-    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内１－９－１"))).json();
-    expect(body.results.map((r) => [r.address, r.match])).toEqual([["東京都千代田区丸の内1丁目", "within"]]);
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の内１－９－１"))).json<Answer>();
+    expect(body.results.map((r: Answer) => [r.address, r.match])).toEqual([["東京都千代田区丸の内1丁目", "within"]]);
   });
 
   it("says when a point is its municipality's", async () => {
-    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都利島村"))).json();
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都利島村"))).json<Answer>();
     expect(body.results).toEqual([
       { address: "東京都利島村", lat: 34.529354, lon: 139.282584, position_from: "municipality", match: "exact" },
     ]);
   });
 
   it("finds a town by most of its bigrams when it begins no address", async () => {
-    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("千代田区丸の内"))).json();
-    expect(body.results.slice(0, 3).map((r) => r.address)).toEqual([
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("千代田区丸の内"))).json<Answer>();
+    expect(body.results.slice(0, 3).map((r: Answer) => r.address)).toEqual([
       "東京都千代田区丸の内1丁目", "東京都千代田区丸の内3丁目", "東京都千代田区丸の内2丁目",
     ]);
     expect(body.results[0]).toMatchObject({ lat: 35.68156, lon: 139.767201, position_from: "self", match: "fuzzy" });
@@ -1166,15 +1205,15 @@ describe("/v1/jp-address", () => {
   });
 
   it("puts a municipality typed alone above the towns named after it", async () => {
-    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("和光市"))).json();
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("和光市"))).json<Answer>();
     expect(body.results[0]).toMatchObject({ address: "埼玉県和光市", position_from: "municipality", match: "fuzzy" });
-    const fuchu = await (await call("/v1/jp-address?q=" + encodeURIComponent("府中市"))).json();
-    expect(fuchu.results.slice(0, 2).map((r) => r.address).sort()).toEqual(["広島県府中市", "東京都府中市"]);
+    const fuchu = await (await call("/v1/jp-address?q=" + encodeURIComponent("府中市"))).json<Answer>();
+    expect(fuchu.results.slice(0, 2).map((r: Answer) => r.address).sort()).toEqual(["広島県府中市", "東京都府中市"]);
   });
 
   it("does not guess when the address begins a town", async () => {
-    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の口"))).json();
-    expect(body.results.map((r) => [r.address, r.match])).toEqual([["東京都千代田区", "within"]]);
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区丸の口"))).json<Answer>();
+    expect(body.results.map((r: Answer) => [r.address, r.match])).toEqual([["東京都千代田区", "within"]]);
   });
 
 });
@@ -1183,7 +1222,7 @@ describe("/v1/jp-reverse", () => {
   it("names the 町丁目 a point is in, from the polygons its cells name", async () => {
     const res = await call("/v1/jp-reverse?lat=35.681236&lon=139.767125");
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json<Answer>();
     expect(body.cell).toBe("xn76urx");
     expect(body.results).toEqual([{
       address: "東京都千代田区丸の内1丁目", address_from: "registry", prefecture: "東京都", municipality: "千代田区",
@@ -1195,8 +1234,8 @@ describe("/v1/jp-reverse", () => {
 
   it("settles a boundary cell's candidates by the polygon, and gives it", async () => {
     // Tokyo Tower: its cell names three 町丁目.
-    const body = await (await call("/v1/jp-reverse?lat=35.658581&lon=139.745433&geometry=1")).json();
-    expect(body.results.map((r) => r.address)).toEqual(["東京都港区芝公園4丁目"]);
+    const body = await (await call("/v1/jp-reverse?lat=35.658581&lon=139.745433&geometry=1")).json<Answer>();
+    expect(body.results.map((r: Answer) => r.address)).toEqual(["東京都港区芝公園4丁目"]);
     expect(body.candidates).toBeGreaterThan(1);
     const [ring] = body.results[0].rings;
     expect(ring[0]).toEqual(ring[ring.length - 1]);
@@ -1204,10 +1243,10 @@ describe("/v1/jp-reverse", () => {
   });
 
   it("answers far from Tokyo, and nothing at sea", async () => {
-    const chichi = await (await call("/v1/jp-reverse?lat=27.094&lon=142.192")).json();
-    expect(chichi.results.map((r) => r.address)).toEqual(["東京都小笠原村父島字西町"]);
+    const chichi = await (await call("/v1/jp-reverse?lat=27.094&lon=142.192")).json<Answer>();
+    expect(chichi.results.map((r: Answer) => r.address)).toEqual(["東京都小笠原村父島字西町"]);
     expect(chichi.results[0].municipality).toBe("小笠原村");
-    const sea = await (await call("/v1/jp-reverse?lat=30&lon=140")).json();
+    const sea = await (await call("/v1/jp-reverse?lat=30&lon=140")).json<Answer>();
     expect(sea.results).toEqual([]);
   });
 
@@ -1215,7 +1254,7 @@ describe("/v1/jp-reverse", () => {
     const { reverseResult } = await import("@reearth/places/jp");
     const { jaAddress } = await import("mokuji");
     const fields = ["KEY_CODE", "PREF_NAME", "MUNICIPALITY", "S_NAME", "LINKED_ADDRESS"];
-    const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json();
+    const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json<Answer>();
     expect(matsumae.results[0]).toMatchObject({
       address: "北海道松前郡松前町字小島", prefecture: "北海道", municipality: "松前郡松前町", area: "字小島",
       municipality_code: "01331", address_from: "registry",

@@ -26,7 +26,7 @@ are byte for byte the same from the same tables):
   jp-reverse-v2's from the same inputs), `--tokenizer space-split --no-freqs
   --no-doc-lengths --docs-per-payload-block 32` with the geohash
   precisions, the geometry's encoding and the payload's fields in its
-  metadata, as the Worker reads them (src/reverse.js).
+  metadata, as the Worker reads them (packages/places/src/jp.ts).
 
 Each file records the tables it was made from (their URL, hash, Last-Modified
 and retrieval, from the source's fetch.lock.json) and the corpus script, its

@@ -1,4 +1,4 @@
-"""Geohash cells, as src/geohash.js computes them.
+"""Geohash cells, as packages/places/src/geohash.ts computes them.
 
 A cell is a string whose prefixes are the cells that contain it (`xn76u`
 holds `xn76ur`), in the base32 alphabet without a, i, l and o. The near

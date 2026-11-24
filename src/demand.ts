@@ -3,20 +3,40 @@
 // the edge cache. The fields and the privacy rules are in
 // docs/query-demand.md; the column order below is the one it specifies.
 
+import type { IncomingRequest, Stats } from "./read.ts";
+
 export const PREFIX_MAX = 32;
 
+/** What one answered autocomplete request records (recordDemand). */
+export interface DemandEvent {
+  dataset: string;
+  version: string;
+  normalized: string | null;
+  countries: string[] | null;
+  fromTable: boolean;
+  answerCached?: boolean;
+  limit: number;
+  results: number;
+  stats: Stats;
+}
+
 /** The prefix as recorded: normalized, and cut to PREFIX_MAX code points. */
-export function recordedPrefix(normalized) {
+export function recordedPrefix(normalized: string): string {
   return Array.from(normalized).slice(0, PREFIX_MAX).join("");
 }
 
 /** One data point per answered autocomplete request. Never throws: losing a
  * point is better than failing the request it describes. */
-export function recordDemand(env, request, ev) {
+export function recordDemand(
+  env: { query_demand?: Pick<AnalyticsEngineDataset, "writeDataPoint"> },
+  request: IncomingRequest,
+  ev: DemandEvent,
+): void {
   const ds = env.query_demand;
-  if (!ds || ev.normalized === null) return;
+  const normalized = ev.normalized;
+  if (!ds || normalized === null) return;
   try {
-    const prefix = recordedPrefix(ev.normalized);
+    const prefix = recordedPrefix(normalized);
     ds.writeDataPoint({
       indexes: [ev.dataset],
       blobs: [
@@ -37,7 +57,7 @@ export function recordDemand(env, request, ev) {
         Date.now() - ev.stats.start,
         ev.limit,
         ev.results,
-        Array.from(ev.normalized).length,
+        Array.from(normalized).length,
       ],
     });
   } catch (e) {
