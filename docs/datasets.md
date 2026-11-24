@@ -3,7 +3,7 @@
 Status (2026-11-20): the GeoNames source, the pipeline, the schemas and the
 `places-world` index definition have built v1 to v3; v3 is served, with its
 [planet](#the-planet) and [country files](#country-files), and v2 is kept
-for rolling back. Overture Places, for Japan, and the `pois-jp` index have
+for rolling back. Overture Places, for Japan, and the `jp-pois` index have
 built pois-v1 to pois-v6 ([POI indexes](#poi-indexes)); pois-v6 adds
 国土数値情報's railway stations (N02), ranked by their ridership (S12),
 with their municipalities (N03) ([Stations](#stations)). pois-v6 is
@@ -546,7 +546,7 @@ NA 109.9, +1.1%; SA 23.4, +0.7%; AF 45.5, +0.3%; OC 11.5, +0.5%; AN 1.1,
 Shops, restaurants, stations and landmarks are POIs. They are built into
 files of their own, never into the place-name shards: Japan alone has 2.6
 million, eight times its GeoNames places, and `セブン` or `渋` would complete to
-convenience stores. `indexes/pois-jp.json`:
+convenience stores. `indexes/jp-pois.json`:
 
 ```json
 {
@@ -573,7 +573,7 @@ convenience stores. `indexes/pois-jp.json`:
 `"payload": "poi"` hands the build to `pipeline/pois.py`, which writes one
 file per country (`"shard": "country"`) with that country as its region, and
 a manifest of its own, `build/pois-vN/manifest.json`, which the Worker reads
-as `POIS_MANIFEST` (README, [POIs](../README.md#pois)). A manifest of its own
+as `JP_POIS_MANIFEST` (README, [POIs](../README.md#pois)). A manifest of its own
 rather than a key in the places manifest, so that POIs are versioned apart:
 Overture releases monthly, GeoNames changes daily and is rebuilt when the
 ranking changes, and neither should need the other rebuilt. It is a plain
@@ -1546,7 +1546,7 @@ commercial or not, with a credit line as the only obligation.
 | id | What | Status |
 |---|---|---|
 | `geonames` | 13.47M features, 12.85M of them in `places-world`; alternate names | in `sources/geonames`; v1 to v3 built from it. v0 was built in the mokuji repository with `demo/poi/geonames.py`, `sort` and `mokuji build` (`demo/web/README.md`, "Shards") |
-| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `pois-jp` | in `sources/overture-places`; pois-v1 to pois-v6 built from release 2026-09-23.1 |
+| `overture-places` | Overture Maps Places, Japan only: 2.91M POIs, 2.62M of them in `jp-pois` | in `sources/overture-places`; pois-v1 to pois-v6 built from release 2026-09-23.1 |
 | `jp-abr` | アドレス・ベース・レジストリ | served as `jp-address-v2`, built in mokuji `demo/addresses` and `demo/fuzzy` from the town master of 2026-11-15; no source folder yet |
 | `jp-postal` | 日本郵便 KEN_ALL | served as `jp-postal-v1`, built in mokuji `demo/postal` from the table of 2026-10-30; no source folder yet |
 | `jp-ksj-n02` | 国土数値情報 鉄道データ, 駅別乗降客数データ and 行政区域データ: 9,046 stations, with their lines, ridership and municipality | in `sources/jp-ksj-n02`; pois-v6 built from N02-25 (2025年度), S12-25 and N03-2026 |

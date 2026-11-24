@@ -2,13 +2,13 @@
 """Publish a build of one of the collections the Worker serves from one fixed
 manifest: its files under a dated folder, then that manifest pointed at them.
 
-    python3 scripts/publish.py pois --build build/pois --label 2026-11-21 [--dry-run]
+    python3 scripts/publish.py jp-pois --build build/pois --label 2026-11-21 [--dry-run]
     python3 scripts/publish.py jp-postal --build build/jp-postal --label 2026-11-21
     python3 scripts/publish.py jp-address --build build/jp-address --label 2026-11-21
-    python3 scripts/publish.py pois --inputs    # what the next build would be made from, as JSON
-    python3 scripts/publish.py pois --changed   # exit 0 if that differs from what is served, 1 if not
+    python3 scripts/publish.py jp-pois --inputs    # what the next build would be made from, as JSON
+    python3 scripts/publish.py jp-pois --changed   # exit 0 if that differs from what is served, 1 if not
 
-The layout, for each collection's prefix (pois, jp-postal, jp-address;
+The layout, for each collection's prefix (jp-pois, jp-postal, jp-address;
 README.md, "Data"):
 
     <prefix>/manifest.json            the collection served: its files' paths into one dated
@@ -95,12 +95,12 @@ def code_of(commit, paths):
 
 
 # What builds each collection, so that a change to one's code rebuilds that
-# one alone: the POI build's pipeline and the sources pois-jp lists (with
+# one alone: the POI build's pipeline and the sources jp-pois lists (with
 # GeoNames for its anchors), and for the postal and address files jp.py and
 # their source.
 POI_CODE = ["pipeline/build.py", "pipeline/pois.py", "pipeline/policy.py", "pipeline/geohash.py", "pipeline/shard.py",
             "pipeline/zh_script.py", "pipeline/zh_script.txt", "pipeline/mokuji.py", "pipeline/tools.json",
-            "indexes/pois-jp.json", "sources/overture-places", "sources/jp-ksj-n02", "sources/jp-ksj-facilities",
+            "indexes/jp-pois.json", "sources/overture-places", "sources/jp-ksj-n02", "sources/jp-ksj-facilities",
             "sources/jp-mhlw-food", "sources/geonames"]
 JP_CODE = ["pipeline/jp.py", "pipeline/mokuji.py", "pipeline/tools.json"]
 
@@ -188,7 +188,7 @@ def not_watched():
 # are files beside the segments, the key the served manifest records its
 # inputs under, and what the next build would read and what a build did.
 DATASETS = {
-    "pois": {"prefix": "pois", "listed": ["pois_near"], "inputs_key": "pois_inputs",
+    "jp-pois": {"prefix": "jp-pois", "listed": ["pois_near"], "inputs_key": "pois_inputs",
              "inputs": poi_inputs, "inputs_of": poi_inputs_of},
     "jp-postal": {"prefix": "jp-postal", "listed": [], "inputs_key": "build_inputs",
                   "inputs": _postal[0], "inputs_of": _postal[1]},

@@ -17,7 +17,7 @@
     // The POI collection /v1/autocomplete?types=poi answers from
     // (pipeline/pois.py). Until it is uploaded, types=poi answers 503 and
     // place names are unaffected.
-    "POIS_MANIFEST": "pois/manifest.json",
+    "JP_POIS_MANIFEST": "jp-pois/manifest.json",
     // Japan's postal codes, addresses and 町丁目, /v1/jp-postal, /v1/jp-address
     // and /v1/jp-reverse (src/jp.js). Each answers 503 until its manifest is
     // uploaded.

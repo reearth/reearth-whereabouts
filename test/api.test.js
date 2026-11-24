@@ -113,7 +113,8 @@ describe("/v1/datasets", () => {
     const res = await call("/v1/datasets");
     expect(res.status).toBe(200);
     const { datasets } = await res.json();
-    expect(datasets.map((d) => d.id)).toEqual(["places", "pois", "jp-postal", "jp-address", "jp-reverse"]);
+    expect(datasets.map((d) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]);
+    expect(datasets.map((d) => d.endpoint)).toEqual(["/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse"]);
     const places = datasets[0];
     expect(places).toMatchObject({ coverage: "world", sources: ["geonames"], updates: "by hand", built: null });
     expect(places.about).toMatch(/^Place names of the world/);
@@ -236,6 +237,32 @@ describe("a file rewritten under its key", () => {
     forgetIsolate();
     const res = await once();
     expect((await res.json()).results.map((r) => r.name)).toEqual(["London"]);
+  });
+});
+
+describe("/v1/<dataset> and /v1/search", () => {
+  it("answers each collection at its own endpoint, as /v1/autocomplete does for its type", async () => {
+    const places = await (await call("/v1/places?q=Iw&countries=jp&limit=2")).json();
+    const before = await (await call("/v1/autocomplete?q=Iw&countries=jp&limit=2")).json();
+    expect(places.results.map((r) => r.name)).toEqual(before.results.map((r) => r.name));
+    const pois = await (await call("/v1/jp-pois?q=%E6%9D%B1%E4%BA%AC&limit=3&types=place")).json();
+    // types= is the endpoint's, whatever is asked.
+    expect(pois.results.length).toBeGreaterThan(0);
+    expect(pois.results.every((r) => r.type === undefined || r.type === "poi")).toBe(true);
+    const postal = await call("/v1/jp-postal?q=1000005");
+    expect(postal.status).toBe(200);
+  });
+
+  it("asks several collections at once, a section each", async () => {
+    const res = await call("/v1/search?q=%E6%9D%B1%E4%BA%AC&limit=2");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(Object.keys(body.sections)).toEqual(["places", "jp-pois", "jp-address"]);
+    for (const s of Object.values(body.sections)) expect(s.status).toBe(200);
+    const digits = await (await call("/v1/search?q=100-0005")).json();
+    expect(Object.keys(digits.sections)).toContain("jp-postal");
+    expect((await call("/v1/search?q=a&datasets=jp-reverse")).status).toBe(400);
+    expect((await call("/v1/search")).status).toBe(400);
   });
 });
 

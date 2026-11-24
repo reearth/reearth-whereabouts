@@ -92,7 +92,7 @@ writes one record per place, 2,914,399 (3 permanently closed are dropped),
 
 ## Caveats
 
-What the index does about these is in `indexes/pois-jp.json` and
+What the index does about these is in `indexes/jp-pois.json` and
 `pipeline/pois.py`; the rest is the data's.
 
 - **One dataset per record.** Every place in Japan has exactly one

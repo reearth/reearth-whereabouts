@@ -1,9 +1,9 @@
-name: Update POIs
+name: Update Japan's POIs
 
 # Rebuilds the POI collection from its sources and publishes it when what it
 # is made from has changed: a new Overture release, a new month of
 # 厚生労働省's permits (made on the 15th), a new 国土数値情報 edition named in
-# source.json, or a change to the pipeline (scripts/publish.py pois
+# source.json, or a change to the pipeline (scripts/publish.py jp-pois
 # --changed). Weekly, so a release is picked up within a week; by hand with
 # `force` to rebuild anyway.
 #
@@ -23,7 +23,7 @@ on:
         default: false
 
 concurrency:
-  group: update-pois
+  group: update-jp-pois
   cancel-in-progress: false
 
 permissions:
@@ -72,7 +72,7 @@ jobs:
       - name: Anything new?
         id: changed
         run: |
-          if python3 scripts/publish.py pois --changed; then
+          if python3 scripts/publish.py jp-pois --changed; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           elif [ "${{ inputs.force }}" = "true" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
@@ -104,7 +104,7 @@ jobs:
           # only records.ndjson.gz and fetch.lock.json, and the disk is short
           # (the permits' CSVs, which hold operators' names, go first of all).
           # N03's municipal areas stay: the build gives facilities with no
-          # city (GeoNames' airports) theirs (pois-jp "cities").
+          # city (GeoNames' airports) theirs (jp-pois "cities").
           tidy() { find "work/$1" -maxdepth 1 -type f ! -name records.ndjson.gz ! -name fetch.lock.json ! -name records.stats.json ! -name 'N03-*_GML.zip' -delete; }
           python3 -m venv work/venv && work/venv/bin/pip install -q duckdb
           python3 sources/geonames/fetch.py --out work/geonames
@@ -125,15 +125,15 @@ jobs:
         if: steps.changed.outputs.build == 'true'
         # One mokuji build at a time: the file and its near index take up to
         # 3.2 GB each, and two at once ran the runner out (2026-11-20).
-        run: python3 pipeline/build.py indexes/pois-jp.json --out build/pois --work work --jobs 1
+        run: python3 pipeline/build.py indexes/jp-pois.json --out build/jp-pois --work work --jobs 1
 
       - name: Check answers
         if: steps.changed.outputs.build == 'true'
-        run: node scripts/check-pois.mjs build/pois/manifest.json
+        run: node scripts/check-pois.mjs build/jp-pois/manifest.json
 
       - name: Publish
         if: steps.changed.outputs.build == 'true'
-        run: python3 scripts/publish.py pois --build build/pois --label "$(date -u +%F)"
+        run: python3 scripts/publish.py jp-pois --build build/jp-pois --label "$(date -u +%F)"
 
       - name: Open an issue
         if: failure()
@@ -141,4 +141,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh issue create --title "Update POIs failed ($(date -u +%F))" \
-            --body "The scheduled POI update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is published before the checks pass; if it failed after the switch, pois/manifest.json was put back."
+            --body "The scheduled POI update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is published before the checks pass; if it failed after the switch, jp-pois/manifest.json was put back."

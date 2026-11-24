@@ -14,19 +14,24 @@ the recipes in `sources/`, `indexes/` and `pipeline/`
 ## Datasets at a glance
 
 Each is a collection of mokuji files under one manifest in the bucket
-([Data](#data)), answered by its own endpoint and described by
-[`/v1/datasets`](#get-v1datasets).
+([Data](#data)), described by [`/v1/datasets`](#get-v1datasets) and
+answered at `/v1/<dataset>`. The files are the product: a page or an app
+can read them itself, over range requests or from a copy on disk, with
+[`@reearth/places`](packages/places), and the endpoints are that same
+library run in the Worker.
 
 | Dataset | Endpoint | Answers | Built from | Updated |
 |---|---|---|---|---|
-| `places` | `/v1/autocomplete` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
-| `pois` (experimental) | `/v1/autocomplete?types=poi` | Japan's shops, restaurants, stations, schools, offices, airports; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports, [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
+| `places` | `/v1/places` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
+| `jp-pois` (experimental) | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports, [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
 | `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written | [Address Base Registry](sources/jp-abr/README.md) | weekly, when the registry changes |
 | `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
 
-`places` and `pois` share `/v1/autocomplete`, as `types=`, so that one box
-can complete both; the rest are Japan's own endpoints.
+`places` is GeoNames' world; the `jp-` collections are Japan's own data.
+`/v1/autocomplete` still answers place names and, with `types=poi`, POIs
+ranked together, and [`/v1/search`](#get-v1searchqlimitdatasets) asks
+several collections at once, a section each.
 
 ## Endpoints
 
@@ -68,7 +73,7 @@ API never biases or filters by the caller's country on its own.
 ### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=&types=&near=`
 
 Completes what has been typed, over the collection `PLACES_MANIFEST` names,
-and with `types=poi` over the POIs of the collection `POIS_MANIFEST` names
+and with `types=poi` over the POIs of the collection `JP_POIS_MANIFEST` names
 ([below](#pois-experimental)).
 
 | Parameter | |
@@ -353,7 +358,7 @@ schools and 79,532 municipal offices and halls
 in place of Overture's records of the same name nearby, and 130,295
 restaurants from 厚生労働省's food business permits
 ([食品衛生申請等システム](sources/jp-mhlw-food/README.md)) that no other source
-has, from a collection of their own (`POIS_MANIFEST`; built by `pipeline/pois.py`,
+has, from a collection of their own (`JP_POIS_MANIFEST`; built by `pipeline/pois.py`,
 [docs/datasets.md](docs/datasets.md#poi-indexes)). They are kept out of
 place-name completion, which stays the default, so that `セブン` or `渋` do not
 fill with convenience stores unless POIs are asked for. A POI is found from
@@ -383,7 +388,7 @@ as "POIs (beta, Japan)". Place names are not affected.
   "prefer": [],
   "attribution": ["Overture Maps Foundation, overturemaps.org", "Data from Microsoft. Available under CDLA Permissive 2.0."],
   "license": ["CDLA-Permissive-2.0"],
-  "pois_dataset": { "name": "pois/manifest.json", "version": "2", "segments": ["2026-11-24/JP.mokuji"] },
+  "pois_dataset": { "name": "jp-pois/manifest.json", "version": "2", "segments": ["2026-11-24/JP.mokuji"] },
   "cost": { "range_reads": 6 }
 }
 ```
@@ -825,6 +830,33 @@ reads its first ring as the outline and the rest as holes, is right for a
 町丁目 of one ring and may not be for one of several; the page draws them
 that way.
 
+### `GET /v1/<dataset>`
+
+Each collection `/v1/datasets` lists answers at `/v1/<id>`, by the kind of
+question it answers (`kind` in `src/catalog.js`; a new collection is a new
+entry there):
+
+- `/v1/places` and `/v1/jp-pois`: completion as typed, with the parameters
+  of [`/v1/autocomplete`](#get-v1autocompleteqcountriespreferlimitlangtypesnear)
+  but `types`, which is the endpoint's (`place` and `poi`);
+- `/v1/jp-postal`, `/v1/jp-address` and `/v1/jp-reverse`, below.
+
+### `GET /v1/search?q=&limit=&datasets=`
+
+One `q` asked of several collections at once, for a caller that wants
+every kind of answer in one request (a server, a bot) rather than a box
+that completes as it is typed. `datasets` is a comma-separated list of ids,
+by default `places,jp-pois,jp-address`, and `jp-postal` too when `q` is a
+postal code; `jp-reverse` is asked by a point, not a `q`, and is not one.
+Each answers as its own endpoint does, under its id in `sections`, with its
+`status` and its own credits; nothing ranks one collection's answers
+against another's.
+
+```json
+{ "q": "東京", "sections": { "places": { "status": 200, "results": [ … ], "attribution": [ … ] },
+  "jp-pois": { … }, "jp-address": { … } } }
+```
+
 ### `GET /v1/datasets`
 
 The collections the API answers from: what each answers, where, from which
@@ -1103,11 +1135,11 @@ places/<date>/iata.mokuji            airport codes, listed under places_codes
 places/<date>/JP.mokuji              Japan alone, for measurement with file=
 places/<date>/countries/XX.mokuji    one file per country, for prefer=
 places/<date>/sources.lock.json, attribution.json  what the build read, and its credits
-pois/manifest.json         the POI collection POIS_MANIFEST names (types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (since 2026-11-21)
-pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
-pois/<date>/JP.near.mokuji the near index for near=, 410 MiB
-pois/<date>/manifest.json  the build's own manifest; previous-manifest.json, the one it replaced
-pois/<date>/sources.lock.json, attribution.json  what the build read, and its credits
+jp-pois/manifest.json      Japan's POIs, JP_POIS_MANIFEST (/v1/jp-pois, and types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (pois/ until 2026-11-24)
+jp-pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
+jp-pois/<date>/JP.near.mokuji the near index for near=, 410 MiB
+jp-pois/<date>/manifest.json  the build's own manifest; previous-manifest.json, the one it replaced
+jp-pois/<date>/sources.lock.json, attribution.json  what the build read, and its credits
 jp-postal/manifest.json    the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal), into one dated folder, with build_inputs (since 2026-11-20)
 jp-postal/<date>/postal.mokuji  Japan Post's table (2026-10-30 in the first), 2.2 MB
 jp-address/manifest.json   the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy (since 2026-11-20)
@@ -1158,22 +1190,22 @@ change of what a version lists (adding the planet, say).
 
 ### Monthly POIs, postal codes and addresses
 
-The POIs are no longer versioned by hand. `.github/workflows/update-pois.yml`
+The POIs are no longer versioned by hand. `.github/workflows/update-jp-pois.yml`
 runs every Monday (and by hand), and rebuilds them when what they are made
-from has changed since the build served (`scripts/publish.py pois
+from has changed since the build served (`scripts/publish.py jp-pois
 --changed`: Overture's latest release, the month of 厚生労働省's permits, the
 国土数値情報 files `source.json` names, the tree of `pipeline/`, `sources/`
-and `indexes/pois-jp.json`). It fetches and normalizes every source of
-`pois-jp` and GeoNames for the anchors, builds, and then:
+and `indexes/jp-pois.json`). It fetches and normalizes every source of
+`jp-pois` and GeoNames for the anchors, builds, and then:
 
 1. `scripts/check-pois.mjs` asks the build the queries of
    `scripts/pois-expect.json` (東京タワ, 新宿駅, 岡本駅, 開成高等学校,
    たらこスパ...) and stops if a first result is not the one expected;
-2. `scripts/publish.py pois` uploads the files to `pois/<date>/`, never to be
+2. `scripts/publish.py jp-pois` uploads the files to `jp-pois/<date>/`, never to be
    rewritten, stops if a file is more than 15% larger or smaller than the
-   one served, then replaces `pois/manifest.json`, the one object the Worker
+   one served, then replaces `jp-pois/manifest.json`, the one object the Worker
    re-reads (within two minutes), with the build's manifest pointed at that
-   folder, keeping the old one as `pois/<date>/previous-manifest.json`;
+   folder, keeping the old one as `jp-pois/<date>/previous-manifest.json`;
 3. two and a half minutes later, `scripts/smoke.mjs` asks production, and if
    it fails the previous manifest is put back;
 4. dated folders beyond the three newest are deleted.
@@ -1185,7 +1217,7 @@ hashes), and the rollback is to the day before's build.
 
 A failure opens an issue. Rolling back by hand is copying a
 `previous-manifest.json`, or another folder's `manifest.json` with its paths
-prefixed by the folder, to `pois/manifest.json`; no deploy is needed.
+prefixed by the folder, to `jp-pois/manifest.json`; no deploy is needed.
 
 The workflow runs in the `production` environment and needs its secrets
 `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 token with Object Read &
@@ -1206,7 +1238,7 @@ shasum -a 256 /tmp/mokuji-src/target/release/mokuji   # into tools.json
 The same publish runs from a working copy:
 
 ```sh
-op run --env-file=.env.rclone -- python3 scripts/publish.py pois --build build/pois --label "$(date -u +%F)"
+op run --env-file=.env.rclone -- python3 scripts/publish.py jp-pois --build build/jp-pois --label "$(date -u +%F)"
 ```
 
 `.github/workflows/update-jp.yml` does the same for the postal codes and

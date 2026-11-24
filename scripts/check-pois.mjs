@@ -2,7 +2,7 @@
 // query of scripts/pois-expect.json asked of the files on disk the way
 // /v1/autocomplete?types=poi answers (src/complete.js), and its first
 // results compared with what is expected. A failure stops the monthly
-// update (.github/workflows/update-pois.yml) before anything is uploaded.
+// update (.github/workflows/update-jp-pois.yml) before anything is uploaded.
 //
 //   node scripts/check-pois.mjs build/pois/manifest.json [scripts/pois-expect.json]
 //

@@ -1,5 +1,5 @@
 {
-  "id": "pois-jp",
+  "id": "jp-pois",
   "sources": ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "jp-mhlw-food"],
   "tokenizer": "name-list",
   "shard": "country",

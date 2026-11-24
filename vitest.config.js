@@ -34,7 +34,7 @@ export default defineConfig({
         },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",
-          POIS_MANIFEST: "fixtures/pois/manifest.json",
+          JP_POIS_MANIFEST: "fixtures/pois/manifest.json",
           JP_POSTAL_MANIFEST: "fixtures/jp/postal.manifest.json",
           JP_ADDRESS_MANIFEST: "fixtures/jp/address.manifest.json",
           JP_REVERSE_MANIFEST: "fixtures/jp/reverse.manifest.json",

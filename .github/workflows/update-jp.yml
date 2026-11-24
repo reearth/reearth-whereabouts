@@ -5,7 +5,7 @@ name: Update postal codes and addresses
 # master (both by Last-Modified), or the code that builds them
 # (scripts/publish.py <dataset> --changed). Weekly; by hand with `force`.
 #
-# As for the POIs (update-pois.yml): nothing is uploaded unless the build
+# As for the POIs (update-jp-pois.yml): nothing is uploaded unless the build
 # answers scripts/check-jp.py's queries, and the previous manifest is put
 # back if production fails scripts/smoke.mjs after the switch. A failure
 # opens an issue.
@@ -77,7 +77,7 @@ jobs:
           fi
 
       # The mokuji CLI at pipeline/tools.json's commit, prebuilt (see
-      # update-pois.yml).
+      # update-jp-pois.yml).
       - name: mokuji
         if: steps.changed.outputs.build == 'true'
         run: |

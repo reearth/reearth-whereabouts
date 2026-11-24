@@ -5,7 +5,7 @@
 
 Standard library only: fetch.py has already turned the GeoParquet into NDJSON.
 One record per place, every category and confidence kept; which of them an
-index uses is the index definition's decision (indexes/pois-jp.json). What
+index uses is the index definition's decision (indexes/jp-pois.json). What
 becomes of each Overture column is in README.md.
 
 Writes <out> and, beside it, records.stats.json with the counts.

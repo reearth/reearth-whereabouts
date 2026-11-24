@@ -8,12 +8,14 @@
 //                             JSON (manifests) whole, cached a minute
 //   GET /v1/datasets          the manifests the API answers from, and their
 //                             files as /files URLs (catalog.js)
-//   GET /v1/autocomplete      the mokuji reader run inside the Worker, over
-//                             the collection PLACES_MANIFEST names, and
-//                             with types=poi the one POIS_MANIFEST names
-//   GET /v1/jp-postal         Japan's postal codes, both directions (jp.js)
-//   GET /v1/jp-address        Japan's addresses, to the town (jp.js)
-//   GET /v1/jp-reverse        the 町丁目 holding a point (jp.js, reverse.js)
+//   GET /v1/<dataset>         each collection catalog.js lists, by the kind
+//                             of question it answers: /v1/places and
+//                             /v1/jp-pois completed as typed, /v1/jp-postal,
+//                             /v1/jp-address, /v1/jp-reverse (jp.js)
+//   GET /v1/search            one q asked of several collections at once,
+//                             a section of answers each (special uses)
+//   GET /v1/autocomplete      place names, and with types=poi Japan's POIs,
+//                             ranked together, as before /v1/<dataset>
 //   POST /v1/_warm            fills the chunk cache (warm.js); off by default
 //
 // The reader is the mokuji package (npm, reearth/mokuji's js/), pinned in
@@ -33,7 +35,7 @@ import { POI_EXACT_RATIO } from "@reearth/places/complete";
 import { recordDemand } from "./demand.js";
 import { cellSize, metres } from "@reearth/places/geohash";
 import { als, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
-import { datasets, isJsonKey, jsonObject } from "./catalog.js";
+import { DATASETS, datasets, isJsonKey, jsonObject } from "./catalog.js";
 import { jpAddress, jpPostal, jpReverse } from "./jp.js";
 import { page } from "./page.js";
 import { warm } from "./warm.js";
@@ -338,8 +340,8 @@ async function autocomplete(request, url, env) {
     if (!dataset) return json({ error: "file not found" }, 404);
   } else {
     if (wantPlaces && !env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
-    if (wantPois && !env.POIS_MANIFEST) return json({ error: "no POI manifest configured" }, 503);
-    const keys = [...(wantPlaces ? [env.PLACES_MANIFEST] : []), ...(wantPois ? [env.POIS_MANIFEST] : [])];
+    if (wantPois && !env.JP_POIS_MANIFEST) return json({ error: "no POI manifest configured" }, 503);
+    const keys = [...(wantPlaces ? [env.PLACES_MANIFEST] : []), ...(wantPois ? [env.JP_POIS_MANIFEST] : [])];
     const etags = await Promise.all(keys.map(async (k) => (await loadManifest(env, k)).etag));
     cacheKey = answerKey(keys.map((k, i) => [k, etags[i]]), input, lang);
     if (!bypass(request)) {
@@ -348,7 +350,7 @@ async function autocomplete(request, url, env) {
     }
     [dataset, poiDataset] = await Promise.all([
       wantPlaces ? manifestDataset(env, env.PLACES_MANIFEST, countries) : null,
-      wantPois ? manifestDataset(env, env.POIS_MANIFEST, countries) : null,
+      wantPois ? manifestDataset(env, env.JP_POIS_MANIFEST, countries) : null,
     ]);
   }
 
@@ -487,11 +489,59 @@ async function route(request, env) {
   }
   if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
   if (url.pathname === "/v1/datasets") return datasets(request, env, json);
-  if (url.pathname === "/v1/jp-postal") return jpPostal(url, env, json);
-  if (url.pathname === "/v1/jp-address") return jpAddress(url, env, json);
-  if (url.pathname === "/v1/jp-reverse") return jpReverse(url, env, json);
+  if (url.pathname === "/v1/search") return search(request, url, env);
+  const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
+  if (dataset) return ask(dataset, request, url, env);
   if (url.pathname === "/") return page(request);
   return json({ error: "not found" }, 404);
+}
+
+/** The places and POI collections, by id: what types= names in
+ * /v1/autocomplete, which answers both. */
+const AUTOCOMPLETE_TYPES = { places: "place", "jp-pois": "poi" };
+
+/** A collection's own endpoint, /v1/<id>, answered by its kind's handler. */
+function ask(dataset, request, url, env) {
+  if (dataset.kind === "autocomplete") {
+    const own = new URL(url);
+    own.searchParams.set("types", AUTOCOMPLETE_TYPES[dataset.id]);
+    own.searchParams.delete("file");
+    return autocomplete(request, own, env);
+  }
+  if (dataset.kind === "postal") return jpPostal(url, env, json);
+  if (dataset.kind === "address") return jpAddress(url, env, json);
+  if (dataset.kind === "reverse") return jpReverse(url, env, json);
+  return json({ error: `no handler for ${dataset.kind}` }, 500);
+}
+
+// What /v1/search asks when datasets= is not given: every collection a q
+// is typed into, the postal codes only when q is digits.
+const SEARCH_DEFAULT = ["places", "jp-pois", "jp-address"];
+
+/**
+ * GET /v1/search?q=&limit=&datasets=: one q asked of several collections at
+ * once, for a caller that wants every kind of answer in one request (a
+ * server, a bot) rather than a box that completes as it is typed. Each
+ * collection answers as its own endpoint does, under its id in `sections`,
+ * with its own credits; nothing ranks one collection's answers against
+ * another's, which is the caller's to decide.
+ */
+async function search(request, url, env) {
+  const q = (url.searchParams.get("q") ?? "").trim();
+  if (!q) return json({ error: "q is required" }, 400);
+  const asked = url.searchParams.get("datasets")?.split(",").map((s) => s.trim()).filter(Boolean);
+  const digits = /^[\d\s〒\-‐‑–—−ー－]+$/.test(q.normalize("NFKC"));
+  const ids = asked ?? [...SEARCH_DEFAULT, ...(digits ? ["jp-postal"] : [])];
+  const unknown = ids.filter((id) => !DATASETS.some((d) => d.id === id && d.kind !== "reverse"));
+  if (unknown.length) return json({ error: `datasets cannot include ${unknown.join(", ")}` }, 400);
+  const answers = await Promise.all(ids.map(async (id) => {
+    const own = new URL(url);
+    own.pathname = `/v1/${id}`;
+    own.searchParams.delete("datasets");
+    const res = await ask(DATASETS.find((d) => d.id === id), request, own, env);
+    return [id, { status: res.status, ...(await res.json()) }];
+  }));
+  return json({ q, sections: Object.fromEntries(answers) }, 200, { "Cache-Control": "public, max-age=300" });
 }
 
 export default {
