@@ -93,14 +93,17 @@ and with `types=poi` over the POIs of the collection `JP_POIS_MANIFEST` names
   "results": [
     { "source": "geonames:8030107", "name": "東京タワー", "name_default": "Tokyo Tower",
       "name_lang": "ja", "lat": 35.65861, "lon": 139.74541, "population": 0,
-      "match": "prefix", "segment": "AS.mokuji" }
+      "match": "prefix", "segment": "2026-10-01/AS.mokuji" }
   ],
   "lang": "ja",
   "prefer": [],
   "attribution": ["GeoNames (geonames.org), CC BY 4.0"],
   "license": ["CC-BY-4.0"],
-  "dataset": { "name": "v0/manifest.json", "version": "8", "segments": ["AS.mokuji"] },
-  "cost": { "range_reads": 4 }
+  "dataset": { "name": "places/manifest.json", "version": "8",
+    "segments": ["2026-10-01/AF.mokuji", "2026-10-01/AN.mokuji", "2026-10-01/AS.mokuji", "2026-10-01/EU.mokuji",
+                 "2026-10-01/NA.mokuji", "2026-10-01/OC.mokuji", "2026-10-01/SA.mokuji"],
+    "planet": "2026-10-01/planet.mokuji" },
+  "cost": { "range_reads": 15 }
 }
 ```
 
@@ -378,13 +381,13 @@ have closed and copies filed far from the place (the table below, and the
   "results": [
     { "type": "poi", "source": "overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288",
       "name": "東京タワー", "name_default": "東京タワー", "name_lang": null,
-      "lat": 35.6585808, "lon": 139.7454376, "category": "observatory", "city": "港区",
-      "match": "prefix", "segment": "JP.mokuji" }
+      "lat": 35.6586007, "lon": 139.7456626, "category": "historic_site", "city": "港区",
+      "match": "prefix", "segment": "2026-11-24/JP.mokuji" }
   ],
   "lang": "ja",
   "types": ["poi"],
   "prefer": [],
-  "attribution": ["Overture Maps Foundation, overturemaps.org", "Data from Microsoft. Available under CDLA Permissive 2.0."],
+  "attribution": ["Overture Maps Foundation, overturemaps.org", "Data from Meta. Available under CDLA Permissive 2.0."],
   "license": ["CDLA-Permissive-2.0"],
   "pois_dataset": { "name": "jp-pois/manifest.json", "version": "2", "segments": ["2026-11-24/JP.mokuji"] },
   "cost": { "range_reads": 6 }
@@ -507,16 +510,16 @@ The data's own problems are listed in
 #### Near a point
 
 `near=lat,lon` completes POIs near a point: typed in Shibuya, `セブン` is the
-セブン-イレブン 111 m away, not セブンパークアリオ柏, the best-ranked of 24,580
+セブン-イレブン 162 m away, not セブンパークアリオ柏, the best-ranked of 24,580
 matches in Japan.
 
 ```json
 {
   "q": "セブン",
   "results": [
-    { "type": "poi", "source": "overture-places:21722cf5-c851-4b3e-aab6-2a209eb4b392",
-      "name": "セブン-イレブン 渋谷中央街店", "lat": 35.65811, "lon": 139.70024, "distance_m": 111,
-      "category": "convenience_store", "city": "渋谷区", "match": "prefix", "segment": "JP.mokuji" }
+    { "type": "poi", "source": "overture-places:ee9ab1ed-d28f-4a57-91ad-cd2990243c5b",
+      "name": "セブン-イレブン", "lat": 35.6577297, "lon": 139.70316, "distance_m": 162,
+      "category": "convenience_store", "city": "渋谷区", "match": "prefix", "segment": "2026-11-24/JP.mokuji" }
   ],
   "near": { "lat": 35.658188, "lon": 139.701462 },
   …
@@ -646,9 +649,9 @@ country's postal codes or addresses can be an endpoint of their own.
   "by": "code",
   "results": [{ "code": "1000001", "address": "東京都千代田区千代田", "match": "exact" }],
   "attribution": ["郵便番号データ（日本郵便株式会社）"],
-  "license": [],
-  "dataset": { "name": "jp-postal-v1/manifest.json", "version": "2" },
-  "cost": { "range_reads": 2 }
+  "license": ["LicenseRef-JP-JapanPost-ZipCode"],
+  "dataset": { "name": "jp-postal/manifest.json", "version": "2" },
+  "cost": { "range_reads": 3 }
 }
 ```
 
@@ -666,7 +669,9 @@ digits and the addresses among the CJK, so a prefix of one never reaches the
 other. Once it is open, either direction is two range reads.
 
 Japan Post claims no copyright in the table and allows it to be distributed
-freely, so `license` is empty; the credit is given anyway.
+freely, in no license's words, so `license` names those terms as
+`LicenseRef-JP-JapanPost-ZipCode` ([sources/jp-postal](sources/jp-postal/README.md));
+the credit is given anyway.
 
 ### `GET /v1/jp-address?q=&limit=`
 
@@ -696,10 +701,10 @@ curl -G https://places.reearth.land/v1/jp-address \
     { "address": "東京都千代田区丸の内1丁目", "lat": 35.68156, "lon": 139.767201,
       "position_from": "self", "match": "within" }
   ],
-  "attribution": ["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
-  "license": ["CC-BY-4.0"],
-  "dataset": { "name": "jp-address-v2/manifest.json", "version": "2" },
-  "cost": { "range_reads": 3 }
+  "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
+  "license": ["LicenseRef-JP-PDL-1.0"],
+  "dataset": { "name": "jp-address/manifest.json", "version": "2" },
+  "cost": { "range_reads": 7 }
 }
 ```
 
@@ -784,10 +789,10 @@ The 町丁目 a point is in, from the census's small-area boundaries
       "area_code": "13103009004" }
   ],
   "candidates": 3,
-  "attribution": ["出典：政府統計の総合窓口(e-Stat)（令和2年国勢調査 小地域境界）を加工して作成。アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
-  "license": [],
+  "attribution": ["「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Placesが作成, 政府標準利用規約（第2.0版）; 「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
+  "license": ["LicenseRef-JP-GSToU-2.0 AND LicenseRef-JP-PDL-1.0"],
   "dataset": { "name": "jp-reverse/manifest.json", "version": "2" },
-  "cost": { "range_reads": 3 }
+  "cost": { "range_reads": 4 }
 }
 ```
 
