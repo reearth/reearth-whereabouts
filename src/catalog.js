@@ -17,6 +17,10 @@ import { FUZZY } from "@reearth/places/jp";
 const JSON_TTL_S = 60;
 const JSON_ORIGIN = "https://places.reearth.land/__json/";
 const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
+// What a catalog answer holds, in its cache key with the manifests' ETags:
+// bumped when a Worker answers with other fields, or the edge serves the
+// old shape for a day (2: about, sources, query, the fuzzy file's search).
+const CATALOG_SHAPE = 2;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
 export function isJsonKey(key) {
@@ -151,7 +155,7 @@ function builtOf(manifest) {
 export async function datasets(request, env, json) {
   const configured = DATASETS.filter((d) => env[d.env]);
   const loaded = await Promise.all(configured.map((d) => loadManifest(env, env[d.env])));
-  const cacheKey = `${CATALOG_ORIGIN}${configured
+  const cacheKey = `${CATALOG_ORIGIN}v${CATALOG_SHAPE}/${configured
     .map((d, i) => `${d.id}=${encodeURIComponent(env[d.env])}@${encodeURIComponent(loaded[i].etag)}`)
     .join("&")}`;
   const cached = await caches.default.match(cacheKey);
