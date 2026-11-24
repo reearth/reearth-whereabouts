@@ -383,7 +383,7 @@ as "POIs (beta, Japan)". Place names are not affected.
   "prefer": [],
   "attribution": ["Overture Maps Foundation, overturemaps.org", "Data from Microsoft. Available under CDLA Permissive 2.0."],
   "license": ["CDLA-Permissive-2.0"],
-  "pois_dataset": { "name": "pois-v2/manifest.json", "version": "2", "segments": ["JP.mokuji"] },
+  "pois_dataset": { "name": "pois/manifest.json", "version": "2", "segments": ["2026-11-24/JP.mokuji"] },
   "cost": { "range_reads": 6 }
 }
 ```
