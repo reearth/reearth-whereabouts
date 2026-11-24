@@ -88,14 +88,45 @@ export function listedFiles(manifestKey, manifest) {
   ];
 }
 
-// What the API answers from: the endpoint, and the variable naming its manifest.
+// What the API answers from: the endpoint, the variable naming its manifest,
+// and what a reader is told of it: what it answers, where, from which of
+// this repository's sources (sources/<id>), and how it is rebuilt. When the
+// served build was made comes from its manifest (scripts/publish.py records
+// it as pois_inputs or build_inputs).
 const DATASETS = [
-  { id: "places", endpoint: "/v1/autocomplete", env: "PLACES_MANIFEST" },
-  { id: "pois", endpoint: "/v1/autocomplete?types=poi", env: "POIS_MANIFEST", experimental: true },
-  { id: "jp-postal", endpoint: "/v1/jp-postal", env: "JP_POSTAL_MANIFEST" },
-  { id: "jp-address", endpoint: "/v1/jp-address", env: "JP_ADDRESS_MANIFEST" },
-  { id: "jp-reverse", endpoint: "/v1/jp-reverse", env: "JP_REVERSE_MANIFEST" },
+  {
+    id: "places", endpoint: "/v1/autocomplete", env: "PLACES_MANIFEST",
+    about: "Place names of the world: countries, cities, towns, mountains, lakes, stations and landmarks, completed as typed",
+    coverage: "world", sources: ["geonames"], updates: "by hand",
+  },
+  {
+    id: "pois", endpoint: "/v1/autocomplete?types=poi", env: "POIS_MANIFEST", experimental: true,
+    about: "Points of interest in Japan: shops, restaurants, stations, schools, public offices and airports, completed as typed, and near a point",
+    coverage: "JP", sources: ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "jp-mhlw-food"],
+    updates: "weekly when a source changes (Overture's release, the permits' month, the pipeline)",
+  },
+  {
+    id: "jp-postal", endpoint: "/v1/jp-postal", env: "JP_POSTAL_MANIFEST",
+    about: "Japan's postal codes: a code to its addresses, and an address to its codes",
+    coverage: "JP", sources: ["jp-postal"], updates: "weekly when Japan Post's table changes",
+  },
+  {
+    id: "jp-address", endpoint: "/v1/jp-address", env: "JP_ADDRESS_MANIFEST",
+    about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each",
+    coverage: "JP", sources: ["jp-abr"], updates: "weekly when the Address Base Registry changes",
+  },
+  {
+    id: "jp-reverse", endpoint: "/v1/jp-reverse", env: "JP_REVERSE_MANIFEST",
+    about: "The town or 丁目 (町丁目) a point in Japan is in, by the census's small areas, named as the address registry names them",
+    coverage: "JP", sources: ["jp-estat-boundaries", "jp-abr"], updates: "by hand, with each census (every five years)",
+  },
 ];
+
+/** The date the served build was made, as its manifest records it. */
+function builtOf(manifest) {
+  const inputs = manifest.pois_inputs ?? manifest.build_inputs;
+  return typeof inputs?.label === "string" ? inputs.label : null;
+}
 
 /**
  * GET /v1/datasets: each collection the API answers from, its manifest and
@@ -131,6 +162,11 @@ export async function datasets(request, env, json) {
         id: d.id,
         endpoint: d.endpoint,
         ...(d.experimental ? { experimental: true } : {}),
+        about: d.about,
+        coverage: d.coverage,
+        sources: d.sources,
+        updates: d.updates,
+        built: builtOf(manifest),
         manifest: `/files/${key}`,
         generation: manifest.generation,
         tokenizer: dataset.collection.segments[0]?.tokenizerId ?? null,

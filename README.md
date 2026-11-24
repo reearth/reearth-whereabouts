@@ -7,10 +7,26 @@ collection. The same files are read two ways: by a browser running mokuji.js
 directly, and by this Worker, which runs the same reader and answers JSON.
 
 This is phase 0: autocomplete over GeoNames, cut into continent shards, with
-Japan's postal codes and addresses beside it. The place names and POIs are
-built from the recipes in `sources/`, `indexes/` and `pipeline/`
-([docs/datasets.md](docs/datasets.md)); Japan's files, in the mokuji
-repository for now ([Japan](#japan)).
+Japan's POIs, postal codes, addresses and 町丁目 beside it, all built from
+the recipes in `sources/`, `indexes/` and `pipeline/`
+([docs/datasets.md](docs/datasets.md)).
+
+## Datasets at a glance
+
+Each is a collection of mokuji files under one manifest in the bucket
+([Data](#data)), answered by its own endpoint and described by
+[`/v1/datasets`](#get-v1datasets).
+
+| Dataset | Endpoint | Answers | Built from | Updated |
+|---|---|---|---|---|
+| `places` | `/v1/autocomplete` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
+| `pois` (experimental) | `/v1/autocomplete?types=poi` | Japan's shops, restaurants, stations, schools, offices, airports; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports, [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
+| `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
+| `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written | [Address Base Registry](sources/jp-abr/README.md) | weekly, when the registry changes |
+| `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
+
+`places` and `pois` share `/v1/autocomplete`, as `types=`, so that one box
+can complete both; the rest are Japan's own endpoints.
 
 ## Endpoints
 
@@ -811,9 +827,11 @@ that way.
 
 ### `GET /v1/datasets`
 
-The collections the API answers from, for a reader that reads the files
-itself: each one's endpoint, its manifest and every file the manifest
-lists, as [`/files`](#get-fileskey) URLs, and the credits the files carry.
+The collections the API answers from: what each answers, where, from which
+of this repository's sources and how it is rebuilt, when the build served
+was made, and, for a reader that reads the files itself, its endpoint, its
+manifest and every file the manifest lists, as [`/files`](#get-fileskey)
+URLs, and the credits the files carry.
 
 ```json
 {
@@ -821,21 +839,31 @@ lists, as [`/files`](#get-fileskey) URLs, and the credits the files carry.
     {
       "id": "jp-address",
       "endpoint": "/v1/jp-address",
-      "manifest": "/files/jp-address-v2/manifest.json",
+      "about": "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each",
+      "coverage": "JP",
+      "sources": ["jp-abr"],
+      "updates": "weekly when the Address Base Registry changes",
+      "built": "2026-11-20",
+      "manifest": "/files/jp-address/manifest.json",
       "generation": 2,
       "tokenizer": "ja-address",
-      "attribution": ["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
-      "license": ["CC-BY-4.0"],
+      "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
+      "license": ["LicenseRef-JP-PDL-1.0"],
       "files": [
-        { "role": "segment", "countries": ["JP"], "url": "/files/jp-address-v2/town.mokuji",
-          "length": 4703441, "content_hash": "sha2-256:e2432733…" },
-        { "role": "fuzzy", "url": "/files/jp-address-v2/fuzzy.mokuji",
-          "length": 17608103, "content_hash": "sha2-256:31ed9f3f…" }
+        { "role": "segment", "countries": ["JP"], "url": "/files/jp-address/2026-11-20/town.mokuji",
+          "length": 4704083, "content_hash": "sha2-256:24f706d0…" },
+        { "role": "fuzzy", "url": "/files/jp-address/2026-11-20/fuzzy.mokuji",
+          "length": 17610214, "content_hash": "sha2-256:8bc99a51…" }
       ]
     }
   ]
 }
 ```
+
+`about`, `coverage` (`world` or a country), `sources` (folders under
+`sources/`) and `updates` are the Worker's own description
+(`src/catalog.js`); `built` is the date of the folder the manifest points
+into, or `null` for a collection not yet laid out that way.
 
 `id` is `places`, `pois` (marked `experimental`), `jp-postal`,
 `jp-address` or `jp-reverse`. `role` is what the file is to its manifest: a `segment`, with

@@ -115,6 +115,9 @@ describe("/v1/datasets", () => {
     const { datasets } = await res.json();
     expect(datasets.map((d) => d.id)).toEqual(["places", "pois", "jp-postal", "jp-address", "jp-reverse"]);
     const places = datasets[0];
+    expect(places).toMatchObject({ coverage: "world", sources: ["geonames"], updates: "by hand", built: null });
+    expect(places.about).toMatch(/^Place names of the world/);
+    expect(datasets[1].sources).toContain("jp-mhlw-food");
     expect(places.manifest).toBe("/files/fixtures/manifest.json");
     expect(places.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
     expect(places.files.filter((f) => f.role === "segment").map((f) => f.url)).toEqual([
