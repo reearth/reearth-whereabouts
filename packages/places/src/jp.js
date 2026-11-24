@@ -7,8 +7,7 @@
 // answer, and leaves checking what was typed, credits and caching to the
 // caller.
 
-import { jaAddress } from "mokuji";
-import { fieldsOf, locate, precisionsOf, scaleOf } from "./reverse.js";
+import { jaAddress, locate, lookupPrefix } from "mokuji";
 
 // A postal code is seven digits; what is typed around them is not part of it.
 export const CODE_MAX = 7;
@@ -44,47 +43,9 @@ export function chomeReading(normalized) {
   return m ? `${m[1]}${m[2]}丁目${normalized.slice(m[0].length)}` : null;
 }
 
-/**
- * The terms that begin with `normalized`, as many as `limit` documents, or,
- * when none does, the longest term that one of `readings` begins with: an
- * address typed past what the file keys (a block or lot number after the
- * town) finds its town. `match` is `exact` or `prefix` for the first, and
- * `within` for the second, since the place asked about lies within it.
- *
- * Every prefix of every reading is looked up at once; they fall in one or
- * two dictionary blocks, read together.
- */
-export async function lookup(index, normalized, limit, readings = []) {
-  let entries = await index.prefix(normalized, limit);
-  let within = false;
-  if (!entries.length && readings.length) {
-    const prefixes = [...new Set(readings.flatMap((r) => {
-      const chars = Array.from(r);
-      return chars.slice(1, -1).map((_, i) => chars.slice(0, i + 2).join(""));
-    }))];
-    const found = prefixes.length ? await index.exactMany(prefixes) : [];
-    let longest = null;
-    found.forEach((entry, i) => {
-      if (entry && (!longest || prefixes[i].length > longest.text.length)) longest = { entry, text: prefixes[i] };
-    });
-    if (longest) {
-      entries = [longest.entry];
-      within = true;
-    }
-  }
-  const postings = await index.postingsSpan(entries);
-  const decoder = new TextDecoder();
-  const hits = [];
-  entries.forEach((entry, i) => {
-    const term = decoder.decode(entry.term);
-    for (const doc of postings[i].docs) {
-      hits.push({ term, doc, match: within ? "within" : term === normalized ? "exact" : "prefix" });
-    }
-  });
-  const shown = hits.slice(0, limit);
-  const payloads = await index.payloadSpan(shown.map((h) => h.doc));
-  return shown.map((h, i) => ({ ...h, payload: payloads[i] }));
-}
+/** The terms that begin with `normalized`, or failing that the longest term
+ * one of `readings` begins with (`within`): mokuji's lookupPrefix. */
+export const lookup = lookupPrefix;
 
 /**
  * A postal code, or its first digits, to the addresses it is for, or an
@@ -194,13 +155,16 @@ export function reverseResult(label, fields, normalize = jaAddress) {
  * or `{ error }` for a file that does not say how it was built.
  */
 export async function reverse(index, lat, lon, { geometry = false } = {}) {
-  const precisions = precisionsOf(index);
-  const scale = scaleOf(index);
-  if (!precisions || !scale) return { error: "the file does not say its geohash precisions and geometry scale" };
-  const fields = fieldsOf(index);
-  const found = await locate(index, lat, lon, precisions, scale);
+  let found;
+  try {
+    // mokuji's locate, which reads the precisions, the geometry's scale and
+    // the payload's fields from the file's metadata.
+    found = await locate(index, lat, lon);
+  } catch (e) {
+    return { error: e.message };
+  }
   const results = found.inside.map((c) => ({
-    ...reverseResult(c.label, fields, jaAddress),
+    ...reverseResult(c.label, c.fields ? Object.keys(c.fields) : null, jaAddress),
     ...(geometry ? { rings: c.rings } : {}),
   }));
   return { cell: found.cell, results, candidates: found.candidates };

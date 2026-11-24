@@ -10,10 +10,9 @@
     "./jp": "./src/jp.js",
     "./complete": "./src/complete.js",
     "./geohash": "./src/geohash.js",
-    "./reverse": "./src/reverse.js",
     "./open": "./src/open.js"
   },
   "dependencies": {
-    "mokuji": "0.1.0"
+    "mokuji": "0.1.1"
   }
 }

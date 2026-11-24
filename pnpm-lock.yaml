@@ -12,8 +12,8 @@ importers:
         specifier: workspace:*
         version: link:packages/places
       mokuji:
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
     devDependencies:
       '@cloudflare/vitest-pool-workers':
         specifier: ^0.22.0
@@ -28,8 +28,8 @@ importers:
   packages/places:
     dependencies:
       mokuji:
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
 
 packages:
 
@@ -878,8 +878,8 @@ packages:
     resolution: {integrity: sha512-vc4lgl8YVxR2aundPnVPTIcL46UQKK+ebW7yinXNE1Y9joFS0JoakMazr7r3M8DXRvaemKS8EEmszkv/b05qUw==}
     engines: {node: '>=22.0.0'}
 
-  mokuji@0.1.0:
-    resolution: {integrity: sha512-Ux66ScKSHrqHJOvMGmtpqN5T0rBDvlU7iJjO+ZgoCdq7D2OK6l1cDYqv7m2mzhJhZSZ/qWCDrbzfDgPq09fVdg==}
+  mokuji@0.1.1:
+    resolution: {integrity: sha512-xcLPxiZnA1WaDf54VakNtra6dMGcE1cr5z7MUuE3/1ajg8UBj5uegoDd92/vQPljLMizp5zZ+RQz4dZ5k7fTqw==}
 
   nanoid@3.3.19:
     resolution: {integrity: sha512-Y2tUNy4ouw6tq5oDSKeQYGOyhkUBhNOcGV/02KC+6kd9eDGqdZd++mjMiIDilrBYvjEnCYvVtsuHCuP+okSfug==}
@@ -1740,7 +1740,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  mokuji@0.1.0: {}
+  mokuji@0.1.1: {}
 
   nanoid@3.3.19: {}
 

@@ -12,6 +12,7 @@
 
 import { credits, DatasetError, loadManifest, manifestDataset, openListed, resolveKey } from "./dataset.js";
 import { als, keep } from "./read.js";
+import { FUZZY } from "@reearth/places/jp";
 
 const JSON_TTL_S = 60;
 const JSON_ORIGIN = "https://places.reearth.land/__json/";
@@ -84,7 +85,9 @@ export function listedFiles(manifestKey, manifest) {
     ...(manifest.places_planet ? [file("planet", manifest.places_planet)] : []),
     ...Object.entries(manifest.places_countries ?? {}).map(([country, e]) => file("country", e, { country })),
     ...Object.entries(manifest.pois_near ?? {}).map(([country, e]) => file("near", e, { country })),
-    ...(manifest.jp_address_fuzzy ? [file("fuzzy", manifest.jp_address_fuzzy)] : []),
+    // The approximate search's options, as mokuji's search() takes them, for
+    // a client that asks the file itself.
+    ...(manifest.jp_address_fuzzy ? [file("fuzzy", manifest.jp_address_fuzzy, { search: FUZZY })] : []),
   ];
 }
 
@@ -100,27 +103,32 @@ export const DATASETS = [
     id: "places", kind: "autocomplete", env: "PLACES_MANIFEST",
     about: "Place names of the world: countries, cities, towns, mountains, lakes, stations and landmarks, completed as typed",
     coverage: "world", sources: ["geonames"], updates: "by hand",
+    query: { method: "prefix", ranked: "by the payload's rank, exact matches first (@reearth/places complete)" },
   },
   {
     id: "jp-pois", kind: "autocomplete", env: "JP_POIS_MANIFEST", experimental: true,
     about: "Points of interest in Japan: shops, restaurants, stations, schools, public offices and airports, completed as typed, and near a point",
     coverage: "JP", sources: ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "jp-mhlw-food"],
     updates: "weekly when a source changes (Overture's release, the permits' month, the pipeline)",
+    query: { method: "prefix", ranked: "by the payload's rank, exact matches first, stations spread out (@reearth/places complete)", near: "the near file, keyed <geohash>:<name>" },
   },
   {
     id: "jp-postal", kind: "postal", env: "JP_POSTAL_MANIFEST",
     about: "Japan's postal codes: a code to its addresses, and an address to its codes",
     coverage: "JP", sources: ["jp-postal"], updates: "weekly when Japan Post's table changes",
+    query: { method: "prefix", fallback: "longest-prefix", payload: "code|address" },
   },
   {
     id: "jp-address", kind: "address", env: "JP_ADDRESS_MANIFEST",
     about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each",
     coverage: "JP", sources: ["jp-abr"], updates: "weekly when the Address Base Registry changes",
+    query: { method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file", payload: "lon,lat" },
   },
   {
     id: "jp-reverse", kind: "reverse", env: "JP_REVERSE_MANIFEST",
     about: "The town or 丁目 (町丁目) a point in Japan is in, by the census's small areas, named as the address registry names them",
     coverage: "JP", sources: ["jp-estat-boundaries", "jp-abr"], updates: "by hand, with each census (every five years)",
+    query: { method: "reverse-geohash" },
   },
 ];
 
@@ -168,6 +176,7 @@ export async function datasets(request, env, json) {
         coverage: d.coverage,
         sources: d.sources,
         updates: d.updates,
+        query: d.query,
         built: builtOf(manifest),
         manifest: `/files/${key}`,
         generation: manifest.generation,

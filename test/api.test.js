@@ -129,6 +129,9 @@ describe("/v1/datasets", () => {
     expect(datasets[1].files.find((f) => f.role === "near")).toMatchObject({ country: "JP" });
     const address = datasets[3];
     expect(address.tokenizer).toBe("ja-address");
+    expect(address.query).toMatchObject({ method: "prefix", fallback: "longest-prefix" });
+    expect(address.files.find((f) => f.role === "fuzzy").search).toEqual({ any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" });
+    expect(datasets.find((d) => d.id === "jp-reverse").query).toEqual({ method: "reverse-geohash" });
     expect(address.files.map((f) => [f.role, f.url])).toEqual([
       ["segment", "/files/fixtures/jp/address.mokuji"], ["fuzzy", "/files/fixtures/jp/fuzzy.mokuji"],
     ]);

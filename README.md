@@ -893,8 +893,14 @@ URLs, and the credits the files carry.
 ```
 
 `about`, `coverage` (`world` or a country), `sources` (folders under
-`sources/`) and `updates` are the Worker's own description
-(`src/catalog.js`); `built` is the date of the folder the manifest points
+`sources/`), `updates` and `query` are the Worker's own description
+(`src/catalog.js`). `query` says how a client holding only mokuji asks the
+files: `prefix` (mokuji's `prefix`), with `fallback: "longest-prefix"`
+(mokuji's `lookupPrefix` with the query as its reading: an address typed
+past what the file keys finds its town), then the `fuzzy` file's `search`,
+whose options are on that file's entry as mokuji's `search()` takes them;
+or `reverse-geohash` (mokuji's `locate`). `payload` is how a result's
+payload reads. `built` is the date of the folder the manifest points
 into, or `null` for a collection not yet laid out that way.
 
 `id` is `places`, `pois` (marked `experimental`), `jp-postal`,
