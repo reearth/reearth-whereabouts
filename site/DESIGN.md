@@ -30,6 +30,9 @@ explain; this page links there.
   `/v1/jp-reverse` (富士山 in 富士宮市, not the hills of the name), elsewhere
   its continent, from the file it was found in; places' answers name no
   country.
+- **A place found twice is shown once** (`once`): a name within 2 km of a
+  result of that name, a POI kept over a place; a POI that is a natural
+  feature is labelled 自然, not 施設.
 - **Credits go with what is shown:** under the results, those of the
   datasets the results came from.
 - **The three ways are the same size** and none is set apart.

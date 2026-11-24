@@ -82,7 +82,10 @@ const KIND = {
   "jp-postal": ["Postal", "郵便番号"],
   "jp-reverse": ["Block", "町丁目"],
 };
-const kindLabel = (id) => t(...KIND[id]);
+// A POI that is a natural feature (jp-pois has GeoNames' mountains, rivers,
+// lakes...) is labelled as one, not as a facility.
+const NATURAL = new Set(["mountain", "river", "lake", "waterfall", "island", "hot_springs", "beach"]);
+const kindLabel = (r) => (r.kind === "jp-pois" && NATURAL.has(r.category) ? t("Nature", "自然") : t(...KIND[r.kind]));
 let shown = [];
 let asked = 0;
 
@@ -96,7 +99,7 @@ function render(items, empty) {
   list.innerHTML = items
     .map(
       (r, i) => `<li><button type="button" data-i="${i}">
-        <span class="kind">${escape(kindLabel(r.kind))}</span>
+        <span class="kind">${escape(kindLabel(r))}</span>
         <span class="name">${escape(r.name)}</span>
         <span class="where" data-where="${i}">${escape(r.where)}</span>
       </button></li>`,
@@ -115,6 +118,31 @@ const at = (lat, lon) => (lat == null ? "" : `${lat.toFixed(4)}, ${lon.toFixed(4
 /** What /v1/search answered, as one list: each dataset's few, in turn. A
  * loosely written address (match "fuzzy") is shown only when nothing else
  * was found: for a name, it is noise. */
+// One place found twice is shown once: a name within SAME_KM of a result of
+// that name shown already. Each dataset answers /v1/search in its own section,
+// and two have the same place (東京タワー is GeoNames' in places and
+// Overture's in jp-pois, 10 m apart), as one may have twice (Overture has a
+// second 東京タワー 1.5 km off, a page checked in to from nearby). A POI is
+// kept over a place, since it says its municipality.
+const SAME_KM = 2;
+const fold = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+const kmBetween = (a, b) => {
+  const r = Math.PI / 180;
+  const x = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r);
+  const y = (b.lat - a.lat) * r;
+  return 6371 * Math.hypot(x, y);
+};
+function once(list) {
+  const rank = (r) => (r.kind === "jp-pois" ? 0 : 1);
+  const kept = [];
+  for (const r of [...list].sort((a, b) => rank(a) - rank(b))) {
+    const twice = r.lat != null && r.kind !== "jp-address" &&
+      kept.some((k) => k.lat != null && k.kind !== "jp-address" && fold(k.name) === fold(r.name) && kmBetween(k, r) <= SAME_KM);
+    if (!twice) kept.push(r);
+  }
+  return list.filter((r) => kept.includes(r));
+}
+
 function items(sections) {
   const out = [];
   for (const r of sections["jp-postal"]?.results ?? []) out.push({ kind: "jp-postal", name: r.code, where: r.address, q: r.address.replace(/（.*$/, "") });
@@ -122,13 +150,13 @@ function items(sections) {
     const other = r.name_default && r.name_default !== r.name ? r.name_default : null;
     out.push({ kind: "places", name: r.name, where: [other, continentOf(r.segment)].filter(Boolean).join(" · ") || at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   }
-  for (const r of sections["jp-pois"]?.results ?? []) out.push({ kind: "jp-pois", name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
+  for (const r of sections["jp-pois"]?.results ?? []) out.push({ kind: "jp-pois", category: r.category, name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   const addresses = sections["jp-address"]?.results ?? [];
   const exact = addresses.filter((r) => r.match !== "fuzzy");
   for (const r of exact.length || out.length ? exact : addresses) {
     out.push({ kind: "jp-address", name: r.address, where: at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   }
-  return out;
+  return once(out);
 }
 
 // The continent of a place, from the file it was found in (places is split by
