@@ -63,9 +63,10 @@ await places.address("東京都千代田区丸の内1-9-1");   // the town, from
 
 ### `GET /`
 
-The site's front page (`src/home.js`): what Places is, and links to the
-catalog and to Mokuji. The page for trying the API that was here is gone,
-and the landing page replacing it is being designed (`DESIGN.md`).
+The landing page, in English; `/ja/` is the same page in Japanese, and `/`
+sends a browser that prefers Japanese there. It is static (`site/`, built
+into `dist-site/` by `scripts/build-site.py` and served as the Worker's
+assets), and searches with this API. Its rules are in `site/DESIGN.md`.
 
 ### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=&types=&near=`
 

@@ -69,8 +69,15 @@ const json = (want) => async (res) => {
 };
 const q = (s) => encodeURIComponent(s);
 
+// The site (site/, as static assets): the page and the shared nav bar.
 await check("page", "/", async (res) =>
-  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes("Re:Earth Places") ? null : "no title"
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('<html lang="en"') ? null : "not the English page"
+);
+await check("page, Japanese", "/ja/", async (res) =>
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('<html lang="ja"') ? null : "not the Japanese page"
+);
+await check("nav bar", "/reearth-nav.js", async (res) =>
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('"places"') ? null : "no Places in it"
 );
 await check("autocomplete, planet", `/v1/autocomplete?q=tokyo&lang=en`, json((b) =>
   b.results[0]?.name === "Tokyo" ? null : `first result ${JSON.stringify(b.results[0]?.name)}`

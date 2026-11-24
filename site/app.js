@@ -1,0 +1,253 @@
+// The landing page's live parts: the search box (/v1/search), the map
+// (/v1/jp-reverse on a click), and the datasets and their sources, read from
+// the catalog (/v1/datasets) so the page lists what is served, not a copy.
+
+// The API is this site's; a page opened from a local server asks production.
+const API = ["localhost", "127.0.0.1"].includes(location.hostname) ? "https://places.reearth.land" : "";
+const html = document.documentElement;
+const lang = () => html.dataset.lang;
+const t = (en, ja) => (lang() === "ja" ? ja : en);
+const $ = (id) => document.getElementById(id);
+const escape = (s) =>
+  String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// A visitor's choice of language, which index.html's redirect honours.
+for (const a of document.querySelectorAll("[data-set-lang]")) {
+  a.addEventListener("click", () => {
+    try {
+      localStorage.setItem("places-lang", a.dataset.setLang);
+    } catch {}
+  });
+}
+
+// ---- the map -----------------------------------------------------------
+
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+let map = null;
+let marker = null;
+if (window.maplibregl) {
+  map = new maplibregl.Map({
+    container: "map",
+    style: `https://tiles.openfreemap.org/styles/${dark ? "dark" : "positron"}`,
+    center: [139.7454, 35.6586],
+    zoom: 11,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  map.on("load", () => {
+    map.addSource("area", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    const pin = getComputedStyle(html).getPropertyValue("--pin").trim() || "#0d7a68";
+    map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": pin, "fill-opacity": 0.15 } });
+    map.addLayer({ id: "area-line", type: "line", source: "area", paint: { "line-color": pin, "line-width": 2 } });
+  });
+  map.on("click", (e) => reverse(e.lngLat.lat, e.lngLat.lng));
+}
+
+function pinAt(lat, lon) {
+  if (!map) return;
+  marker ??= new maplibregl.Marker({ color: getComputedStyle(html).getPropertyValue("--pin").trim() || "#0d7a68" });
+  marker.setLngLat([lon, lat]).addTo(map);
+}
+
+function showArea(rings) {
+  const source = map?.getSource("area");
+  if (!source) return;
+  // Each ring as a polygon of its own: the census does not say which ring
+  // is a hole (README, "/v1/jp-reverse").
+  const features = (rings ?? []).map((r) => ({ type: "Feature", geometry: { type: "Polygon", coordinates: [r] }, properties: {} }));
+  source.setData({ type: "FeatureCollection", features });
+}
+
+// ---- the search --------------------------------------------------------
+
+const KIND = {
+  places: ["Place", "地名"],
+  "jp-pois": ["POI", "施設"],
+  "jp-address": ["Address", "住所"],
+  "jp-postal": ["Postal", "郵便番号"],
+  "jp-reverse": ["Block", "町丁目"],
+};
+const kindLabel = (id) => t(...KIND[id]);
+let shown = [];
+let asked = 0;
+
+function render(items, empty) {
+  const list = $("results");
+  shown = items;
+  if (!items.length) {
+    list.innerHTML = empty ? `<li class="empty">${escape(empty)}</li>` : "";
+    return;
+  }
+  list.innerHTML = items
+    .map(
+      (r, i) => `<li><button type="button" data-i="${i}">
+        <span class="kind">${escape(kindLabel(r.kind))}</span>
+        <span class="name">${escape(r.name)}</span>
+        <span class="where">${escape(r.where)}</span>
+      </button></li>`,
+    )
+    .join("");
+}
+
+function credits(sections) {
+  const names = new Set();
+  for (const s of sections) for (const a of s?.attribution ?? []) names.add(a);
+  $("credits").textContent = names.size ? `${t("Sources", "出典")}: ${[...names].join(" / ")}` : "";
+}
+
+const at = (lat, lon) => (lat == null ? "" : `${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+
+/** What /v1/search answered, as one list: each dataset's few, in turn. A
+ * loosely written address (match "fuzzy") is shown only when nothing else
+ * was found: for a name, it is noise. */
+function items(sections) {
+  const out = [];
+  for (const r of sections["jp-postal"]?.results ?? []) out.push({ kind: "jp-postal", name: r.code, where: r.address, q: r.address.replace(/（.*$/, "") });
+  for (const r of sections.places?.results ?? []) {
+    out.push({ kind: "places", name: r.name, where: r.name_default && r.name_default !== r.name ? r.name_default : at(r.lat, r.lon), lat: r.lat, lon: r.lon });
+  }
+  for (const r of sections["jp-pois"]?.results ?? []) out.push({ kind: "jp-pois", name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
+  const addresses = sections["jp-address"]?.results ?? [];
+  const exact = addresses.filter((r) => r.match !== "fuzzy");
+  for (const r of exact.length || out.length ? exact : addresses) {
+    out.push({ kind: "jp-address", name: r.address, where: at(r.lat, r.lon), lat: r.lat, lon: r.lon });
+  }
+  return out;
+}
+
+async function search(q) {
+  const mine = ++asked;
+  if (!q.trim()) {
+    render([]);
+    $("credits").textContent = "";
+    return;
+  }
+  try {
+    const params = new URLSearchParams({ q, limit: "3" });
+    if (lang()) params.set("lang", lang());
+    const res = await fetch(`${API}/v1/search?${params}`);
+    const body = await res.json();
+    if (mine !== asked) return;
+    const sections = body.sections ?? {};
+    const found = items(sections);
+    render(found, t("Nothing found.", "見つかりませんでした。"));
+    // The credits of what is shown, as CC BY asks, not of every dataset asked.
+    credits([...new Set(found.map((r) => r.kind))].map((id) => sections[id]));
+  } catch {
+    if (mine === asked) render([], t("The search could not be reached.", "検索に接続できませんでした。"));
+  }
+}
+
+async function reverse(lat, lon) {
+  const mine = ++asked;
+  pinAt(lat, lon);
+  try {
+    const res = await fetch(`${API}/v1/jp-reverse?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&geometry=1`);
+    const body = await res.json();
+    if (mine !== asked) return;
+    const found = body.results ?? [];
+    showArea(found[0]?.rings);
+    render(
+      found.map((r) => ({ kind: "jp-reverse", name: r.address, where: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, lat, lon })),
+      t("No town block here: try a point in Japan.", "ここには町丁目がありません。"),
+    );
+    credits([body]);
+  } catch {
+    if (mine === asked) render([], t("The search could not be reached.", "検索に接続できませんでした。"));
+  }
+}
+
+let timer = null;
+const input = $("q");
+input.addEventListener("input", () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => search(input.value), 150);
+});
+$("search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  search(input.value);
+});
+$("results").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-i]");
+  if (!button) return;
+  const r = shown[Number(button.dataset.i)];
+  if (r.q) {
+    input.value = r.q;
+    search(r.q);
+    return;
+  }
+  if (r.lat != null && map) {
+    pinAt(r.lat, r.lon);
+    map.flyTo({ center: [r.lon, r.lat], zoom: Math.max(map.getZoom(), 14), duration: 600 });
+  }
+});
+
+// ---- the catalog -------------------------------------------------------
+
+// What each dataset's "try" does: a query typed, or a point clicked.
+const TRY = {
+  places: { q: "Paris" },
+  "jp-pois": { q: "東京タワー" },
+  "jp-postal": { q: "100-0005" },
+  "jp-address": { q: "東京都千代田区丸の内1-9-1" },
+  "jp-reverse": { point: [35.6586, 139.7454] },
+};
+// The catalog says what a dataset answers in English; the Japanese page
+// says it in Japanese.
+const ABOUT_JA = {
+  places: "世界の地名：国、都市、町、山、湖、駅、名所",
+  "jp-pois": "日本の施設：店、飲食店、駅、学校、役所、空港。地点の近くからも",
+  "jp-postal": "日本の郵便番号：番号から住所、住所から番号",
+  "jp-address": "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点付き",
+  "jp-reverse": "日本の地点から、その町丁目（国勢調査の小地域）",
+};
+
+// How often each is rebuilt, as the catalog's `updates` says it.
+const UPDATES_JA = {
+  places: "手動",
+  "jp-pois": "毎週、元データが変わったとき（Overture のリリース、営業許可の月次、パイプライン）",
+  "jp-postal": "毎週、日本郵便の表が変わったとき",
+  "jp-address": "毎週、アドレス・ベース・レジストリが変わったとき",
+  "jp-reverse": "手動、国勢調査ごと（5年ごと）",
+};
+
+async function catalog() {
+  try {
+    const { datasets } = await (await fetch(`${API}/v1/datasets`)).json();
+    $("dataset-rows").innerHTML = datasets
+      .map((d) => {
+        const example = TRY[d.id];
+        const label = example?.q ?? (example?.point ? t("A point in Tokyo", "東京の1地点") : "");
+        return `<tr>
+          <td><span class="id">${escape(d.id)}</span><span class="endpoint">${escape(d.endpoint)}</span></td>
+          <td>${escape(lang() === "ja" ? ABOUT_JA[d.id] ?? d.about : d.about)}</td>
+          <td>${example ? `<button type="button" class="try" data-id="${escape(d.id)}">${escape(label)}</button>` : ""}</td>
+          <td class="updated">${escape(lang() === "ja" ? UPDATES_JA[d.id] ?? d.updates : d.updates)}${d.built ? `<br>${escape(t("built", "作成"))} ${escape(d.built)}` : ""}</td>
+        </tr>`;
+      })
+      .join("");
+    // Each source once, as the files credit them (the credit names its
+    // license). A POI file credits several sources in one string, "; "
+    // between them.
+    const seen = new Set(datasets.flatMap((d) => d.attribution.flatMap((a) => a.split("; "))));
+    $("sources").innerHTML = [...seen].map((a) => `<li>${escape(a)}</li>`).join("");
+  } catch {
+    $("dataset-rows").innerHTML = `<tr><td colspan="4">${escape(t("The catalog could not be reached.", "カタログに接続できませんでした。"))}</td></tr>`;
+  }
+}
+
+$("dataset-rows").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-id]");
+  if (!button) return;
+  const example = TRY[button.dataset.id];
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (example.q) {
+    input.value = example.q;
+    search(example.q);
+  } else if (example.point) {
+    map?.flyTo({ center: [example.point[1], example.point[0]], zoom: 15, duration: 600 });
+    reverse(...example.point);
+  }
+});
+
+catalog();

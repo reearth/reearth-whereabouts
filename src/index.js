@@ -2,7 +2,7 @@
 //
 // Both reading paths go through the same chunk cache (read.js):
 //
-//   GET /                     the site (home.js)
+//   GET /                     the site: static assets from dist-site/ (site/), not this
 //   GET /download.mjs         the downloader, to keep collections offline
 //   GET /files/<key>          the file itself, with Range support; what a
 //                             browser running mokuji.js reads directly;
@@ -38,7 +38,6 @@ import { cellSize, metres } from "@reearth/places/geohash";
 import { als, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { DATASETS, datasets, isJsonKey, jsonObject } from "./catalog.js";
 import { jpAddress, jpPostal, jpReverse } from "./jp.js";
-import { home } from "./home.js";
 // The downloader's source, as text (wrangler.jsonc "rules"); the same file
 // is scripts/download.mjs, which says so.
 import downloadScript from "../scripts/download.mjs";
@@ -489,7 +488,6 @@ async function route(request, env) {
   if (url.pathname === "/v1/search") return search(request, url, env);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
-  if (url.pathname === "/") return home(request);
   if (url.pathname === "/download.mjs") {
     return new Response(request.method === "HEAD" ? null : downloadScript, {
       headers: { ...CORS, "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=300" },

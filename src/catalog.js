@@ -102,7 +102,8 @@ export function listedFiles(manifestKey, manifest) {
 // variable naming its manifest, and what a reader is told of it: what it answers, where, from which of
 // this repository's sources (sources/<id>), and how it is rebuilt. When the
 // served build was made comes from its manifest (scripts/publish.py records
-// it as pois_inputs or build_inputs).
+// it as pois_inputs or build_inputs). The landing page (site/app.js) names
+// these ids too; change it with them.
 export const DATASETS = [
   {
     id: "places", kind: "autocomplete", env: "PLACES_MANIFEST",

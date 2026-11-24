@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Re:Earth Places — open search for places and addresses</title>
+    <meta
+      name="description"
+      content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="canonical" href="https://places.reearth.land/" />
+    <link rel="alternate" hreflang="en" href="https://places.reearth.land/" />
+    <link rel="alternate" hreflang="ja" href="https://places.reearth.land/ja/" />
+    <link rel="alternate" hreflang="x-default" href="https://places.reearth.land/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Re:Earth Places" />
+    <meta property="og:title" content="Re:Earth Places — open search for places and addresses" />
+    <meta
+      property="og:description"
+      content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
+    />
+    <meta property="og:url" content="https://places.reearth.land/" />
+    <meta property="og:locale" content="en_US" />
+    <!-- Shared Re:Earth nav bar (reearth-nav.js); sets --reearth-nav-h. -->
+    <script src="/reearth-nav.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <script>
+      // The page's language is its address: / is English, /ja/ Japanese, as
+      // on Mokuji's site. The English page sends on to /ja/ a browser that
+      // prefers Japanese, unless its visitor chose English here before; a
+      // link to /ja/ is always Japanese. Before first paint, so English does
+      // not flash.
+      (() => {
+        if (document.documentElement.lang !== "en") return;
+        let chosen = null;
+        try {
+          chosen = localStorage.getItem("places-lang");
+        } catch {}
+        if (chosen === "en") return;
+        const prefers = (navigator.languages?.length ? navigator.languages : [navigator.language || ""])
+          .map((l) => l.toLowerCase())
+          .find((l) => l.startsWith("en") || l.startsWith("ja"));
+        if (chosen === "ja" || prefers?.startsWith("ja")) {
+          location.replace("/ja/" + location.search + location.hash);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <reearth-nav current="places" tone="light" solid>
+      <div slot="end" class="lang-switch">
+        <a href="/" hreflang="en" data-set-lang="en">EN</a>
+        <a href="/ja/" hreflang="ja" data-set-lang="ja">日本語</a>
+      </div>
+    </reearth-nav>
+
+    <main>
+      <section class="hero">
+        <div class="hero-text">
+          <p class="eyebrow">Re:Earth Places</p>
+          <h1>
+            <span lang="en">Open search for places and addresses.</span>
+            <span lang="ja"><span class="line">場所と住所を、</span><span class="line">オープンに検索。</span></span>
+          </h1>
+          <p class="lede">
+            <span lang="en">Place names of the world, and Japan's addresses, postal codes and points of interest, built from open data. Use the free API, or download the files and search offline.</span>
+            <span lang="ja">世界の地名と、日本の住所・郵便番号・施設を、オープンデータから。無料の API で使うことも、ファイルをダウンロードしてオフラインで検索することもできます。</span>
+          </p>
+          <form class="search" id="search" role="search">
+            <label class="visually-hidden" for="q"><span lang="en">Search</span><span lang="ja">検索</span></label>
+            <input id="q" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="東京タワー, 100-0005, Paris…" />
+          </form>
+          <ol class="results" id="results" aria-live="polite"></ol>
+          <p class="hint">
+            <span lang="en">Click the map in Japan for the town block there.</span>
+            <span lang="ja">地図をクリックすると、その地点の町丁目を表示します。</span>
+          </p>
+          <p class="credits" id="credits"></p>
+        </div>
+        <div class="map" id="map" aria-label="Map"></div>
+      </section>
+
+      <section class="ways" id="use">
+        <h2><span lang="en">Three ways to use it</span><span lang="ja">使い方は3通り</span></h2>
+        <div class="cards">
+          <article class="card">
+            <h3><span lang="en">Call the API</span><span lang="ja">API を呼ぶ</span></h3>
+            <p><span lang="en">Free, with no key or sign-up. One endpoint for each dataset, and one to ask several at once.</span><span lang="ja">無料で、キーも登録も要りません。データセットごとのエンドポイントと、まとめて引ける <code>/v1/search</code>。</span></p>
+            <pre><code>curl "https://places.reearth.land/v1/jp-address?q=東京都千代田区丸の内1-9-1"</code></pre>
+          </article>
+          <article class="card">
+            <h3><span lang="en">Read the files in the browser</span><span lang="ja">ブラウザから直接読む</span></h3>
+            <p><span lang="en">Every dataset is a set of Mokuji files. A page reads only the parts a query needs, by HTTP range requests, with no server of yours.</span><span lang="ja">データセットはどれも Mokuji のファイルです。ページは検索に要る部分だけを Range リクエストで読みます。自分のサーバーは要りません。</span></p>
+            <pre><code>import { MokujiIndex, lookupPrefix } from "mokuji";
+const town = await MokujiIndex.open(fileUrl);
+await lookupPrefix(town, town.normalize(q), 5);</code></pre>
+          </article>
+          <article class="card">
+            <h3><span lang="en">Download and search offline</span><span lang="ja">ダウンロードしてオフラインで</span></h3>
+            <p><span lang="en">One command keeps a copy on disk, checked against the catalog, and updates it. Search it with no network.</span><span lang="ja">コマンド1つで手元にコピーを置き、カタログと照らして確かめ、更新もできます。ネットワークなしで検索できます。</span></p>
+            <pre><code>curl -sO https://places.reearth.land/download.mjs
+node download.mjs jp-address jp-postal</code></pre>
+          </article>
+        </div>
+      </section>
+
+      <section class="datasets" id="datasets">
+        <h2><span lang="en">What you can search</span><span lang="ja">探せるもの</span></h2>
+        <p class="section-lede">
+          <span lang="en">Geocoding and reverse geocoding: names and addresses to points, and points to the town block they are in.</span>
+          <span lang="ja">ジオコーディングも逆ジオコーディングも。名前や住所から地点へ、地点からその町丁目へ。</span>
+        </p>
+        <table class="dataset-table">
+          <thead>
+            <tr>
+              <th><span lang="en">Dataset</span><span lang="ja">データセット</span></th>
+              <th><span lang="en">Answers</span><span lang="ja">答えるもの</span></th>
+              <th><span lang="en">Try</span><span lang="ja">試す</span></th>
+              <th><span lang="en">Updated</span><span lang="ja">更新</span></th>
+            </tr>
+          </thead>
+          <tbody id="dataset-rows"></tbody>
+        </table>
+        <p class="more"><a href="/v1/datasets"><span lang="en">The catalog, with every file and its license</span><span lang="ja">カタログ（すべてのファイルとライセンス）</span></a></p>
+      </section>
+
+      <section class="open" id="open">
+        <h2><span lang="en">Built from open data</span><span lang="ja">オープンデータだけで作っています</span></h2>
+        <p class="section-lede">
+          <span lang="en">Every answer carries the credits of what it returns. The data is rebuilt from its sources as they change.</span>
+          <span lang="ja">どの答えにも、返したデータの出典が付きます。データは元データの更新に合わせて作り直しています。</span>
+        </p>
+        <ul class="sources" id="sources"></ul>
+      </section>
+
+      <section class="start" id="start">
+        <h2><span lang="en">Start</span><span lang="ja">はじめる</span></h2>
+        <ul class="links">
+          <li><a href="https://github.com/reearth/reearth-places#endpoints"><span lang="en">API reference</span><span lang="ja">API リファレンス</span></a></li>
+          <li><a href="/v1/datasets"><span lang="en">Catalog</span><span lang="ja">カタログ</span></a></li>
+          <li><a href="/download.mjs"><span lang="en">download.mjs</span><span lang="ja">download.mjs</span></a></li>
+          <li><a href="https://github.com/reearth/reearth-places">GitHub</a></li>
+          <li><a href="https://reearth.github.io/mokuji/"><span lang="en">The file format: Mokuji</span><span lang="ja">ファイル形式：Mokuji</span></a></li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>© Re:Earth and contributors</p>
+    </footer>
+
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -12,6 +12,10 @@
   "workers_dev": false,
   "routes": [{ "pattern": "places.reearth.land", "custom_domain": true }],
   "r2_buckets": [{ "binding": "reearth_places", "bucket_name": "reearth-places" }],
+  // The site (site/, built into dist-site/ by scripts/build-site.py): / in
+  // English, /ja/ in Japanese, and their files. Asked for first; what is not
+  // a file (/v1/*, /files/*, /download.mjs) goes to the Worker.
+  "assets": { "directory": "./dist-site", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
   "vars": {
     // The collection /v1/autocomplete answers from, as a key in the bucket.
     // Segment paths in it resolve against this key (MANIFEST.md §2).

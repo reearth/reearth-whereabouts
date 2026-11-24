@@ -1,0 +1,52 @@
+# The landing page
+
+`index.html`, `style.css`, `app.js`, `favicon.svg` and `reearth-nav.js`.
+`scripts/build-site.py` writes them into `dist-site/`, which the Worker serves
+as static assets (`wrangler.jsonc` "assets"): the page at `/` in English and
+at `/ja/` in Japanese. `pnpm test`, `pnpm dev` and `pnpm deploy` build it
+first. Locally:
+
+```sh
+python3 scripts/build-site.py && python3 -m http.server -d dist-site
+```
+
+Opened from localhost, the page asks production's API.
+
+## What it is for
+
+Someone who needs to search places or addresses leaves knowing they can use
+Places three ways, all free: the API, the files read from a browser, or a
+copy downloaded and searched offline. The format itself is Mokuji's to
+explain; this page links there.
+
+## Rules
+
+- **The search is real.** The box asks `/v1/search`, a click on the map asks
+  `/v1/jp-reverse`, and the datasets and sources are read from
+  `/v1/datasets`, so the page lists what is served. Nothing is a recording.
+- **Credits go with what is shown:** under the results, those of the
+  datasets the results came from.
+- **The three ways are the same size** and none is set apart.
+- **One accent.** Green (`--pin`) marks what was found, the current link and
+  what can be tried. Nothing else.
+- **Both languages are in the page,** in `lang="en"` and `lang="ja"` pairs,
+  and the address decides which is shown, as on Mokuji's site: `/` sends on
+  to `/ja/` a browser that prefers Japanese, unless its visitor chose English
+  (`places-lang` in localStorage); `/ja/` is always Japanese. What a crawler
+  reads without running the page is replaced for `/ja/` by `build-site.py`.
+  Text from the catalog that is English (`about`, `updates`) has its Japanese
+  in `app.js` (`ABOUT_JA`, `UPDATES_JA`).
+- **The headline is provisional.**
+- **Light and dark, phone and desktop,** each checked by looking before a
+  change is called done. No horizontal scroll at 390px.
+- Hover and open transitions are 0.2–0.3 s.
+
+## Shared with other code
+
+`reearth-nav.js` is the Re:Earth sites' shared bar; identical copies are in
+reearth-terrain, reearth-buildings and reearth-papers (`public/`). Change all
+four together.
+
+`app.js` names the datasets by their catalog ids (`TRY`, `ABOUT_JA`,
+`UPDATES_JA`, `KIND`) and reads the fields of `/v1/search`'s answers; if
+`src/catalog.js` or the answers change, change this too.

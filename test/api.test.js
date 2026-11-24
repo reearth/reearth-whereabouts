@@ -269,19 +269,6 @@ describe("/v1/<dataset> and /v1/search", () => {
   });
 });
 
-describe("/", () => {
-  it("serves the front page, and answers HEAD without a body", async () => {
-    const res = await call("/");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-    const html = await res.text();
-    expect(html).toContain("Re:Earth Places");
-    expect(html).toContain("/v1/datasets");
-    const head = await call("/", { method: "HEAD" });
-    expect(await head.text()).toBe("");
-  });
-});
-
 describe("/download.mjs", () => {
   it("serves the downloader as it is in scripts/", async () => {
     const res = await call("/download.mjs");
