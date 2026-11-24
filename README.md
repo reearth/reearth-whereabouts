@@ -23,7 +23,7 @@ library run in the Worker.
 | Dataset | Endpoint | Answers | Built from | Updated |
 |---|---|---|---|---|
 | `places` | `/v1/places` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
-| `jp-pois` (experimental) | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports, [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
+| `jp-pois` | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports, [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
 | `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written | [Address Base Registry](sources/jp-abr/README.md) | weekly, when the registry changes |
 | `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
@@ -37,44 +37,15 @@ several collections at once, a section each.
 
 ### `GET /`
 
-A page for trying the API: a search box that calls `/v1/autocomplete` as you
-type, with keyboard navigation, the `countries`, `limit` and `types` (Places,
-POIs, marked beta, or both) parameters, `lang`
-(the browser's language, or one chosen), each result's name with the
-display name below it when they differ, its `match`, source id and
-coordinates, and per request the range reads,
-the `Server-Timing` chunk hits and misses and server time, and the round trip
-the browser saw, so edge cache hits and misses show. Results are drawn on a map
-(MapLibre GL JS from unpkg, OpenFreeMap basemap); the page works without it.
-It shows the response's `attribution`, which CC BY requires. The page is one
-HTML string in `src/page.js`, served with `Cache-Control: private, max-age=300`
-and a Content-Security-Policy that allows its inline script by hash.
-
-"Japan postal codes" and "Japan addresses" under Search send what is typed
-to [`/v1/jp-postal`](#get-v1jp-postalqlimit) and
-[`/v1/jp-address`](#get-v1jp-addressqlimit) instead, with `limit` and no
-other parameter, and `api=` in the page's address keeps the choice; an
-address with a point is drawn on the map. "Japan 町丁目 at a point" asks
-[`/v1/jp-reverse`](#get-v1jp-reverselatlongeometry) for a point clicked on
-the map or typed as `lat,lon`, and draws the 町丁目 found.
-
-"Near map center" sends the map's centre as `near=` (and switches Places
-to POIs): results show their distance, a ring marks the point, the map no
-longer jumps to the results, and moving it by hand asks again.
-
-The page prefers the visitor's country: it sends `prefer=` with the country
-the Worker takes from `request.cf.country` and puts in a `<meta
-name="places-country">` tag, so places there rank higher and the rest still
-show. "Preferring JP · change" under the search box turns it off or picks
-another, and `prefer=` in the page's address, even empty, overrides it. The
-countries field is a filter and starts empty. Only the page does this; the
-API never biases or filters by the caller's country on its own.
+The site's front page (`src/home.js`): what Places is, and links to the
+catalog and to Mokuji. The page for trying the API that was here is gone,
+and the landing page replacing it is being designed (`DESIGN.md`).
 
 ### `GET /v1/autocomplete?q=&countries=&prefer=&limit=&lang=&types=&near=`
 
 Completes what has been typed, over the collection `PLACES_MANIFEST` names,
 and with `types=poi` over the POIs of the collection `JP_POIS_MANIFEST` names
-([below](#pois-experimental)).
+([below](#pois)).
 
 | Parameter | |
 |---|---|
@@ -83,7 +54,7 @@ and with `types=poi` over the POIs of the collection `JP_POIS_MANIFEST` names
 | `prefer` | Optional. Up to 3 ISO 3166-1 alpha-2 codes, comma separated. Places in these countries rank higher; places elsewhere still appear. A bias, not a filter ([below](#preferring-countries)) |
 | `limit` | Optional. 1 to 50, default 10 |
 | `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`, `zh-TW`): the language to show names in, `ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`. Its primary subtag, except for Chinese: `zh-Hans`/`zh-Hant` by script, else `zh-CN` and `zh-SG` are `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` `zh-Hant`, and plain `zh` is `zh-Hans`. Without it, the first language of `Accept-Language` that is one of these, else none |
-| `types` | Optional. `place` (the default), `poi`, or `place,poi`: place names, POIs (shops, stations, landmarks; Japan only for now, experimental), or both ([below](#pois-experimental)) |
+| `types` | Optional. `place` (the default), `poi`, or `place,poi`: place names, POIs (Japan's shops, stations, landmarks), or both ([below](#pois)) |
 | `near` | Optional. `lat,lon` in decimal degrees (`35.658,139.7016`): POIs near this point rank higher, and every result says how far it is (`distance_m`). Place names keep their order ([below](#near-a-point)) |
 | `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
 
@@ -345,7 +316,7 @@ an answer from the previous dataset after a new one is served. A request with
 `Cache-Control: no-cache` (a hard reload, or DevTools with the cache off)
 passes the answer cache and reads; `file=` answers are never kept.
 
-### POIs (experimental)
+### POIs
 
 `types=poi` completes points of interest (shops, restaurants, stations,
 landmarks) instead of place names: for now the 2.6 million places of
@@ -367,18 +338,17 @@ or where the script changes (`たらこスパ` finds 東京たらこスパゲテ
 below the names that start with what was typed
 ([Names from the middle](docs/datasets.md#names-from-the-middle)).
 
-**POIs are an experiment.** Their data, ranking and fields may change, and
-`types=poi` may be withdrawn, without notice; the data has known faults (the
-table below, and the [caveats](sources/overture-places/README.md#caveats)).
-Every POI result says so with `experimental: true`, and the page lists them
-as "POIs (beta, Japan)". Place names are not affected.
+POIs are rebuilt weekly from their sources, and their ranking changes with
+them. The data has known faults: Overture's records include places that
+have closed and copies filed far from the place (the table below, and the
+[caveats](sources/overture-places/README.md#caveats)).
 
 ```json
 {
   "q": "東京タワ",
   "normalized": "東京タワ",
   "results": [
-    { "type": "poi", "experimental": true, "source": "overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288",
+    { "type": "poi", "source": "overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288",
       "name": "東京タワー", "name_default": "東京タワー", "name_lang": null,
       "lat": 35.6585808, "lon": 139.7454376, "category": "observatory", "city": "港区",
       "match": "prefix", "segment": "JP.mokuji" }
@@ -393,7 +363,7 @@ as "POIs (beta, Japan)". Place names are not affected.
 }
 ```
 
-- A POI result has `type: "poi"`, `experimental: true`, `source` (the
+- A POI result has `type: "poi"`, `source` (the
   record's GERS id, `overture-places:<uuid>`; from pois-v2 the file stores
   it compact and the Worker writes it out, so the answer is the same),
   `category` (Overture's taxonomy:
@@ -516,7 +486,7 @@ matches in Japan.
 {
   "q": "セブン",
   "results": [
-    { "type": "poi", "experimental": true, "source": "overture-places:21722cf5-c851-4b3e-aab6-2a209eb4b392",
+    { "type": "poi", "source": "overture-places:21722cf5-c851-4b3e-aab6-2a209eb4b392",
       "name": "セブン-イレブン 渋谷中央街店", "lat": 35.65811, "lon": 139.70024, "distance_m": 111,
       "category": "convenience_store", "city": "渋谷区", "match": "prefix", "segment": "JP.mokuji" }
   ],
@@ -827,8 +797,7 @@ editions").
 point is in the polygon when it is inside an odd number of them. The census
 does not say which ring is a hole, so a GeoJSON polygon made of them, which
 reads its first ring as the outline and the rest as holes, is right for a
-町丁目 of one ring and may not be for one of several; the page draws them
-that way.
+町丁目 of one ring and may not be for one of several.
 
 ### `GET /v1/<dataset>`
 
@@ -903,7 +872,7 @@ or `reverse-geohash` (mokuji's `locate`). `payload` is how a result's
 payload reads. `built` is the date of the folder the manifest points
 into, or `null` for a collection not yet laid out that way.
 
-`id` is `places`, `pois` (marked `experimental`), `jp-postal`,
+`id` is `places`, `jp-pois`, `jp-postal`,
 `jp-address` or `jp-reverse`. `role` is what the file is to its manifest: a `segment`, with
 the `countries` of its region if it has one, or a file listed beside the
 segments, which a collection of the segments does not read: `codes` (with

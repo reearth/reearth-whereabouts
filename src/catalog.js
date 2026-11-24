@@ -110,7 +110,7 @@ export const DATASETS = [
     query: { method: "prefix", ranked: "by the payload's rank, exact matches first (@reearth/places complete)" },
   },
   {
-    id: "jp-pois", kind: "autocomplete", env: "JP_POIS_MANIFEST", experimental: true,
+    id: "jp-pois", kind: "autocomplete", env: "JP_POIS_MANIFEST",
     about: "Points of interest in Japan: shops, restaurants, stations, schools, public offices and airports, completed as typed, and near a point",
     coverage: "JP", sources: ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "jp-mhlw-food"],
     updates: "weekly when a source changes (Overture's release, the permits' month, the pipeline)",
@@ -175,7 +175,6 @@ export async function datasets(request, env, json) {
       return {
         id: d.id,
         endpoint: `/v1/${d.id}`,
-        ...(d.experimental ? { experimental: true } : {}),
         about: d.about,
         coverage: d.coverage,
         sources: d.sources,

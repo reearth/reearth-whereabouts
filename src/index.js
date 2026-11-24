@@ -2,7 +2,7 @@
 //
 // Both reading paths go through the same chunk cache (read.js):
 //
-//   GET /                     a page for trying the API in a browser (page.js)
+//   GET /                     the site (home.js)
 //   GET /files/<key>          the file itself, with Range support; what a
 //                             browser running mokuji.js reads directly;
 //                             JSON (manifests) whole, cached a minute
@@ -37,7 +37,7 @@ import { cellSize, metres } from "@reearth/places/geohash";
 import { als, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
 import { DATASETS, datasets, isJsonKey, jsonObject } from "./catalog.js";
 import { jpAddress, jpPostal, jpReverse } from "./jp.js";
-import { page } from "./page.js";
+import { home } from "./home.js";
 import { warm } from "./warm.js";
 
 // Long enough for any name worth completing; longer is not a prefix anyone typed.
@@ -223,10 +223,6 @@ export function quantize(lat, lon) {
 }
 
 export const TYPES = ["place", "poi"];
-// Every POI result says it is experimental while POIs are (README, "POIs
-// (experimental)"); false once their data and fields are kept stable.
-const POI_EXPERIMENTAL = true;
-
 /** The language a BCP 47 tag asks names in: its primary subtag, lowercased,
  * except for Chinese, which the files have in two scripts: `zh-Hans` and
  * `zh-Hant` by the script subtag, else by region (CN, SG and MY write
@@ -395,9 +391,6 @@ async function autocomplete(request, url, env) {
   }));
   const poiResults = (poi?.places ?? []).map((p) => ({
     type: "poi",
-    // POIs are an experiment (README, "POIs (experimental)"): their data,
-    // ranking and fields may change or go without notice.
-    experimental: POI_EXPERIMENTAL,
     ...shown(p),
     category: p.category ?? null,
     city: p.city ?? null,
@@ -492,7 +485,7 @@ async function route(request, env) {
   if (url.pathname === "/v1/search") return search(request, url, env);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
-  if (url.pathname === "/") return page(request);
+  if (url.pathname === "/") return home(request);
   return json({ error: "not found" }, 404);
 }
 

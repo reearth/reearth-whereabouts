@@ -270,37 +270,15 @@ describe("/v1/<dataset> and /v1/search", () => {
 });
 
 describe("/", () => {
-  it("serves the search page, with the inline script allowed by its hash", async () => {
+  it("serves the front page, and answers HEAD without a body", async () => {
     const res = await call("/");
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-    expect(res.headers.get("Cache-Control")).toBe("private, max-age=300");
     const html = await res.text();
-    expect(html).toContain("/v1/autocomplete");
-    const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(script));
-    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
-    expect(res.headers.get("Content-Security-Policy")).toContain(`'sha256-${hash}'`);
-  });
-
-  it("names the visitor's country to prefer, not to filter by, and only a real one", async () => {
-    const jp = await (await call("/", { cf: { country: "JP" } })).text();
-    expect(jp).toContain('<meta name="places-country" content="JP">');
-    const script = /<script>([\s\S]*)<\/script>/.exec(jp)[1];
-    expect(script).toContain('preferInput.value = params.has("prefer") ? params.get("prefer") : home;');
-    expect(script).not.toContain("countriesInput.value = home");
-    for (const country of [undefined, "XX", "T1"]) {
-      const html = await (await call("/", { cf: { country } })).text();
-      expect(html).not.toContain("places-country\" content");
-      expect(html).not.toContain("<!--COUNTRY-->");
-    }
-  });
-
-  it("answers HEAD without a body", async () => {
-    const res = await call("/", { method: "HEAD" });
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
-    expect(await res.text()).toBe("");
+    expect(html).toContain("Re:Earth Places");
+    expect(html).toContain("/v1/datasets");
+    const head = await call("/", { method: "HEAD" });
+    expect(await head.text()).toBe("");
   });
 });
 
@@ -600,7 +578,6 @@ describe("/v1/autocomplete?types=poi", () => {
     expect(body.types).toEqual(["poi"]);
     expect(body.results[0]).toMatchObject({
       type: "poi",
-      experimental: true,
       name: "東京タワー",
       category: "observatory",
       city: "港区",
@@ -671,9 +648,7 @@ describe("/v1/autocomplete?types=poi", () => {
     const firstPoi = kinds.findIndex((k) => k.startsWith("poi"));
     expect(kinds.slice(0, firstPoi).every((k) => k === "place:exact")).toBe(true);
     expect(body.results[0]).toMatchObject({ type: "place", name: "東京タワー", source: "geonames:8030107" });
-    // Only POIs are experimental.
-    expect(body.results.filter((r) => r.type === "place").some((r) => "experimental" in r)).toBe(false);
-    expect(body.results.filter((r) => r.type === "poi").every((r) => r.experimental === true)).toBe(true);
+    expect(body.results.some((r) => "experimental" in r)).toBe(false);
     expect(body.results.find((r) => r.type === "poi")).toMatchObject({ name: "東京タワー", category: "observatory" });
     expect(body.attribution).toContain("GeoNames (geonames.org), CC BY 4.0");
     expect(body.attribution).toContain("Overture Maps Foundation, overturemaps.org");
