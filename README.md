@@ -1119,86 +1119,34 @@ jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/
 jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB
 ```
 
-POI versions are numbered apart from place-name versions (`pois-vN`, from
-`pipeline/build.py indexes/pois-jp.json --out build/pois-vN`), so either can
-change without the other. pois-v2's ids are compact, which only a Worker
-from the commit that added `expandId` writes out: deploy that Worker before
-pointing `POIS_MANIFEST` at `pois-v2/manifest.json`, or answers carry the
-compact ids. The Worker reads pois-v1 as before, so it can roll back.
-pois-v3 changes only ranks, and needs nothing new of the Worker.
-pois-v4 adds `JP.near.mokuji` under `pois_near`, which a Worker before the
-commit that added `near=` ignores, so the manifest can be switched before or
-after that Worker is deployed; `near=` works once both are. Its `JP.mokuji`
-is byte for byte pois-v3's.
-pois-v5 leaves out 1,918 records named as ATMs or parcel lockers under
-another category ([Named exclusions](docs/datasets.md#named-exclusions)),
-and adds `cover` to its `pois_near` entry, which a Worker before the commit
-that reads it ignores (it looks the near file up everywhere, as for
-pois-v4), and which a Worker that reads it does without for pois-v4; so
-either can be deployed first.
-pois-v6 adds 国土数値情報's stations and an eleventh payload column,
-`lines`. A Worker from before the commit that reads it takes an
-eleven-column payload for a place's and loses every POI's category, city
-and attribution codes, and with them the credits of the datasets returned:
-deploy that Worker before pointing `POIS_MANIFEST` at
-`pois-v6/manifest.json`. The Worker reads pois-v5 as before, so it can roll
-back. pois-v6's manifest also names its stations' source,
-`pois_stations`, which the Worker spreads out among the other POIs; a
-manifest without it is answered as before. With the tails of names, both
-files are past Wrangler's 300 MiB per object, and go up with rclone (below):
+Builds are no longer numbered: each collection's manifest points into a
+dated folder, and the bucket keeps the folder served and the ones before
+it (three for the weekly collections; above), so rolling back is
+rewriting the manifest. The numbered versions before that (`v0` to `v3`,
+`pois-v1` to `-v6`, `jp-postal-v1`, `jp-address-v1` and `-v2`,
+`jp-reverse-v1` and `-v2`) were deleted by 2026-11-24.
+
+A build whose files a Worker cannot read waits for that Worker: deploy it
+first, then publish. The POI payload's eleventh column (`lines`, since the
+stations), the compact ids and `pois_near`, `pois_stations` and `cover`
+in the manifest are each read by the Workers since the commit that added
+them, and a Worker reads the builds before them as it did.
+
+Every collection is uploaded by `scripts/publish.py <collection>` (above,
+"Monthly POIs, postal codes and addresses"): with rclone, through R2's S3
+API, which takes files over Wrangler's 300 MiB (the planet is 546 MiB, the
+POIs' near file 370), the files first and the manifest last (MANIFEST.md
+§6: a manifest that names a missing file fails every query that opens
+it). `rclone.conf.example` is the remote, `r2`, without keys; with
+1Password, copy `.env.rclone.example` to `.env.rclone`, which git ignores,
+point it at the item holding an R2 API token's keys, and run under
+`op run`:
 
 ```sh
-V=pois-v6
-for f in JP JP.near; do
-  op run --env-file=.env.rclone -- rclone --config rclone.conf.example \
-    copyto build/$V/$f.mokuji r2:reearth-places/$V/$f.mokuji \
-    --header-upload "Content-Type: application/octet-stream" --s3-upload-concurrency 8
-done
-for f in sources.lock.json attribution.json manifest.json; do   # manifest last
-  pnpm exec wrangler r2 object put reearth-places/$V/$f --file build/$V/$f \
-    --content-type application/json --remote
-done
-```
-
-Each version is the output of
-`pipeline/build.py indexes/places-world.json --out build/vN`, built from a
-committed tree; `sources.lock.json` records the commit. The bucket keeps the
-version being served and the one before it, so a deploy can roll back by
-pointing `PLACES_MANIFEST` at the older manifest. Older versions are deleted
-once nothing serves them (v0 and v1 were deleted on 2026-10-02).
-
-Wrangler uploads at most 300 MiB per object, so the planet (546 MiB in v3)
-went up through R2's S3 API with a multipart upload, with rclone, and so
-will the normalized records (`sources/geonames.ndjson.gz`, 562 MB), which are
-not in the bucket yet. `rclone.conf.example` is the remote, `r2`, without
-keys; with 1Password, copy `.env.rclone.example` to `.env.rclone`, which git
-ignores, point it at the item holding an R2 API token's keys, and run rclone
-under `op run`:
-
-```sh
-op run --env-file=.env.rclone -- rclone --config rclone.conf.example \
-  copyto build/v3/planet.mokuji r2:reearth-places/v3/planet.mokuji \
-  --header-upload "Content-Type: application/octet-stream" --s3-upload-concurrency 8
+op run --env-file=.env.rclone -- python3 scripts/publish.py places --build build/places --label "$(date -u +%F)"
 ```
 
 Without it, copy `rclone.conf.example` to `rclone.conf` and fill in the keys.
-
-Upload the segments first and the manifest last (MANIFEST.md §6): a manifest
-that names a missing segment fails every query that opens it. The same holds
-for the code file under `places_codes`, the planet under `places_planet`
-and the country files under `places_countries`.
-
-```sh
-V=v3
-for f in AF AN AS EU NA OC SA iata JP; do
-  pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
-    --content-type application/octet-stream --remote
-done
-for f in sources.lock.json attribution.json manifest.json; do   # manifest last
-  pnpm exec wrangler r2 object put reearth-places/$V/$f --file build/$V/$f \
-    --content-type application/json --remote
-done
-```
 
 A version that no one relies on yet can be rebuilt in place: its files
 uploaded again under their keys, and its manifest last, which lists their
