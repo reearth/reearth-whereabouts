@@ -117,6 +117,10 @@ describe("/v1/datasets", () => {
     expect(datasets.map((d) => d.endpoint)).toEqual(["/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse"]);
     const places = datasets[0];
     expect(places).toMatchObject({ coverage: "world", sources: ["geonames"], updates: "by hand", built: null });
+    // No lock beside the fixtures: a place is two documents, so no count;
+    // a town is one, so the address file's documents.
+    expect(places.count).toBe(null);
+    expect(datasets[3].count).toBeGreaterThan(0);
     expect(places.about).toMatch(/^Place names of the world/);
     expect(datasets[1].sources).toContain("jp-mhlw-food");
     expect(places.manifest).toBe("/files/fixtures/manifest.json");

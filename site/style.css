@@ -317,6 +317,13 @@ html[data-lang="ja"] .hero h1 {
   font-size: 0.78rem;
   white-space: nowrap;
 }
+.dataset-table .count {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
 .dataset-table .try {
   all: unset;
   cursor: pointer;

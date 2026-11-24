@@ -20,8 +20,8 @@ const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
 // What a catalog answer holds, in its cache key with the manifests' ETags:
 // bumped when a Worker answers with other fields, or the edge serves the
 // old shape for a day (2: about, sources, query, the fuzzy file's search;
-// 3: no experimental).
-const CATALOG_SHAPE = 3;
+// 3: no experimental; 4: count).
+const CATALOG_SHAPE = 4;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
 export function isJsonKey(key) {
@@ -182,6 +182,28 @@ export const DATASETS = [
   },
 ];
 
+/**
+ * How many entries the served build has: the places or POIs it indexed, as
+ * its build counted them (`counts.kept` in the sources.lock.json published
+ * beside its files), or else, for a collection whose every document is one
+ * entry (a postal code's row, a town, a census area), its segments'
+ * documents. A place or POI is a document for its names and another for its
+ * other names, so without a lock its count is null, not twice what it is.
+ */
+async function countOf(env, kind, key, manifest, dataset) {
+  const folder = resolveKey(key, manifest.segments[0].path).split("/").slice(0, -1).join("/");
+  const lock = await readJson(env, `${folder ? `${folder}/` : ""}sources.lock.json`);
+  let kept = null;
+  try {
+    kept = lock ? JSON.parse(lock.text).counts?.kept ?? null : null;
+  } catch {
+    // a lock that is not JSON says nothing
+  }
+  if (Number.isInteger(kept)) return kept;
+  if (kind === "autocomplete") return null;
+  return dataset.collection.segments.reduce((n, s) => n + s.numDocs, 0);
+}
+
 /** The date the served build was made, as its manifest records it. */
 function builtOf(manifest) {
   const inputs = manifest.pois_inputs ?? manifest.build_inputs;
@@ -227,6 +249,7 @@ export async function datasets(request, env, json) {
         updates: d.updates,
         query: d.query,
         built: builtOf(manifest),
+        count: await countOf(env, d.kind, key, manifest, dataset),
         manifest: `/files/${key}`,
         generation: manifest.generation,
         tokenizer: dataset.collection.segments[0]?.tokenizerId ?? null,

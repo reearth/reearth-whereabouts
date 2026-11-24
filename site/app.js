@@ -258,6 +258,15 @@ function downloads(d) {
     ${links ? `<span class="files">${links}</span>` : ""}`;
 }
 
+// How many entries a dataset has (the catalog's `count`), rounded: 約1285万件,
+// about 12.8M. Nothing where the catalog has none.
+function countLabel(n) {
+  if (!Number.isInteger(n)) return "";
+  const ja = lang() === "ja";
+  const f = new Intl.NumberFormat(ja ? "ja" : "en", { notation: "compact", maximumFractionDigits: ja ? 0 : 1 });
+  return ja ? `約${f.format(n)}件` : `about ${f.format(n)}`;
+}
+
 async function catalog() {
   try {
     const { datasets } = await (await fetch(`${API}/v1/datasets`)).json();
@@ -266,7 +275,7 @@ async function catalog() {
         const example = TRY[d.id];
         const label = example?.q ?? (example?.point ? t("A point in Tokyo", "東京の1地点") : "");
         return `<tr>
-          <td><span class="id">${escape(d.id)}</span><span class="endpoint">${escape(d.endpoint)}</span></td>
+          <td><span class="id">${escape(d.id)}</span><span class="endpoint">${escape(d.endpoint)}</span>${d.count != null ? `<span class="count">${escape(countLabel(d.count))}</span>` : ""}</td>
           <td>${escape(lang() === "ja" ? ABOUT_JA[d.id] ?? d.about : d.about)}</td>
           <td>${example ? `<button type="button" class="try" data-id="${escape(d.id)}">${escape(label)}</button>` : ""}</td>
           <td class="download">${downloads(d)}</td>

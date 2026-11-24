@@ -887,6 +887,7 @@ URLs, and the credits the files carry.
       "sources": ["jp-abr"],
       "updates": "weekly when the Address Base Registry changes",
       "built": "2026-11-20",
+      "count": 727390,
       "manifest": "/files/jp-address/manifest.json",
       "generation": 2,
       "tokenizer": "ja-address",
@@ -912,7 +913,11 @@ past what the file keys finds its town), then the `fuzzy` file's `search`,
 whose options are on that file's entry as mokuji's `search()` takes them;
 or `reverse-geohash` (mokuji's `locate`). `payload` is how a result's
 payload reads. `built` is the date of the folder the manifest points
-into, or `null` for a collection not yet laid out that way.
+into, or `null` for a collection not yet laid out that way. `count` is how
+many entries the served build has: places, POIs, postal codes' rows, towns
+or census areas, from the build's `sources.lock.json` beside its files
+(`counts.kept`) or the segments' documents where each is one entry; `null`
+when neither says.
 
 `id` is `places`, `jp-pois`, `jp-postal`,
 `jp-address` or `jp-reverse`. `role` is what the file is to its manifest: a `segment`, with
