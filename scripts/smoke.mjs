@@ -97,6 +97,15 @@ await check("jp-reverse, Tokyo Tower", `/v1/jp-reverse?lat=35.658581&lon=139.745
   b.results.map((r) => r.address).join() === "東京都港区芝公園4丁目" && b.results[0].municipality_code === "13103"
     ? null : JSON.stringify(b.results)
 ));
+await check("places, its own endpoint", `/v1/places?q=tokyo&lang=en`, json((b) =>
+  b.results[0]?.name === "Tokyo" ? null : `first result ${JSON.stringify(b.results[0]?.name)}`
+));
+await check("jp-pois, its own endpoint", `/v1/jp-pois?q=${q("羽田空港")}`, json((b) =>
+  b.results[0]?.name === "東京国際空港" ? null : `first result ${JSON.stringify(b.results[0]?.name)}`
+));
+await check("search, several at once", `/v1/search?q=${q("東京")}&limit=2`, json((b) =>
+  ["places", "jp-pois", "jp-address"].every((id) => b.sections?.[id]?.status === 200) ? null : JSON.stringify(Object.keys(b.sections ?? {}))
+));
 await check("jp-reverse, at sea", `/v1/jp-reverse?lat=35.62&lon=139.83`, json((b) =>
   b.results.length === 0 ? null : JSON.stringify(b.results)
 ));
@@ -107,7 +116,7 @@ let catalog = null;
 await check("datasets", "/v1/datasets", json((b) => {
   catalog = b.datasets;
   const ids = b.datasets.map((d) => d.id).join(",");
-  return ids === "places,pois,jp-postal,jp-address,jp-reverse" ? null : `datasets ${ids}`;
+  return ids === "places,jp-pois,jp-postal,jp-address,jp-reverse" ? null : `datasets ${ids}`;
 }));
 for (const d of catalog ?? []) {
   await check(`${d.id} manifest`, d.manifest, async (res) => {
