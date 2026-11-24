@@ -95,7 +95,8 @@
           <article class="card">
             <h3><span lang="en">Call the API</span><span lang="ja">API を呼ぶ</span></h3>
             <p><span lang="en">Free, with no key or sign-up. One endpoint for each dataset, and one to ask several at once.</span><span lang="ja">無料で、キーも登録も要りません。データセットごとのエンドポイントと、まとめて引ける <code>/v1/search</code>。</span></p>
-            <pre><code>curl "https://places.reearth.land/v1/jp-address?q=東京都千代田区丸の内1-9-1"</code></pre>
+            <pre><code>curl -G https://places.reearth.land/v1/jp-address \
+  --data-urlencode "q=東京都千代田区丸の内1-9-1"</code></pre>
           </article>
           <article class="card">
             <h3><span lang="en">Read the files in the browser</span><span lang="ja">ブラウザから直接読む</span></h3>
