@@ -100,7 +100,7 @@
           </article>
           <article class="card">
             <h3><span lang="en">Read the files in the browser</span><span lang="ja">ブラウザから直接読む</span></h3>
-            <p><span lang="en">Every dataset is a set of Mokuji files. A page reads only the parts a query needs, by HTTP range requests, with no server of yours.</span><span lang="ja">データセットはどれも Mokuji のファイルです。ページは検索に要る部分だけを Range リクエストで読みます。自分のサーバーは要りません。</span></p>
+            <p><span lang="en">Every dataset is a set of <a href="https://reearth.github.io/mokuji/">Mokuji</a> files. A page reads only the parts a query needs, by HTTP range requests, with no server of yours.</span><span lang="ja">データセットはどれも <a href="https://reearth.github.io/mokuji/ja/">Mokuji</a> のファイルです。ページは検索に要る部分だけを Range リクエストで読みます。自分のサーバーは要りません。</span></p>
             <pre><code>import { MokujiIndex, lookupPrefix } from "mokuji";
 const town = await MokujiIndex.open(fileUrl);
 await lookupPrefix(town, town.normalize(q), 5);</code></pre>
