@@ -23,6 +23,7 @@
   },
   "packageManager": "pnpm@10.5.0",
   "dependencies": {
-    "mokuji": "0.1.0"
+    "mokuji": "0.1.0",
+    "@reearth/places": "workspace:*"
   }
 }

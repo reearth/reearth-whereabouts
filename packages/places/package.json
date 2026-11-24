@@ -1,0 +1,19 @@
+{
+  "name": "@reearth/places",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Query Re:Earth Places' mokuji files — place names, Japan's POIs, postal codes, addresses and 町丁目 — over HTTP range requests or from local files, in a browser, a worker or Node",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js",
+    "./jp": "./src/jp.js",
+    "./complete": "./src/complete.js",
+    "./geohash": "./src/geohash.js",
+    "./reverse": "./src/reverse.js",
+    "./open": "./src/open.js"
+  },
+  "dependencies": {
+    "mokuji": "0.1.0"
+  }
+}

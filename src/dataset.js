@@ -16,9 +16,22 @@
 
 import { MokujiCollection, MokujiIndex } from "mokuji";
 import { als, forgetHeads, head, keep, readRange, remember } from "./read.js";
-import { segmentsByCountry, soloFrom } from "./complete.js";
+import { segmentsByCountry, soloFrom } from "@reearth/places/complete";
+import { credits, nearFile as nearFileOf, poiCredits } from "@reearth/places/open";
 
-export { complete, displayName, parsePlace, POI_COLUMNS } from "./complete.js";
+export { credits, poiCredits };
+
+/** A near file as complete() reads it (@reearth/places nearFile), its
+ * metadata's faults an error of the dataset's. */
+export function nearFile(file, country) {
+  try {
+    return nearFileOf(file, country);
+  } catch (e) {
+    throw new DatasetError(503, e.message);
+  }
+}
+
+export { complete, displayName, parsePlace, POI_COLUMNS } from "@reearth/places/complete";
 
 const MANIFEST_TTL_MS = 60_000;
 
@@ -285,18 +298,6 @@ function nearFiles(env, manifestKey, listed, tokenizer) {
   };
 }
 
-/** A near file as complete() reads it: the precisions its terms are keyed
- * at and the separator between cell and name, from its own metadata, as the
- * reverse-geocoding demo of mokuji records its precisions. */
-export function nearFile(file, country) {
-  const attrs = file.collection.segments[0].meta?.attrs ?? {};
-  const precisions = String(attrs.near_precisions ?? "").split(",").filter(Boolean).map(Number);
-  if (!precisions.length || precisions.some((p) => !Number.isInteger(p) || p < 1 || p > 12)) {
-    throw new DatasetError(503, `${file.path} does not say which geohash precisions it is keyed at`);
-  }
-  return { ...file, country, precisions, separator: attrs.near_separator || ":" };
-}
-
 /** One file as a collection of one, so both paths answer the same way. */
 export async function fileDataset(env, key) {
   const found = await openIndex(env, key);
@@ -310,41 +311,4 @@ export async function fileDataset(env, key) {
     segmentFor: new Map(),
     collection: new MokujiCollection({ segments: [{ path: key }] }, [found.index]),
   };
-}
-
-export function credits(dataset) {
-  const { segments } = dataset.collection;
-  return {
-    attribution: [...new Set(segments.map((s) => s.attribution).filter(Boolean))],
-    license: [...new Set(segments.map((s) => s.license).filter(Boolean))],
-  };
-}
-
-/**
- * The credits of the POIs returned, not of the whole file. A POI file
- * (pipeline/pois.py) gathers datasets under licenses of their own, and each
- * result carries the codes of the datasets it came from; the file's metadata
- * (`attrs`, SPEC.md §6) has each code's credit and license, as
- * `attribution.<code>` and `license.<code>`. Code `o`, Overture itself, is
- * in the codes of every Overture record and comes first; from pois-v6 a
- * result can be another source's (`n`, 国土数値情報's stations) and carry
- * no `o`, and an answer of such results alone does not credit Overture. A
- * file without codes answers with its own credits, all of them.
- */
-export function poiCredits(dataset, places) {
-  const attrs = Object.assign({}, ...dataset.collection.segments.map((s) => s.meta?.attrs ?? {}));
-  if (!Object.keys(attrs).some((k) => k.startsWith("attribution."))) return credits(dataset);
-  const seen = new Set();
-  for (const p of places) for (const c of p.codes ?? "") seen.add(c);
-  // Overture's first, then as the results' codes list them: a record's
-  // codes are in its source's order (pipeline/pois.py, N02 before S12 and
-  // N03), since a file's metadata keeps no order of its own.
-  const codes = [...seen].sort((a, b) => (b === "o") - (a === "o"));
-  const attribution = [];
-  const license = [];
-  for (const c of codes) {
-    if (attrs[`attribution.${c}`]) attribution.push(attrs[`attribution.${c}`]);
-    if (attrs[`license.${c}`]) license.push(attrs[`license.${c}`]);
-  }
-  return { attribution: [...new Set(attribution)], license: [...new Set(license)] };
 }

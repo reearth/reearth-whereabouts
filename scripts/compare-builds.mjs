@@ -12,7 +12,7 @@ import { open, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { complete, nearFile } from "../src/dataset.js";
-import { parsePlace, segmentsByCountry, soloFrom } from "../src/complete.js";
+import { parsePlace, segmentsByCountry, soloFrom } from "@reearth/places/complete";
 import { MokujiCollection, MokujiIndex } from "mokuji";
 
 const main = import.meta.url === `file://${process.argv[1]}`;

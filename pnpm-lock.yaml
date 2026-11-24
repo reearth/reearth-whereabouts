@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@reearth/places':
+        specifier: workspace:*
+        version: link:packages/places
       mokuji:
         specifier: 0.1.0
         version: 0.1.0
@@ -21,6 +24,12 @@ importers:
       wrangler:
         specifier: '4'
         version: 4.144.0
+
+  packages/places:
+    dependencies:
+      mokuji:
+        specifier: 0.1.0
+        version: 0.1.0
 
 packages:
 

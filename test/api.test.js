@@ -3,11 +3,11 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.js";
 import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.js";
-import { expandId, nearCovers, nearKeys, spreadStations } from "../src/complete.js";
-import { cellSize, cellsAround, encode } from "../src/geohash.js";
+import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/places/complete";
+import { cellSize, cellsAround, encode } from "@reearth/places/geohash";
 import { recordDemand, recordedPrefix } from "../src/demand.js";
 import { als, CHUNK, parseRange, remember } from "../src/read.js";
-import { chomeReading, postalDigits } from "../src/jp.js";
+import { chomeReading, postalDigits } from "@reearth/places/jp";
 
 // Three chunks and a bit, with every byte telling where it is.
 const BLOB_SIZE = 3 * CHUNK + 1234;
@@ -1160,7 +1160,7 @@ describe("/v1/jp-reverse", () => {
   });
 
   it("writes a 郡 as the registry does, and the census's names where the registry has none", async () => {
-    const { reverseResult } = await import("../src/jp.js");
+    const { reverseResult } = await import("@reearth/places/jp");
     const { jaAddress } = await import("mokuji");
     const fields = ["KEY_CODE", "PREF_NAME", "MUNICIPALITY", "S_NAME", "LINKED_ADDRESS"];
     const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json();

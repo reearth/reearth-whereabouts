@@ -24,8 +24,8 @@ import { open, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.js";
 import { load } from "./compare-builds.mjs";
-import { metres } from "../src/geohash.js";
-import { parsePlace } from "../src/complete.js";
+import { metres } from "@reearth/places/geohash";
+import { parsePlace } from "@reearth/places/complete";
 import { MokujiIndex } from "mokuji";
 
 const { values, positionals } = parseArgs({
