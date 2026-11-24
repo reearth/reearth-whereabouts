@@ -4,7 +4,7 @@
 // results compared with what is expected. A failure stops the monthly
 // update (.github/workflows/update-jp-pois.yml) before anything is uploaded.
 //
-//   node scripts/check-pois.mjs build/pois/manifest.json [scripts/pois-expect.json]
+//   node scripts/check-pois.mjs build/jp-pois/manifest.json [scripts/pois-expect.json]
 //
 // An entry has `q`, optionally `near` ([lat, lon]), and `first` (the first
 // result's name) or `top` (the first names, each the one given, in order).

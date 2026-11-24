@@ -1135,7 +1135,7 @@ places/<date>/iata.mokuji            airport codes, listed under places_codes
 places/<date>/JP.mokuji              Japan alone, for measurement with file=
 places/<date>/countries/XX.mokuji    one file per country, for prefer=
 places/<date>/sources.lock.json, attribution.json  what the build read, and its credits
-jp-pois/manifest.json      Japan's POIs, JP_POIS_MANIFEST (/v1/jp-pois, and types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (pois/ until 2026-11-24)
+jp-pois/manifest.json      Japan's POIs, JP_POIS_MANIFEST (/v1/jp-pois, and types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (pois/, deleted, until 2026-11-24)
 jp-pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
 jp-pois/<date>/JP.near.mokuji the near index for near=, 410 MiB
 jp-pois/<date>/manifest.json  the build's own manifest; previous-manifest.json, the one it replaced
