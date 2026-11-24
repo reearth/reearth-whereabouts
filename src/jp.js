@@ -13,7 +13,7 @@
 
 import { credits, DatasetError, loadManifest, manifestDataset, openListed } from "./dataset.js";
 import { als, serverTiming } from "./read.js";
-import { jaAddress } from "./vendor/mokuji/index.js";
+import { jaAddress } from "mokuji";
 import { fieldsOf, locate, precisionsOf, scaleOf } from "./reverse.js";
 
 const Q_MAX = 100;

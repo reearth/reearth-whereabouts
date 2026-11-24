@@ -14,7 +14,7 @@
 // once, their sizes and hashes from the manifest, which comes from the edge
 // cache.
 
-import { MokujiCollection, MokujiIndex } from "./vendor/mokuji/index.js";
+import { MokujiCollection, MokujiIndex } from "mokuji";
 import { als, forgetHeads, head, keep, readRange, remember } from "./read.js";
 import { segmentsByCountry, soloFrom } from "./complete.js";
 

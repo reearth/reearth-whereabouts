@@ -21,5 +21,8 @@
       "workerd"
     ]
   },
-  "packageManager": "pnpm@10.5.0"
+  "packageManager": "pnpm@10.5.0",
+  "dependencies": {
+    "mokuji": "0.1.0"
+  }
 }

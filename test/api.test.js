@@ -1161,7 +1161,7 @@ describe("/v1/jp-reverse", () => {
 
   it("writes a 郡 as the registry does, and the census's names where the registry has none", async () => {
     const { reverseResult } = await import("../src/jp.js");
-    const { jaAddress } = await import("../src/vendor/mokuji/index.js");
+    const { jaAddress } = await import("mokuji");
     const fields = ["KEY_CODE", "PREF_NAME", "MUNICIPALITY", "S_NAME", "LINKED_ADDRESS"];
     const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json();
     expect(matsumae.results[0]).toMatchObject({

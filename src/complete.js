@@ -34,7 +34,7 @@
 // at once, beside them, and only exact documents it did not cover cost a
 // payload read after.
 
-import { MokujiCollection } from "./vendor/mokuji/index.js";
+import { MokujiCollection } from "mokuji";
 import { cellsAround, metres } from "./geohash.js";
 
 const CODE = /^[A-Za-z]{3}$/;

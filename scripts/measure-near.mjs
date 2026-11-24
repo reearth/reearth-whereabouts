@@ -26,7 +26,7 @@ import { complete } from "../src/dataset.js";
 import { load } from "./compare-builds.mjs";
 import { metres } from "../src/geohash.js";
 import { parsePlace } from "../src/complete.js";
-import { MokujiIndex } from "../src/vendor/mokuji/index.js";
+import { MokujiIndex } from "mokuji";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,

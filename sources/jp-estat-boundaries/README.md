@@ -57,8 +57,8 @@ every prefecture.
    `geometry=delta-int-1e5` and the payload's fields in the metadata.
 
 Both scripts are mokuji's demo/reverse at 51b710c, `link.py` normalizing
-the registry's addresses with this repository's mokuji.js
-(`src/vendor/mokuji`); from the inputs `jp-reverse-v2` was built from (the
+the registry's addresses with the mokuji package
+(`node_modules/mokuji`); from the inputs `jp-reverse-v2` was built from (the
 same boundaries, the registry of 2026-11-15) their `links.tsv` and national
 corpus are byte for byte the same.
 

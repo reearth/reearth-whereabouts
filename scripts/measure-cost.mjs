@@ -22,7 +22,7 @@ import { open, readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.js";
 import { legacy, load } from "./compare-builds.mjs";
-import { MokujiIndex } from "../src/vendor/mokuji/index.js";
+import { MokujiIndex } from "mokuji";
 
 const CHUNK = 64 * 1024;
 const DELAY = 20;

@@ -869,7 +869,7 @@ COVER_PRECISION = 3
 def name_list(name):
     """A name as the name-list tokenizer normalizes it (TOKENIZERS.md):
     NFKC, the default lowercase mapping, White_Space runs as one space,
-    stripped. What src/vendor/mokuji's nameList does to a query."""
+    stripped. What mokuji.js's nameList does to a query."""
     return _WHITE_SPACE.sub(" ", unicodedata.normalize("NFKC", name).lower()).strip(" ")
 
 

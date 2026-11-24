@@ -16,9 +16,8 @@
 //   GET /v1/jp-reverse        the 町丁目 holding a point (jp.js, reverse.js)
 //   POST /v1/_warm            fills the chunk cache (warm.js); off by default
 //
-// src/vendor/mokuji/ is js/dist/ of @reearth/mokuji from the mokuji repository
-// at 8ee1e9b, kept verbatim. It is vendored rather than a git dependency
-// because the mokuji repository is private for now.
+// The reader is the mokuji package (npm, reearth/mokuji's js/), pinned in
+// package.json.
 
 import {
   complete,

@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { complete, nearFile } from "../src/dataset.js";
 import { parsePlace, segmentsByCountry, soloFrom } from "../src/complete.js";
-import { MokujiCollection, MokujiIndex } from "../src/vendor/mokuji/index.js";
+import { MokujiCollection, MokujiIndex } from "mokuji";
 
 const main = import.meta.url === `file://${process.argv[1]}`;
 const { values, positionals } = main ? parseArgs({

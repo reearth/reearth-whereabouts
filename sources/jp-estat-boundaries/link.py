@@ -3,7 +3,8 @@
 
 Copied from mokuji's demo/reverse/link.py at 51b710c (pipeline/jp.py runs it
 for the jp-reverse file); the one change is that the registry's addresses
-are normalized by this repository's copy of mokuji.js (src/vendor/mokuji).
+are normalized by the mokuji package this repository depends on
+(node_modules/mokuji).
 
 The town-level index in ../addresses answers an address with a point; this
 index answers a point with a polygon. To go from the one to the other — find an
@@ -50,7 +51,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from covering import contains, rings_of
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TOKENIZERS = ROOT / "src" / "vendor" / "mokuji" / "tokenizers.js"
+TOKENIZERS = ROOT / "node_modules" / "mokuji" / "dist" / "tokenizers.js"
 
 # The levels the town index joins into one address (../addresses/abr.py).
 TOWN_LEVELS = ["pref", "county", "city", "ward", "oaza_cho", "chome", "koaza"]
