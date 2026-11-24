@@ -277,6 +277,9 @@ def tier_node(record):
     path = category_path(record)
     if not path:
         return "unknown", None
+    # A facilities source's record it names a landmark (as_facility).
+    if record.get("landmark"):
+        return "landmark", path[-1]
     for name, nodes in (("landmark", LANDMARK), ("facility", FACILITY)):
         hits = [n for n in path if n in nodes]
         if hits:
@@ -663,17 +666,30 @@ FACILITY_KINDS = {
     "P29-16014": _SCHOOL,                            # 義務教育学校
     "P29-16015": _SPECIALTY,                         # 各種学校
     "P29-16016": _SPECIALTY + ["vocational_and_technical_school"],  # 専修学校
+    "S.AIRP": ["travel_and_transportation", "air_transport_facility_or_service", "airport"],  # GeoNames' airports
     "P05-1": _TOWN_HALL,                             # 本庁
     "P05-2": _TOWN_HALL,                             # 支所・出張所・連絡所
     "P05-3": ["community_and_government", "government_office"],     # その他の行政サービス施設
     "P05-4": _COMMUNITY,                             # 公立公民館
     "P05-5": _COMMUNITY,                             # 集会施設
 }
+# Kinds of a facilities source that are landmarks, whatever their Overture
+# node's tier: a city's, ward's, town's or village's own office (本庁), the
+# place 札幌市役所 means, against a facility at 1,400 that a misfiled landmark
+# of its name (札幌市役所観光文化局スポーツ部東区体育館 as an amusement park,
+# Overture 2026-11-18.0) kept from coming first as an exact match.
+FACILITY_LANDMARKS = {"P05-1"}
+_JA = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 # As sure of a facility as of a station (STATION_CONFIDENCE): the authority
 # that lists it says it is there.
 FACILITY_CONFIDENCE = 0.9
 # Another source's record of a facility's name within this is that facility.
 FACILITY_KM = 1.0
+# Kinds whose every place a facilities source has, so that a record of one's
+# name far from all of them is a misplaced copy, lowered as a station's is:
+# airports (GeoNames has Japan's 133). Not schools or halls, whose names
+# repeat from town to town in places a source may lack.
+FACILITY_COPIES = {"airport"}
 
 
 def as_facility(record):
@@ -682,7 +698,24 @@ def as_facility(record):
     path = FACILITY_KINDS.get(record.get("category"))
     if path is None:
         sys.exit(f"{record['id']}: no Overture category for {record.get('category')!r} (FACILITY_KINDS)")
-    return {**record, "category": path[-1], "category_path": path, "confidence": FACILITY_CONFIDENCE}
+    out = {**record, "category": path[-1], "category_path": path, "confidence": FACILITY_CONFIDENCE}
+    if record.get("category") in FACILITY_LANDMARKS:
+        out["landmark"] = True
+    # GeoNames names a Japanese airport in English (Tokyo International
+    # Airport); it is shown by its first Japanese name in kanji or kana
+    # (東京国際空港), and found by all of them (羽田空港).
+    if not _JA.search(record["name"]):
+        ja = next((n["name"] for n in record["names"] if n.get("lang") == "ja" and _JA.search(n["name"])), None)
+        if ja:
+            out["name"] = ja
+    # An international airport is also called without 国際: 成田国際空港 is
+    # 成田空港 and 関西国際空港 関西空港.
+    if path[-1] == "airport":
+        have = {n["name"] for n in record["names"]}
+        short = [{"name": n["name"].replace("国際空港", "空港"), "lang": "ja"} for n in record["names"]
+                 if n.get("lang") == "ja" and n["name"].endswith("国際空港") and n["name"].replace("国際空港", "空港") not in have]
+        out["names"] = record["names"] + short
+    return out
 
 
 class Facilities:
@@ -695,14 +728,30 @@ class Facilities:
 
     def __init__(self, records):
         self.points = {}
+        # The names of the kinds whose every place the facilities have
+        # (FACILITY_COPIES), for a record far from all of them to be a copy.
+        self.complete = set()
         for r in records:
             # Every name: Overture's 麻布小学校 is P29's 港区立麻布小学校.
             for name in {fold(n["name"]) for n in r["names"]}:
                 self.points.setdefault((r["country"], name), []).append((r["lat"], r["lon"]))
+                if r.get("category") in FACILITY_COPIES:
+                    self.complete.add((r["country"], name))
 
     def check(self, record):
-        points = self.points.get((record.get("country"), fold(record["name"])))
-        return bool(points) and min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points) <= FACILITY_KM
+        """None, "same" or "copy", for a record of another source: "copy"
+        only for a name of a kind the facilities have every one of, more
+        than COPY_KM from all of them (成田空港 filed in 千歳市)."""
+        key = (record.get("country"), fold(record["name"]))
+        points = self.points.get(key)
+        if not points:
+            return None
+        d = min(km(record["lat"], record["lon"], lat, lon) for lat, lon in points)
+        if d <= FACILITY_KM:
+            return "same"
+        if d > COPY_KM and key in self.complete:
+            return "copy"
+        return None
 
 
 # A supplements source's kinds (厚生労働省's 業態, free text each
@@ -934,6 +983,8 @@ def build(definition, args, binary, mokuji_info, sources):
     if station_source and station_source not in datasets_of:
         sys.exit(f"stations: {station_source} is not one of the index's sources")
     facility_sources = set(definition.get("facilities", []))
+    # Sources read for some of their categories alone (GeoNames' airports).
+    source_categories = {sid: set(cats) for sid, cats in definition.get("source_categories", {}).items()}
     if unknown := facility_sources - datasets_of.keys():
         sys.exit(f"facilities: {sorted(unknown)} not among the index's sources")
     supplement_sources = definition.get("supplements", [])
@@ -967,10 +1018,17 @@ def build(definition, args, binary, mokuji_info, sources):
         for s in sources:
             turn = (as_station if s["id"] == station_source else as_facility if s["id"] in facility_sources
                     else as_supplement if s["id"] in supplement_sources else None)
+            only = source_categories.get(s["id"])
             for record in read_records(records_paths[s["id"]]):
+                if only is not None and record.get("category") not in only:
+                    continue
                 yield s["id"], (turn(record) if turn else record)
 
     def record_codes(sid, record):
+        # A source of one dataset whose records name none (GeoNames) is credited by it.
+        if not record.get("sources") and len(datasets_of[sid]) == 1:
+            d = next(iter(datasets_of[sid].values()))
+            return d["code"]
         return codes(record, datasets_of[sid])
 
     def kept(record):
@@ -997,7 +1055,9 @@ def build(definition, args, binary, mokuji_info, sources):
     facilities = None
     if facility_sources:
         facilities = Facilities(as_facility(r) for sid in sorted(facility_sources)
-                                for r in read_records(records_paths[sid]) if kept(as_facility(r)))
+                                for r in read_records(records_paths[sid])
+                                if (sid not in source_categories or r.get("category") in source_categories[sid])
+                                and kept(as_facility(r)))
     station_checks = {}
     # The other sources' names, filled in pass 1 before the supplements,
     # which come last, are checked against them.
@@ -1023,9 +1083,11 @@ def build(definition, args, binary, mokuji_info, sources):
                     continue
             else:
                 supplements.add(record)
-        if facilities is not None and sid not in authorities and facilities.check(record):
-            station_checks[seq] = "facility"
-            continue
+        if facilities is not None and sid not in authorities and (fcheck := facilities.check(record)):
+            if fcheck == "same":
+                station_checks[seq] = "facility"
+                continue
+            station_checks[seq] = "copy"
         code = record_codes(sid, record)
         if dedupe:
             key = hash(dedupe_key(record))
