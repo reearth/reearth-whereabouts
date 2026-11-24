@@ -225,7 +225,7 @@ export const NEAR_FAR_SCALE_M = 1_000_000;
 // quarter of it the point is in (NEAR_RING 2; geohash.ts cellsAround), each
 // for its first NEAR_PER_CELL documents. That reaches at least half a cell
 // in every direction, and found as much as the cell and all eight around it
-// (ring 3) over the test set of README "Near a point", in 8 lookups rather
+// (ring 3) over the test set of docs/api.md "Near a point", in 8 lookups rather
 // than 18 and 43 range reads a keystroke rather than 71.
 export const NEAR_RING = 2;
 export const NEAR_PER_CELL = 10;

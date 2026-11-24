@@ -275,7 +275,7 @@ export function parseAutocomplete(params: URLSearchParams): AutocompleteInput | 
     types = TYPES.filter((t) => asked.has(t));
   }
 
-  // A point to complete POIs near (README, "Near a point"): what is close
+  // A point to complete POIs near (docs/api.md, "Near a point"): what is close
   // ranks higher, and every result says how far it is. Taken as the centre
   // of its geohash cell of NEAR_QUANTUM characters (about 150 m by 150 m),
   // so that the answer cache keys a cell, not a point.

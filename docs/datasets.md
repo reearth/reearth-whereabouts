@@ -9,8 +9,8 @@ built pois-v1 to pois-v6 ([POI indexes](#poi-indexes)); pois-v6 adds
 with their municipalities (N03) ([Stations](#stations)). pois-v6 is
 served, and pois-v5 kept. Japan's postal codes and addresses are served too, built
 from `sources/jp-postal` and `sources/jp-abr` by `pipeline/jp.py` rather than
-as indexes of records (README.md, "Japan"), and the POIs, postal codes and
-addresses are rebuilt weekly when their sources change (README.md, "Monthly
+as indexes of records (operations.md, "Japan"), and the POIs, postal codes and
+addresses are rebuilt weekly when their sources change (operations.md, "Monthly
 POIs, postal codes and addresses"). The other sources in [First sources](#first-sources)
 are still proposals.
 
@@ -269,7 +269,7 @@ builds a small mokuji file of its own from the records' `codes.iata`:
   exactly three ASCII letters. One manifest still switches everything at once.
 
 In v1 the file has 9,747 airports under 9,633 codes and is 410 KB. How the
-Worker places the one airport it shows is in the README.
+Worker places the one airport it shows is in api.md.
 
 ### The planet
 
@@ -308,12 +308,12 @@ otherwise. It answered 1,298 of the 2,776 partly typed names and 208 of the
 1,000 famous names typed whole: a long or whole name has few matches among
 the best-known places. The rest paid the head's reads and then every
 shard's, two round trips more, so latency got worse while reads fell less
-than the planet's (README, [Queries about no place](../README.md#queries-about-no-place)).
+than the planet's ([Queries about no place](api.md#queries-about-no-place)).
 
 ### Country files
 
-`prefer=JP` ranks places in Japan higher (README, [Preferring
-countries](../README.md#preferring-countries)). That needs two things the
+`prefer=JP` ranks places in Japan higher ([Preferring
+countries](api.md#preferring-countries)). That needs two things the
 shards and the planet do not give: Japan's best places for a prefix even
 when none is among the world's first, and which places are in Japan at all,
 since the shards' payload has no country. With `"country_files": true` the
@@ -373,7 +373,7 @@ neither colloquial nor historic, transliterations included, and ranks as
 Worker orders exact, prefix and code matches at query time (an exact match
 goes first only with half the rank of the best prefix match and, for ASCII,
 from four characters; always first changed 848 of 2,776 benchmark top results,
-this way 20) is in the README, under `/v1/autocomplete`. The corpus line is:
+this way 20) is in api.md, under `/v1/autocomplete`. The corpus line is:
 
 ```
 names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ rank ⇥ id ⇥ labels
@@ -474,7 +474,7 @@ show, the display name, mostly English or romanized: `東京タ` listed "Tokyo
 Tower". From v2 the payload's last column holds the place's name in each of
 `policy.LABEL_LANGS`, as `lang:name` pairs separated by U+001F (`ja:東京タワー`
 U+001F `en:`), and the API shows the one asked for
-(README, `lang=`). `lang:` with nothing after it means the display name is
+(api.md, `lang=`). `lang:` with nothing after it means the display name is
 that name, so it is not written twice. A place with no name in a language
 has no pair for it, and the reader shows the display name.
 
@@ -573,7 +573,7 @@ convenience stores. `indexes/jp-pois.json`:
 `"payload": "poi"` hands the build to `pipeline/pois.py`, which writes one
 file per country (`"shard": "country"`) with that country as its region, and
 a manifest of its own, `build/pois-vN/manifest.json`, which the Worker reads
-as `JP_POIS_MANIFEST` (README, [POIs](../README.md#pois)). A manifest of its own
+as `JP_POIS_MANIFEST` ([POIs](api.md#pois)). A manifest of its own
 rather than a key in the places manifest, so that POIs are versioned apart:
 Overture releases monthly, GeoNames changes daily and is rebuilt when the
 ranking changes, and neither should need the other rebuilt. It is a plain
@@ -651,7 +651,7 @@ longest first.
 
 - **Not inside a run of one script**: 渚西保育所 is not found by `西保育所`,
   nor 新宿御苑 by `御苑`. That would take a bigram index, as the address
-  search has (README, "/v1/jp-address"), several times the size.
+  search has (api.md, "/v1/jp-address"), several times the size.
 - **Some tails are no words**: okurigana start one (食べ放題 gives べ放題),
   and a parenthesis (（株）はたらこらぼ gives 株)はたらこらぼ). They cost
   space and match little.
@@ -666,8 +666,8 @@ longest first.
 - **What it costs**: 3,108,417 tails, and 1,488,844 records that had no
   other names get a second document, whose payload is the first one's
   again. `JP.mokuji` grows from 198 to 316 MiB and `JP.near.mokuji` from 239
-  to 380 MiB, both past Wrangler's 300 MiB per object (README, "Data", for
-  the upload). Over README's 89 keystrokes (`scripts/measure-cost.ts
+  to 380 MiB, both past Wrangler's 300 MiB per object (operations.md, "Data", for
+  the upload). Over api.md's 89 keystrokes (`scripts/measure-cost.ts
   --spread-stations`), 21.7 range reads a keystroke against 15.6, as a
   prefix now matches more documents, in 2.9 round trips against 2.8. Over
   the near test set (`scripts/measure-near.ts`) the first result is within
@@ -707,7 +707,7 @@ Foursquare's. The same rules match 7,790 of the 63,199 records filed as
 by the bank or the shop alone, セブン銀行, PUDOステーション's host shops), so
 they read the names the way the categories mean them.
 
-Over README "Near a point"'s 140 pairs (`scripts/measure-near.ts`), pois-v5
+Over api.md "Near a point"'s 140 pairs (`scripts/measure-near.ts`), pois-v5
 changes the first ten of 5, all `セブン`: in Shibuya, Kyoto, Hiroshima and
 Tenjin the ATM booths among them are replaced by stores (Kyoto's first
 result was one, セブン銀行ATM エディオン 京都四条河原町店 共同出張所, 157 m,
@@ -1083,7 +1083,7 @@ reads at the mean (p99 39), against 10.7 (p99 21), in the same round trips
 fourth was the minor historic site 上野, 1,075, rather than 上野城). The
 reads are of 64 KiB chunks, which the edge cache keeps.
 
-`near=` is unchanged over README "Near a point"'s 140 pairs
+`near=` is unchanged over api.md "Near a point"'s 140 pairs
 (`scripts/measure-near.ts --spread-stations`: 113 first results within
 2 km and 68 nearest first, as with pois-v5, and 127 nearest in the first
 ten, against 125). Of the ten famous places, 9 are first, against 8.
@@ -1250,7 +1250,7 @@ cells terms:
   keyed by the cell the POI is in at each precision:
   `xn76f:セブン-イレブン 渋谷店` and `xn76fg:セブン-イレブン 渋谷店`. A reader
   completes `<cell>:<what was typed>` for the cells around a point
-  (README, [Near a point](../README.md#near-a-point)).
+  ([Near a point](api.md#near-a-point)).
 - Documents are numbered by the coarsest cell, then by rank, highest first.
   A term is one cell's, so its postings are still in rank order and a
   completion list is still the cell's best; a cell of the finer precision
@@ -1306,7 +1306,7 @@ No change to mokuji or its reader is needed: a key is a prefix like any
 other, looked up with `MokujiCollection.liveIn`.
 
 **Choosing the cells.** Built from the same records as pois-v3 with each
-choice of precisions, and queried as README "Near a point" describes, over
+choice of precisions, and queried as api.md "Near a point" describes, over
 its 140 pairs of place and prefix (`scripts/measure-near.ts`); "quarter" is
 a cell and the three beside the point's quarter of it, "around" a cell and
 the eight around it:
@@ -1389,7 +1389,7 @@ needs no Foursquare NOTICE. So:
   returns, Overture's first, and their licenses (`src/dataset.ts`,
   `poiCredits`). Every Overture record has `o`; from pois-v6 a station of
   N02 has `n` (and `j`), and an answer of stations alone carries
-  国土数値情報's credits and not Overture's. Foursquare's credit names its NOTICE, which the README
+  国土数値情報's credits and not Overture's. Foursquare's credit names its NOTICE, which api.md
   links as Foursquare asks of an API.
 
 SPEC.md §6 suggests keeping sources that are credited differently in separate
@@ -1478,7 +1478,7 @@ out as one of them; `JP.mokuji` 334,671,967 bytes, `JP.near.mokuji`
 407,615,362 bytes. Before that it was rebuilt a second time, with the tails of names
 ("Names from the middle"): 5:17, 3,108,417 tails, 4,323,915 documents in
 `JP.mokuji`, 331,078,455 bytes; `JP.near.mokuji` 12,090,344 terms,
-398,689,853 bytes. Before that, it was rebuilt in place (README, "Data"),
+398,689,853 bytes. Before that, it was rebuilt in place (operations.md, "Data"),
 from the same records,
 leaving out Overture's station records named with notes, a line or an
 operator (`loose_station_names`), on 2026-11-21: 3:43
@@ -1493,7 +1493,7 @@ the station (岡本駅 (Okamoto sta.) (HK11), 志津駅 (Shizu Sta.) (KS32),
 ## What a build publishes
 
 Each build lives under its own prefix in the `reearth-places` bucket, and
-one no reader relies on yet may be rebuilt in place (README, "Data"):
+one no reader relies on yet may be rebuilt in place (operations.md, "Data"):
 
 ```
 v<N>/

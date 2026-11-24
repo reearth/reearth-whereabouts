@@ -84,7 +84,7 @@ const POSITION_FROM: readonly PositionFrom[] = ["self", "oaza_cho", "municipalit
 // b at its usual 0.75, and the municipality column as a prior. Against no
 // length normalization, b 0.75 ranks a municipality typed alone (和光市)
 // above the towns that repeat its name, 99.3% of 1,912 against 64.1%, and
-// leaves recall of damaged addresses as it was (README.md, "/v1/jp-address").
+// leaves recall of damaged addresses as it was (docs/api.md, "/v1/jp-address").
 export const FUZZY = { any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" } satisfies SearchOptions;
 
 /** The digits of a postal code as typed (`100-0001`, `〒１００－０００１`), or

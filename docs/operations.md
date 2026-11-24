@@ -1,0 +1,237 @@
+# Running and publishing
+
+Running the Worker locally, the data in the bucket and how a collection is
+rebuilt and published, and deploying. How each dataset is built from its
+sources is in [datasets.md](datasets.md).
+
+## Running locally
+
+```sh
+pnpm install
+pnpm seed:local        # test fixtures into the local bucket, under fixtures/
+pnpm dev --var PLACES_MANIFEST:fixtures/manifest.json --var WARM_SECRET:dev
+curl 'http://localhost:8787/v1/autocomplete?q=lon&limit=3'
+```
+
+To serve the real shards locally, point `SHARDS` at a directory holding them
+(the mokuji repository's `tmp/shards`); this puts `data/v0/manifest.json` and
+every shard it names, and `JP.mokuji`, under `v0/` in the local bucket:
+
+```sh
+SHARDS=../mokuji/tmp/shards pnpm seed:local
+pnpm dev
+```
+
+To serve a build from `pipeline/build.py` instead, point `BUILD` at it; this
+puts its `manifest.json` and every segment in it under `v1/` (the directory's
+name):
+
+```sh
+BUILD=build/v1 pnpm seed:local
+pnpm dev --var PLACES_MANIFEST:v1/manifest.json
+```
+
+`pnpm test` runs the tests in the Workers runtime
+(`@cloudflare/vitest-pool-workers`) against two small shards in
+`test/fixtures`, which `test/fixtures/build.sh` rebuilds with the mokuji CLI.
+
+The Worker, `packages/places` and the scripts are TypeScript, run as they
+are: wrangler and vitest bundle them, and Node 24 or later strips the types
+of `node scripts/<name>.ts`. Imports name the `.ts` files and only syntax
+that erases is used (`tsconfig.base.json`). `pnpm typecheck` checks them
+(`tsconfig.json` for the Worker, the package and the tests against the
+Workers runtime, `scripts/tsconfig.json` for the scripts); `pnpm types`
+rewrites `worker-configuration.d.ts` after a change to `wrangler.jsonc`.
+
+## Data
+
+The bucket holds mokuji files and one manifest per dataset version:
+
+```
+places/manifest.json       the collection PLACES_MANIFEST names: segments, places_codes, places_planet and places_countries in one dated folder, with build_inputs (since 2026-11-24)
+places/<date>/planet.mokuji          every shard in one file, for queries without countries=, 546 MiB
+places/<date>/AF.mokuji … SA.mokuji  seven continent shards, each with a region
+places/<date>/iata.mokuji            airport codes, listed under places_codes
+places/<date>/JP.mokuji              Japan alone, for measurement with file=
+places/<date>/countries/XX.mokuji    one file per country, for prefer=
+places/<date>/sources.lock.json, attribution.json  what the build read, and its credits
+jp-pois/manifest.json      Japan's POIs, JP_POIS_MANIFEST (/v1/jp-pois, and types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (pois/, deleted, until 2026-11-24)
+jp-pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region
+jp-pois/<date>/JP.near.mokuji the near index for near=, 410 MiB
+jp-pois/<date>/manifest.json  the build's own manifest; previous-manifest.json, the one it replaced
+jp-pois/<date>/sources.lock.json, attribution.json  what the build read, and its credits
+jp-postal/manifest.json    the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal), into one dated folder, with build_inputs (since 2026-11-20)
+jp-postal/<date>/postal.mokuji  Japan Post's table (2026-10-30 in the first), 2.2 MB
+jp-address/manifest.json   the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy (since 2026-11-20)
+jp-address/<date>/town.mokuji   the Address Base Registry's towns and municipalities (2026-11-20 in the first), 4.7 MB
+jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 MB
+jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24)
+jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB
+```
+
+Builds are no longer numbered: each collection's manifest points into a
+dated folder, and the bucket keeps the folder served and the ones before
+it (three for the weekly collections; above), so rolling back is
+rewriting the manifest. The numbered versions before that (`v0` to `v3`,
+`pois-v1` to `-v6`, `jp-postal-v1`, `jp-address-v1` and `-v2`,
+`jp-reverse-v1` and `-v2`) were deleted by 2026-11-24.
+
+A build whose files a Worker cannot read waits for that Worker: deploy it
+first, then publish. The POI payload's eleventh column (`lines`, since the
+stations), the compact ids and `pois_near`, `pois_stations` and `cover`
+in the manifest are each read by the Workers since the commit that added
+them, and a Worker reads the builds before them as it did.
+
+Every collection is uploaded by `scripts/publish.py <collection>` (above,
+"Monthly POIs, postal codes and addresses"): with rclone, through R2's S3
+API, which takes files over Wrangler's 300 MiB (the planet is 546 MiB, the
+POIs' near file 370), the files first and the manifest last (MANIFEST.md
+§6: a manifest that names a missing file fails every query that opens
+it). `rclone.conf.example` is the remote, `r2`, without keys; with
+1Password, copy `.env.rclone.example` to `.env.rclone`, which git ignores,
+point it at the item holding an R2 API token's keys, and run under
+`op run`:
+
+```sh
+op run --env-file=.env.rclone -- python3 scripts/publish.py places --build build/places --label "$(date -u +%F)"
+```
+
+Without it, copy `rclone.conf.example` to `rclone.conf` and fill in the keys.
+
+A version that no one relies on yet can be rebuilt in place: its files
+uploaded again under their keys, and its manifest last, which lists their
+new hashes. The Worker reads a file by its hash in the manifest (How it
+reads), so it moves to the new files when it next reads the manifest,
+within two minutes. Until then the old build is answered from the chunks
+cached under its hashes, and a read that misses them fails rather than
+mixing two builds, the old manifest's sizes being no longer the files'. A version that is relied on goes under new keys, with a new
+manifest, so that a reader holding the old one is not broken, and so does a
+change of what a version lists (adding the planet, say).
+
+### Monthly POIs, postal codes and addresses
+
+The POIs are no longer versioned by hand. `.github/workflows/update-jp-pois.yml`
+runs every Monday (and by hand), and rebuilds them when what they are made
+from has changed since the build served (`scripts/publish.py jp-pois
+--changed`: Overture's latest release, the month of 厚生労働省's permits, the
+国土数値情報 files `source.json` names, the tree of `pipeline/`, `sources/`
+and `indexes/jp-pois.json`). It fetches and normalizes every source of
+`jp-pois` and GeoNames for the anchors, builds, and then:
+
+1. `scripts/check-pois.ts` asks the build the queries of
+   `scripts/pois-expect.json` (東京タワ, 新宿駅, 岡本駅, 開成高等学校,
+   たらこスパ...) and stops if a first result is not the one expected;
+2. `scripts/publish.py jp-pois` uploads the files to `jp-pois/<date>/`, never to be
+   rewritten, stops if a file is more than 15% larger or smaller than the
+   one served, then replaces `jp-pois/manifest.json`, the one object the Worker
+   re-reads (within two minutes), with the build's manifest pointed at that
+   folder, keeping the old one as `jp-pois/<date>/previous-manifest.json`;
+3. two and a half minutes later, `scripts/smoke.ts` asks production, and if
+   it fails the previous manifest is put back;
+4. dated folders beyond the three newest are deleted.
+
+The folder is the UTC date the run published on. A second run that day
+writes the same folder again, so a build found broken can be replaced the
+same day; the switch is as safe as to a new folder (files are read by their
+hashes), and the rollback is to the day before's build.
+
+A failure opens an issue. Rolling back by hand is copying a
+`previous-manifest.json`, or another folder's `manifest.json` with its paths
+prefixed by the folder, to `jp-pois/manifest.json`; no deploy is needed.
+
+The workflow runs in the `production` environment and needs its secrets
+`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 token with Object Read &
+Write on reearth-places alone, which rclone reads as
+`RCLONE_CONFIG_R2_*`). The mokuji CLI is not compiled there: a build of
+`pipeline/tools.json`'s commit for x86_64 Linux is kept in the bucket under
+`_private/tools/`, which `/files` never serves, and the job checks it
+against the hash in `tools.json`. A new pin is built and uploaded by hand:
+
+```sh
+C=$(python3 -c 'import json;print(json.load(open("pipeline/tools.json"))["mokuji"]["commit"])')
+mkdir -p /tmp/mokuji-src && git -C ../mokuji archive $C | tar -x -C /tmp/mokuji-src
+docker run --rm --platform linux/amd64 -v /tmp/mokuji-src:/src -w /src rust:1-bookworm cargo build --release -p mokuji-cli
+op run --env-file=.env.rclone -- rclone --config rclone.conf.example copyto /tmp/mokuji-src/target/release/mokuji r2:reearth-places/_private/tools/mokuji-${C:0:12}-linux-x86_64
+shasum -a 256 /tmp/mokuji-src/target/release/mokuji   # into tools.json
+```
+
+The same publish runs from a working copy:
+
+```sh
+op run --env-file=.env.rclone -- python3 scripts/publish.py jp-pois --build build/jp-pois --label "$(date -u +%F)"
+```
+
+`.github/workflows/update-jp.yml` does the same for the postal codes and
+addresses, each a job of its own on Mondays: `jp-postal` when Japan Post's
+table has a new Last-Modified, `jp-address` when the Address Base
+Registry's town master does, or when `pipeline/jp.py`, `mokuji.py`,
+`tools.json` or the source's folder changed. It fetches the source
+(`sources/jp-postal`, `sources/jp-abr`), builds with `pipeline/jp.py`, asks
+the build a few known queries (`scripts/check-jp.py`), and publishes with
+`scripts/publish.py jp-postal` or `jp-address` under `jp-postal/<date>/` and
+`jp-address/<date>/`, switching `jp-postal/manifest.json` and
+`jp-address/manifest.json` (JP_POSTAL_MANIFEST, JP_ADDRESS_MANIFEST). The
+census boundaries of `/v1/jp-reverse` change every five years and are still
+built by hand.
+
+### Japan
+
+The postal code, address and 町丁目 files are built here by
+`pipeline/jp.py`, each from its sources' corpus scripts (copied from
+mokuji's demos at a0df2ff and 51b710c, whose corpora they reproduce byte
+for byte), with JP as the manifest's region; each file records the hashes,
+URLs and dates of the tables it was built from (`mokuji info`).
+
+| Collection | Built by | From | Rebuilt |
+|---|---|---|---|
+| `jp-postal` | `pipeline/jp.py postal` | `sources/jp-postal` (Japan Post's table) | weekly by `update-jp.yml` |
+| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字) | weekly by `update-jp.yml` |
+| `jp-reverse` | `pipeline/jp.py reverse` | `sources/jp-estat-boundaries` (the 2020 census's small areas) and `sources/jp-abr` | by hand |
+
+`jp-reverse` needs GDAL (`ogr2ogr`) to fetch, and takes about ten minutes
+on a laptop (47 prefectures' coverings at once). By hand:
+
+```sh
+python3 sources/jp-abr/fetch.py --out work/jp-abr
+python3 sources/jp-estat-boundaries/fetch.py --out work/jp-estat-boundaries
+python3 pipeline/jp.py reverse --work work --out build/jp-reverse
+python3 scripts/check-jp.py reverse build/jp-reverse
+op run --env-file=.env.rclone -- python3 scripts/publish.py jp-reverse --build build/jp-reverse --label "$(date -u +%F)"
+```
+
+The place names are published the same way (`scripts/publish.py places`)
+after `pipeline/build.py indexes/places-world.json`.
+
+## Deploying
+
+A push to `main` deploys (`.github/workflows/deploy.yml`): the tests, then
+`wrangler deploy` in the `production` environment with the organization's
+`CLOUDFLARE_API_TOKEN`, then `scripts/smoke.ts`, which asks every endpoint
+one question with a known answer and reads the first bytes of every file
+`/v1/datasets` lists. A red smoke test leaves the new version serving; roll
+back with `git revert`, or `pnpm exec wrangler rollback` for the version
+before. `workflow_dispatch` deploys `main` again by hand. Pull requests run
+the tests and `wrangler deploy --dry-run` (`.github/workflows/ci.yml`).
+
+By hand, from a committed tree:
+
+```sh
+pnpm exec wrangler secret put WARM_SECRET   # only to turn warming on
+pnpm run deploy
+pnpm run smoke
+```
+
+For up to five minutes after a deploy, a URL asked before it can still be
+answered by the version before: the edge keeps an API answer for as long
+as its `Cache-Control` says (`max-age=300`), whatever the request's own
+`Cache-Control` asks. The smoke test asks under URLs of its own.
+
+Data is not deployed by either: files go up to the bucket as
+[Data](#data) says, and a manifest is switched in `wrangler.jsonc`, which
+the push then deploys.
+
+The Worker needs the R2 bucket `reearth-places` (binding `reearth_places`), the
+Analytics Engine dataset `places_query_demand_1` (binding `query_demand`,
+created on the first write), and the custom domain `places.reearth.land`. The
+Cache API does not work on workers.dev, so the custom domain is the only
+route.

@@ -2,7 +2,7 @@
 // land in the same caches.default the API reads from.
 //
 // The Cache API is per data center. A warm request fills the cache of the one
-// data center that ran it, and no other; see README.md.
+// data center that ran it, and no other; see docs/internals.md, "Warming".
 //
 //   POST /v1/_warm  { "structural": true, "cursor": 0, "budget": 100 }
 //     the resident set of every segment and of the planet, then the payload

@@ -5,7 +5,7 @@
 //   WARM_SECRET=... node scripts/warm.ts --prefixes prefixes.json
 //
 // Every request is answered by the data center nearest to where this runs, so
-// that is the one data center it warms (README.md, "Warming").
+// that is the one data center it warms (docs/internals.md, "Warming").
 
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";

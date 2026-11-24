@@ -68,7 +68,7 @@ function showArea(rings) {
   const source = map?.getSource("area");
   if (!source) return;
   // Each ring as a polygon of its own: the census does not say which ring
-  // is a hole (README, "/v1/jp-reverse").
+  // is a hole (docs/api.md, "/v1/jp-reverse").
   const features = (rings ?? []).map((r) => ({ type: "Feature", geometry: { type: "Polygon", coordinates: [r] }, properties: {} }));
   source.setData({ type: "FeatureCollection", features });
 }
