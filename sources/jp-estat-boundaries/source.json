@@ -1,0 +1,22 @@
+{
+  "id": "jp-estat-boundaries",
+  "name": "令和2年国勢調査 小地域（町丁・字等）境界データ（e-Stat）",
+  "producer": "総務省統計局",
+  "website": "https://www.e-stat.go.jp/gis/statmap-search?page=1&type=2&aggregateUnitForBoundary=A&toukeiCode=00200521&toukeiYearLen=4&serveyId=A002005212020",
+  "license": "LicenseRef-JP-GSToU-2.0",
+  "license_url": "https://www.e-stat.go.jp/terms-of-use",
+  "attribution": "「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Placesが作成, 政府標準利用規約（第2.0版）",
+  "kind": [
+    "boundary"
+  ],
+  "coverage": [
+    "JP"
+  ],
+  "fetch": [
+    "https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212020&code=<NN>&coordSys=1&format=shape&downloadType=5",
+    "https://www.e-stat.go.jp/terms-of-use",
+    "https://www.e-stat.go.jp/gis-terms"
+  ],
+  "update": "irregular",
+  "accessed": "2026-11-24"
+}

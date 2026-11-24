@@ -5,6 +5,7 @@ disk with the mokuji CLI the build used ($MOKUJI, or pipeline/mokuji.py's).
 
     python3 scripts/check-jp.py postal build/jp-postal
     python3 scripts/check-jp.py address build/jp-address
+    python3 scripts/check-jp.py reverse build/jp-reverse
 
 Each check is a query and a string its first answers must contain.
 """
@@ -28,6 +29,12 @@ CHECKS = {
         ("town.mokuji", ["prefix", "埼玉県和光市"], "埼玉県和光市"),
         ("fuzzy.mokuji", ["search", "千代田区丸の内", "--any", "--boost", "municipality"], "東京都千代田区丸の内"),
         ("fuzzy.mokuji", ["search", "和光市", "--any", "--boost", "municipality"], "埼玉県和光市|"),
+    ],
+    # A geohash cell's candidates: Tokyo Tower's (xn76ggr) and Tokyo
+    # Station's (xn76urx) 町丁目 are among them.
+    "reverse": [
+        ("chome.mokuji", ["prefix", "xn76ggr"], "芝公園"),
+        ("chome.mokuji", ["prefix", "xn76urx"], "丸の内"),
     ],
 }
 

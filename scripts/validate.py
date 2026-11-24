@@ -121,8 +121,9 @@ def main():
                 problems.append(f"{where}/source.json: dataset {d.get('dataset')} is {d.get('license')}, in no accepted family")
         # A postal or address source writes a corpus for pipeline/jp.py
         # (corpus.py) rather than records, and has no sample of them.
-        corpus = set(source.get("kind", [])) <= {"postal", "address"}
-        for required in ("README.md", "fetch.py", "corpus.py" if corpus else "normalize.py"):
+        corpus = set(source.get("kind", [])) <= {"postal", "address", "boundary"}
+        script = "covering.py" if source.get("kind") == ["boundary"] else "corpus.py" if corpus else "normalize.py"
+        for required in ("README.md", "fetch.py", script):
             if not (folder / required).is_file():
                 problems.append(f"{where}: {required} is missing")
         pdf = folder / "LICENSE.pdf"

@@ -4,6 +4,7 @@
 
     python3 pipeline/jp.py postal  --work work --out build/jp-postal
     python3 pipeline/jp.py address --work work --out build/jp-address
+    python3 pipeline/jp.py reverse --work work --out build/jp-reverse
 
 These are not POI or place-name indexes: each is one file with the tokenizer
 its endpoint reads (space-split for postal codes, ja-address for addresses),
@@ -18,7 +19,14 @@ are byte for byte the same from the same tables):
   (`--tokenizer ja-address --payload ints:6 --attribute pos_level`), and
   `town --municipalities --municipality-prior 10 --echo-address` for
   fuzzy.mokuji (`--tokenizer ja-address-bigram --attribute municipality`),
-  which the manifest lists under jp_address_fuzzy.
+  which the manifest lists under jp_address_fuzzy;
+- reverse: sources/jp-estat-boundaries/link.py, which links each census
+  small area to the registry's 町字, then its covering.py a prefecture at a
+  time (demo/reverse at 51b710c; the national corpus is byte for byte
+  jp-reverse-v2's from the same inputs), `--tokenizer space-split --no-freqs
+  --no-doc-lengths --docs-per-payload-block 32` with the geohash
+  precisions, the geometry's encoding and the payload's fields in its
+  metadata, as the Worker reads them (src/reverse.js).
 
 Each file records the tables it was made from (their URL, hash, Last-Modified
 and retrieval, from the source's fetch.lock.json) and the corpus script, its
@@ -124,15 +132,58 @@ def address(work, out, binary, info):
     finish(out, [town], [("jp-abr", w)], binary, info, {"jp_address_fuzzy": fuzzy})
 
 
+REVERSE_FIELDS = "KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS"
+
+
+def reverse(work, out, binary, info):
+    import concurrent.futures  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    w, a = work / "jp-estat-boundaries", work / "jp-abr"
+    folder = ROOT / "sources/jp-estat-boundaries"
+    links = w / "links.tsv"
+    run([sys.executable, folder / "link.py", "--fullset", a / "mt_town_fullset_all.csv", "--pos", a / "pos",
+         "--boundaries", str(w / "geojson" / "pref??.geojson"), "--out", links])
+    codes = [f"{i:02d}" for i in range(1, 48)]
+
+    def cover(code):
+        tsv = w / f"c{code}.tsv"
+        with open(w / f"s{code}.txt", "w") as log:
+            subprocess.run([sys.executable, str(folder / "covering.py"), "--geojson", str(w / "geojson" / f"pref{code}.geojson"),
+                            "--out", str(tsv), "--max-precision", "7", "--label-fields", "PREF_NAME,CITY_NAME,S_NAME",
+                            "--key", "--skip", "HCODE=8154", "--terms", str(links), "--decimals", "5",
+                            "--payload-fields", REVERSE_FIELDS, "--municipalities", str(a / "mt_town_fullset_all.csv")],
+                           check=True, stdout=log, stderr=log)
+        return tsv
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        parts = list(pool.map(cover, codes))
+    national = w / "national.tsv"
+    with open(national, "wb") as sink:
+        for part in parts:
+            sink.write(part.read_bytes())
+    est, abr = source("jp-estat-boundaries"), source("jp-abr")
+    lock_e = json.loads((w / "fetch.lock.json").read_text())
+    lock_a = json.loads((a / "fetch.lock.json").read_text())
+    target = out / "chome.mokuji"
+    run([binary, "build", national, target, "--tokenizer", "space-split", "--no-freqs", "--no-doc-lengths",
+         "--docs-per-payload-block", "32", "--meta", "geohash-precisions=5,6,7", "--meta", "geometry=delta-int-1e5",
+         "--meta", f"payload-fields={REVERSE_FIELDS}",
+         *provenance(w, lock_e, [f"pref{c}.zip" for c in codes]), *provenance(a, lock_a, ["mt_town_fullset_all.csv.zip"]),
+         "--source", folder / "covering.py", "--source", folder / "link.py",
+         "--license", f"{est['license']} AND {abr['license']}",
+         "--attribution", f"{est['attribution']}; {abr['attribution']}"])
+    finish(out, [target], [("jp-estat-boundaries", w), ("jp-abr", a)], binary, info)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("what", choices=["postal", "address"])
+    p.add_argument("what", choices=["postal", "address", "reverse"])
     p.add_argument("--work", default="work", type=pathlib.Path)
     p.add_argument("--out", required=True, type=pathlib.Path)
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     binary, info = mokuji.ensure(a.work)
-    (postal if a.what == "postal" else address)(a.work, a.out, binary, info)
+    {"postal": postal, "address": address, "reverse": reverse}[a.what](a.work, a.out, binary, info)
 
 
 if __name__ == "__main__":
