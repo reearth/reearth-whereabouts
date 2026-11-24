@@ -774,7 +774,7 @@ The 町丁目 a point is in, from the census's small-area boundaries
   "candidates": 3,
   "attribution": ["出典：政府統計の総合窓口(e-Stat)（令和2年国勢調査 小地域境界）を加工して作成。アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"],
   "license": [],
-  "dataset": { "name": "jp-reverse-v2/manifest.json", "version": "2" },
+  "dataset": { "name": "jp-reverse/manifest.json", "version": "2" },
   "cost": { "range_reads": 3 }
 }
 ```
@@ -783,7 +783,7 @@ The 町丁目 a point is in, from the census's small-area boundaries
 one, so that the one's answer is the other's key:
 
 - `address_from` is `registry` when the census area's name matched exactly
-  one 町字 of the Address Base Registry (mokuji demo/reverse `link.py`, "the
+  one 町字 of the Address Base Registry (`sources/jp-estat-boundaries/link.py`, "the
   name"): `address` is that 町字's address, as the registry writes it. This
   is 171,225 of the census's 220,625 areas, 78%.
 - Otherwise it is `census`: the census's 町丁目 name after the registry's
@@ -805,7 +805,7 @@ the registry writes it. `municipality_code` is the census's 5-digit code
 when no 町丁目 holds the point: at sea, in the 351 lakes and bays the census
 draws apart, or outside Japan.
 
-The file is mokuji demo/reverse's (`src/reverse.js`): each polygon is
+The file is built by `pipeline/jp.py reverse` (read by `src/reverse.js`): each polygon is
 covered by geohash cells, coarse inside it and fine along its boundary, and
 those cells are its terms. A cell's prefixes are the cells holding it, so
 the point's cells at the precisions the file declares (5, 6 and 7, from 4.9
@@ -1116,9 +1116,9 @@ jp-postal/<date>/postal.mokuji  Japan Post's table (2026-10-30 in the first), 2.
 jp-address/manifest.json   the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy (since 2026-11-20)
 jp-address/<date>/town.mokuji   the Address Base Registry's towns and municipalities (2026-11-20 in the first), 4.7 MB
 jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 MB
-jp-reverse-v2/manifest.json the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse)
-jp-reverse-v2/chome.mokuji the census's 2020 small areas, the 1 m edition, with the registry's names, 93.3 MB
-jp-reverse-v1/…            the census's names alone, kept for rolling back
+jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24)
+jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB
+jp-reverse-v2/…, jp-reverse-v1/…  built in mokuji's demo and served until 2026-11-24, to be deleted
 ```
 
 POI versions are numbered apart from place-name versions (`pois-vN`, from
@@ -1280,61 +1280,31 @@ built by hand.
 
 ### Japan
 
-The postal and address files are built here since 2026-11-20
-(`pipeline/jp.py`, from `sources/jp-postal` and `sources/jp-abr`, weekly by
-`update-jp.yml`; above, "Monthly POIs, postal codes and addresses"). Before
-that they were built in the mokuji repository, from the corpora of its
-demos, which the sources' `corpus.py` copy, and copied here with a manifest
-of one segment each, with JP as its region; each file records the hashes,
-URLs and dates of what it was built from (`mokuji info`). The `jp-reverse`
-file still is:
+The postal code, address and 町丁目 files are built here by
+`pipeline/jp.py`, each from its sources' corpus scripts (copied from
+mokuji's demos at a0df2ff and 51b710c, whose corpora they reproduce byte
+for byte), with JP as the manifest's region; each file records the hashes,
+URLs and dates of the tables it was built from (`mokuji info`).
 
-- `jp-postal-v1/postal.mokuji` is demo/postal's `postal.mokuji`
-  (`corpus.py --ken-all`, Japan Post's `utf_ken_all.zip` of 2026-10-30),
-  built at mokuji 027c9af.
-- `jp-address-v2/town.mokuji` is demo/addresses' `abr.py town --pos-level
-  --municipalities` index, and `jp-address-v2/fuzzy.mokuji` demo/fuzzy's
-  (`--municipalities --municipality-prior 10 --echo-address`, built with
-  `--tokenizer ja-address-bigram --attribute municipality`), both from the
-  registry's town master of 2026-11-15. The address manifest lists the fuzzy
-  file under `jp_address_fuzzy`, which a Worker from before the fuzzy search
-  ignores, so either can go first.
+| Collection | Built by | From | Rebuilt |
+|---|---|---|---|
+| `jp-postal` | `pipeline/jp.py postal` | `sources/jp-postal` (Japan Post's table) | weekly by `update-jp.yml` |
+| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字) | weekly by `update-jp.yml` |
+| `jp-reverse` | `pipeline/jp.py reverse` | `sources/jp-estat-boundaries` (the 2020 census's small areas) and `sources/jp-abr` | by hand |
+
+`jp-reverse` needs GDAL (`ogr2ogr`) to fetch, and takes about ten minutes
+on a laptop (47 prefectures' coverings at once). By hand:
 
 ```sh
-M=../mokuji
-V=jp-address-v2
-mkdir -p build/$V
-cp $M/tmp/abr-town-2026-11-15.mokuji build/$V/town.mokuji
-cp $M/tmp/abr-fuzzy-2026-11-15.mokuji build/$V/fuzzy.mokuji
-(cd build/$V && mokuji manifest new manifest.json town.mokuji &&
-  mokuji manifest region manifest.json town.mokuji JP)
-python3 - build/$V <<'PY'
-import hashlib, json, pathlib, sys
-d = pathlib.Path(sys.argv[1]); m = json.loads((d / "manifest.json").read_text())
-data = (d / "fuzzy.mokuji").read_bytes()
-m["jp_address_fuzzy"] = {"path": "fuzzy.mokuji", "length": len(data),
-                         "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest()}
-(d / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
-PY
-for f in town fuzzy; do   # the files, then the manifest
-  pnpm exec wrangler r2 object put reearth-places/$V/$f.mokuji --file build/$V/$f.mokuji \
-    --content-type application/octet-stream --remote
-done
-pnpm exec wrangler r2 object put reearth-places/$V/manifest.json --file build/$V/manifest.json \
-  --content-type application/json --remote
+python3 sources/jp-abr/fetch.py --out work/jp-abr
+python3 sources/jp-estat-boundaries/fetch.py --out work/jp-estat-boundaries
+python3 pipeline/jp.py reverse --work work --out build/jp-reverse
+python3 scripts/check-jp.py reverse build/jp-reverse
+op run --env-file=.env.rclone -- python3 scripts/publish.py jp-reverse --build build/jp-reverse --label "$(date -u +%F)"
 ```
 
-`jp-postal-v1` went up the same way, with `postal.mokuji` and no listed
-file, and so did `jp-reverse-v2`, with `chome.mokuji`: demo/reverse's
-national index over the census's 2020 small-area boundaries,
-`link.py` and then `covering.py --max-precision 7 --key --terms links.tsv
---decimals 5 --skip HCODE=8154 --payload-fields
-KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS --municipalities
-mt_town_fullset_all.csv`, built with `--meta geohash-precisions=5,6,7 --meta
-geometry=delta-int-1e5 --meta payload-fields=…`
-(`tmp/reverse-jp-2020-1m-fields.mokuji`). `jp-reverse-v1` is the same
-without the fields, its label the census's names joined; the Worker reads
-either.
+The place names are published the same way (`scripts/publish.py places`)
+after `pipeline/build.py indexes/places-world.json`.
 
 ## Deploying
 
