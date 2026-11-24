@@ -3,10 +3,12 @@
 // Both reading paths go through the same chunk cache (read.js):
 //
 //   GET /                     the site: static assets from dist-site/ (site/), not this
-//   GET /download.mjs         the downloader, to keep collections offline
+//   GET /download.sh          the downloader: a static asset too (scripts/)
 //   GET /files/<key>          the file itself, with Range support; what a
 //                             browser running mokuji.js reads directly;
 //                             JSON (manifests) whole, cached a minute
+//   GET /files/<id>/SHA256SUMS  the hashes of a collection's manifest and
+//                             files, for sha256sum -c (catalog.js)
 //   GET /v1/datasets          the manifests the API answers from, and their
 //                             files as /files URLs (catalog.js)
 //   GET /v1/<dataset>         each collection catalog.js lists, by the kind
@@ -36,11 +38,8 @@ import { POI_EXACT_RATIO } from "@reearth/places/complete";
 import { recordDemand } from "./demand.js";
 import { cellSize, metres } from "@reearth/places/geohash";
 import { als, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.js";
-import { DATASETS, datasets, isJsonKey, jsonObject } from "./catalog.js";
+import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog.js";
 import { jpAddress, jpPostal, jpReverse } from "./jp.js";
-// The downloader's source, as text (wrangler.jsonc "rules"); the same file
-// is scripts/download.mjs, which says so.
-import downloadScript from "../scripts/download.mjs";
 import { warm } from "./warm.js";
 
 // Long enough for any name worth completing; longer is not a prefix anyone typed.
@@ -481,6 +480,7 @@ async function route(request, env) {
     // POI update runs), in the bucket for CI to read with its keys and not
     // published: the Worker is the bucket's only public door.
     if (!key || key.startsWith(PRIVATE_PREFIX)) return json({ error: "not found" }, 404);
+    if (key.endsWith("/SHA256SUMS")) return sha256sums(request, env, key.slice(0, -"/SHA256SUMS".length), CORS, json);
     return files(request, env, key);
   }
   if (url.pathname === "/v1/autocomplete") return autocomplete(request, url, env);
@@ -488,11 +488,6 @@ async function route(request, env) {
   if (url.pathname === "/v1/search") return search(request, url, env);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
-  if (url.pathname === "/download.mjs") {
-    return new Response(request.method === "HEAD" ? null : downloadScript, {
-      headers: { ...CORS, "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=300" },
-    });
-  }
   return json({ error: "not found" }, 404);
 }
 

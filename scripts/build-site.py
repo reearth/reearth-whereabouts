@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the site into dist-site/, which wrangler serves as static assets
 (wrangler.jsonc "assets"): the page at / in English and at /ja/ in Japanese,
-with its stylesheet, script, icon and the shared navigation bar.
+with its stylesheet, script, icon and the shared navigation bar, and the
+downloader (scripts/download.sh) at /download.sh.
 
     python3 scripts/build-site.py
 
@@ -46,6 +47,7 @@ def main():
     for f in SITE.iterdir():
         if f.name not in SKIP and f.is_file():
             shutil.copy2(f, OUT / f.name)
+    shutil.copy2(ROOT / "scripts" / "download.sh", OUT / "download.sh")
     page = (SITE / "index.html").read_text()
     ja = page
     for old, new, count in JA:

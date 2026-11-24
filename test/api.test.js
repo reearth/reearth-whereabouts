@@ -269,14 +269,31 @@ describe("/v1/<dataset> and /v1/search", () => {
   });
 });
 
-describe("/download.mjs", () => {
-  it("serves the downloader as it is in scripts/", async () => {
-    const res = await call("/download.mjs");
+describe("/files/<dir>/SHA256SUMS", () => {
+  const sha256 = async (buffer) =>
+    [...new Uint8Array(await crypto.subtle.digest("SHA-256", buffer))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  it("lists the manifest and each file it names, as sha256sum -c reads them, matching what /files serves", async () => {
+    const res = await call("/files/fixtures/SHA256SUMS");
     expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
-    const text = await res.text();
-    expect(text).toContain("Download Re:Earth Places' collections, to search them offline.");
-    expect(text).toContain("/v1/datasets");
+    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const lines = (await res.text()).trimEnd().split("\n").map((l) => /^([0-9a-f]{64})  (\S+)$/.exec(l));
+    expect(lines.every(Boolean)).toBe(true);
+    const paths = lines.map((m) => m[2]);
+    expect(paths.at(-1)).toBe("manifest.json");
+    expect(paths).toContain("east.mokuji");
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const [, sum, path] of lines) {
+      const file = await call(`/files/fixtures/${path}`);
+      expect(file.status).toBe(200);
+      expect(await sha256(await file.arrayBuffer())).toBe(sum);
+    }
+  });
+
+  it("answers 404 where there is no manifest, and not under _private/", async () => {
+    expect((await call("/files/fixtures/none/SHA256SUMS")).status).toBe(404);
+    expect((await call("/files/_private/SHA256SUMS")).status).toBe(404);
   });
 });
 

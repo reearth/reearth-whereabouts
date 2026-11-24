@@ -106,9 +106,9 @@ await lookupPrefix(town, town.normalize(q), 5);</code></pre>
           </article>
           <article class="card">
             <h3><span lang="en">Download and search offline</span><span lang="ja">ダウンロードしてオフラインで</span></h3>
-            <p><span lang="en">One command keeps a copy on disk, checked against the catalog, and updates it. Search it with no network.</span><span lang="ja">コマンド1つで手元にコピーを置き、カタログと照らして確かめ、更新もできます。ネットワークなしで検索できます。</span></p>
-            <pre><code>curl -sO https://places.reearth.land/download.mjs
-node download.mjs jp-address jp-postal</code></pre>
+            <p><span lang="en">One command, with only curl, keeps a copy on disk, checked by SHA-256, and updates it. Search it with no network, from any language.</span><span lang="ja">curl だけで、コマンド1つで手元にコピーを置けます。SHA-256 で確かめ、更新もできます。どの言語からでも、ネットワークなしで検索できます。</span></p>
+            <pre><code>curl -fsSL https://places.reearth.land/download.sh \
+  | sh -s -- jp-address jp-postal</code></pre>
           </article>
         </div>
       </section>
@@ -147,7 +147,7 @@ node download.mjs jp-address jp-postal</code></pre>
         <ul class="links">
           <li><a href="https://github.com/reearth/reearth-places#endpoints"><span lang="en">API reference</span><span lang="ja">API リファレンス</span></a></li>
           <li><a href="/v1/datasets"><span lang="en">Catalog</span><span lang="ja">カタログ</span></a></li>
-          <li><a href="/download.mjs"><span lang="en">download.mjs</span><span lang="ja">download.mjs</span></a></li>
+          <li><a href="https://github.com/reearth/reearth-places#offline"><span lang="en">Download for offline</span><span lang="ja">オフライン用のダウンロード</span></a></li>
           <li><a href="https://github.com/reearth/reearth-places">GitHub</a></li>
           <li><a href="https://reearth.github.io/mokuji/"><span lang="en">The file format: Mokuji</span><span lang="ja">ファイル形式：Mokuji</span></a></li>
         </ul>

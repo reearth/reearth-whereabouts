@@ -7,7 +7,7 @@
 //   await places.autocomplete("places", "東京タワ");
 //   await places.address("東京都千代田区丸の内1-9-1");
 //
-//   // offline: a copy download.mjs made, read from disk
+//   // offline: a copy download.sh made, read from disk
 //   const local = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
 //   await local.postal("100-0005");
 //
@@ -115,9 +115,11 @@ export async function openManifest(manifest, open) {
  */
 export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch, read } = {}) {
   const root = base.replace(/\/$/, "");
-  // A copy on disk (download.mjs): `read(path)` gives a file under `base` as
+  // A copy on disk (download.sh): `read(path)` gives a file under `base` as
   // a Blob (Node's openAsBlob, a file the reader picked), the catalog is
-  // catalog.json, and nothing goes over the network.
+  // catalog.json, and nothing goes over the network. The catalog names each
+  // manifest by its URL, /files/<id>/manifest.json; the copy has it at
+  // <id>/manifest.json.
   const cat = catalog ?? (read ? JSON.parse(await (await read("catalog.json")).text()) : await (await fetcher(`${root}/v1/datasets`)).json());
   const byId = new Map(cat.datasets.map((d) => [d.id, d]));
   const opened = new Map();
@@ -128,8 +130,9 @@ export async function connect(base, { catalog, fetch: fetcher = globalThis.fetch
       if (!d) throw new Error(`no dataset ${id}; the catalog has ${[...byId.keys()].join(", ")}`);
       opened.set(id, (async () => {
         if (read) {
-          const at = d.manifest.split("/").slice(0, -1).join("/");
-          const manifest = JSON.parse(await (await read(d.manifest)).text());
+          const local = d.manifest.replace(/^\/files\//, "");
+          const at = local.split("/").slice(0, -1).join("/");
+          const manifest = JSON.parse(await (await read(local)).text());
           return openManifest(manifest, async (path) => MokujiIndex.open(await read(at ? `${at}/${path}` : path)));
         }
         const manifestUrl = new URL(d.manifest, `${root}/`);

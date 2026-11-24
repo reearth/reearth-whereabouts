@@ -39,17 +39,18 @@ Every collection can be downloaded and searched with no server and no
 network:
 
 ```sh
-curl -sO https://places.reearth.land/download.mjs
-node download.mjs jp-address jp-postal      # or: node download.mjs all (about 2 GB)
+curl -fsSL https://places.reearth.land/download.sh | sh -s -- jp-address jp-postal   # or: all (about 2 GB)
 ```
 
-`download.mjs` (`scripts/download.mjs`, Node 18 or later, nothing to
-install) saves each collection's manifest and files under `places-data/` as
-the bucket lays them out, checks every file's length and SHA-256 against
-the catalog, and writes `places-data/catalog.json`. Run again, it fetches
-only what changed and removes the builds no longer served. The copy is
-asked as the files online are, with mokuji and each collection's `query`,
-or with `@reearth/places`:
+`download.sh` (`scripts/download.sh`) needs only curl and `sha256sum` or
+`shasum`. It saves each collection's manifest and files under
+`places-data/<id>/` as the bucket lays them out, checks each against
+[`SHA256SUMS`](#get-filesidsha256sums) before it replaces what was there,
+and writes `places-data/catalog.json`. Run again, it fetches only what
+changed and removes the builds no longer served. Without the script, the
+same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
+SHA256SUMS`. The copy is asked as the files online are, with mokuji and
+each collection's `query`, in any language, or with `@reearth/places`:
 
 ```js
 import { openAsBlob } from "node:fs";
@@ -925,6 +926,23 @@ A `.json` object, a manifest above all, is served whole, as
 `If-None-Match` is answered 304. A manifest is the one object that can be
 rewritten, so it is cached for a minute, at the edge and in the browser,
 not for good.
+
+### `GET /files/<id>/SHA256SUMS`
+
+The SHA-256 of a collection's manifest (`<id>/manifest.json`) and of every
+file it lists, as `sha256sum -c` reads them: `<hex>  <path>`, each path
+relative to `<id>/`, `manifest.json` last. The files' hashes are those the
+manifest records; the manifest's is of the bytes `/files` serves. Fetched
+in order and checked, a copy is never a manifest pointing at files it does
+not have; one fetched while a new build goes out fails the check, and is
+fetched again. `text/plain`, cached for a minute, as the manifest is.
+
+```sh
+mkdir jp-postal && cd jp-postal
+curl -fsSO https://places.reearth.land/files/jp-postal/SHA256SUMS
+while read -r sum path; do curl -fsS --create-dirs -o "$path" "https://places.reearth.land/files/jp-postal/$path"; done < SHA256SUMS
+sha256sum -c SHA256SUMS
+```
 
 ```js
 import { MokujiCollection, MokujiIndex } from "@reearth/mokuji";

@@ -5,8 +5,6 @@
   "compatibility_date": "2026-09-01",
   // AsyncLocalStorage carries per-request stats into the shared MokujiIndex.
   "compatibility_flags": ["nodejs_als"],
-  // scripts/download.mjs, served as it is at /download.mjs (index.js).
-  "rules": [{ "type": "Text", "globs": ["**/download.mjs"], "fallthrough": true }],
   "account_id": "6bec0134af3a47eff814c2581f42993f",
   // The Cache API does not work on workers.dev, so the custom domain is the only route.
   "workers_dev": false,
@@ -14,7 +12,8 @@
   "r2_buckets": [{ "binding": "reearth_places", "bucket_name": "reearth-places" }],
   // The site (site/, built into dist-site/ by scripts/build-site.py): / in
   // English, /ja/ in Japanese, and their files. Asked for first; what is not
-  // a file (/v1/*, /files/*, /download.mjs) goes to the Worker.
+  // a file (/v1/*, /files/*) goes to the Worker. /download.sh is
+  // scripts/download.sh, copied in by the same script.
   "assets": { "directory": "./dist-site", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
   "vars": {
     // The collection /v1/autocomplete answers from, as a key in the bucket.

@@ -28,32 +28,39 @@ export function isJsonKey(key) {
   return key.endsWith(".json");
 }
 
+/** A JSON object's text and ETag, from the edge copy kept for JSON_TTL_S
+ * or from R2; null if there is none. Both /files/<key>.json and
+ * SHA256SUMS read it here, so the sums are those of the manifest served. */
+async function readJson(env, key) {
+  const cacheKey = `${JSON_ORIGIN}${encodeURIComponent(key)}`;
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return { text: await cached.text(), etag: cached.headers.get("ETag") };
+  const stats = als.getStore().stats;
+  const t0 = Date.now();
+  const obj = await env.reearth_places.get(key);
+  stats.r2meta += 1;
+  stats.r2metaMs += Date.now() - t0;
+  if (!obj) return null;
+  const text = await obj.text();
+  const etag = obj.httpEtag;
+  keep(
+    caches.default.put(
+      cacheKey,
+      new Response(text, {
+        headers: { "Content-Type": "application/json; charset=utf-8", ETag: etag, "Cache-Control": `public, max-age=${JSON_TTL_S}` },
+      })
+    )
+  );
+  return { text, etag };
+}
+
 /** GET /files/<key>.json: the object whole, as JSON, with its ETag. A Range
  * header is ignored, as RFC 9110 lets a server do; If-None-Match is
  * answered 304. */
 export async function jsonObject(request, env, key, cors, json) {
-  const cacheKey = `${JSON_ORIGIN}${encodeURIComponent(key)}`;
-  let cached = await caches.default.match(cacheKey);
-  if (!cached) {
-    const stats = als.getStore().stats;
-    const t0 = Date.now();
-    const obj = await env.reearth_places.get(key);
-    stats.r2meta += 1;
-    stats.r2metaMs += Date.now() - t0;
-    if (!obj) return json({ error: "not found" }, 404);
-    const text = await obj.text();
-    const etag = obj.httpEtag;
-    cached = new Response(text, { headers: { "Content-Type": "application/json; charset=utf-8", ETag: etag } });
-    keep(
-      caches.default.put(
-        cacheKey,
-        new Response(text, {
-          headers: { "Content-Type": "application/json; charset=utf-8", ETag: etag, "Cache-Control": `public, max-age=${JSON_TTL_S}` },
-        })
-      )
-    );
-  }
-  const etag = cached.headers.get("ETag");
+  const object = await readJson(env, key);
+  if (!object) return json({ error: "not found" }, 404);
+  const { text, etag } = object;
   const headers = {
     ...cors,
     "Content-Type": "application/json; charset=utf-8",
@@ -68,8 +75,45 @@ export async function jsonObject(request, env, key, cors, json) {
   if (match && match.split(",").some((t) => t.trim() === "*" || opaque(t) === opaque(etag))) {
     return new Response(null, { status: 304, headers });
   }
-  const body = request.method === "HEAD" ? null : await cached.text();
-  return new Response(body, { headers });
+  return new Response(request.method === "HEAD" ? null : text, { headers });
+}
+
+const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * GET /files/<dir>/SHA256SUMS: the SHA-256 of `<dir>/manifest.json` and of
+ * every file it lists, as `sha256sum -c` reads them (`<hex>  <path>`, the
+ * path relative to <dir>), so a copy can be fetched and checked with curl
+ * and the system's own tools, from any language (scripts/download.sh).
+ * The files' hashes are the ones the manifest records; the manifest's own
+ * is of the bytes /files serves. manifest.json is the last line: a reader
+ * that fetches in order has the files before the manifest pointing at them.
+ */
+export async function sha256sums(request, env, dir, cors, json) {
+  const manifestKey = `${dir}/manifest.json`;
+  const object = await readJson(env, manifestKey);
+  if (!object) return json({ error: "not found" }, 404);
+  let manifest;
+  try {
+    manifest = JSON.parse(object.text);
+  } catch {
+    return json({ error: `${manifestKey} is not JSON` }, 500);
+  }
+  const lines = new Set();
+  for (const f of listedFiles(manifestKey, manifest)) {
+    const path = f.url.slice(`/files/${dir}/`.length);
+    const sum = /^sha2-256:([0-9a-f]{64})$/.exec(f.content_hash ?? "")?.[1];
+    if (!f.url.startsWith(`/files/${dir}/`) || !sum) {
+      return json({ error: `${manifestKey} lists ${f.url} outside ${dir}/ or without a SHA-256` }, 500);
+    }
+    lines.add(`${sum}  ${path}`);
+  }
+  const own = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(object.text)));
+  lines.add(`${own}  manifest.json`);
+  const body = [...lines].join("\n") + "\n";
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: { ...cors, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": `public, max-age=${JSON_TTL_S}`, ETag: object.etag },
+  });
 }
 
 /**
