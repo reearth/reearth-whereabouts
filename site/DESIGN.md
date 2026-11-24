@@ -24,6 +24,8 @@ explain; this page links there.
 - **The search is real.** The box asks `/v1/search`, a click on the map asks
   `/v1/jp-reverse`, and the datasets and sources are read from
   `/v1/datasets`, so the page lists what is served. Nothing is a recording.
+- **One click to try, under the box** (`EXAMPLES`, as on Mokuji's page): one
+  query of each kind of answer, the page's language first.
 - **Credits go with what is shown:** under the results, those of the
   datasets the results came from.
 - **The three ways are the same size** and none is set apart.
