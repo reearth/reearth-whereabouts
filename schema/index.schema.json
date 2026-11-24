@@ -49,6 +49,12 @@
       "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
       "description": "Some of the sources: a country's schools and public offices, as an authority lists them (国土数値情報 P29 and P05). Their records are indexed under the Overture categories their codes map to, and other sources' records of the same name within 1 km of one are left out as the same facility (pipeline/pois.py Facilities, docs/datasets.md \"Schools and public offices\")."
     },
+    "cities": {
+      "type": "object",
+      "required": ["source", "dataset"],
+      "properties": { "source": { "type": "string" }, "dataset": { "type": "string" } },
+      "description": "Where facilities with no municipality (GeoNames' airports) get one, by their point: a source whose normalize.py has municipalities() (jp-ksj-n02, its N03 areas), credited by that dataset."
+    },
     "source_categories": {
       "type": "object",
       "additionalProperties": { "type": "array", "items": { "type": "string" }, "minItems": 1 },

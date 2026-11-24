@@ -103,7 +103,9 @@ jobs:
           # Each source's downloads go once it is normalized: the build reads
           # only records.ndjson.gz and fetch.lock.json, and the disk is short
           # (the permits' CSVs, which hold operators' names, go first of all).
-          tidy() { find "work/$1" -maxdepth 1 -type f ! -name records.ndjson.gz ! -name fetch.lock.json ! -name records.stats.json -delete; }
+          # N03's municipal areas stay: the build gives facilities with no
+          # city (GeoNames' airports) theirs (pois-jp "cities").
+          tidy() { find "work/$1" -maxdepth 1 -type f ! -name records.ndjson.gz ! -name fetch.lock.json ! -name records.stats.json ! -name 'N03-*_GML.zip' -delete; }
           python3 -m venv work/venv && work/venv/bin/pip install -q duckdb
           python3 sources/geonames/fetch.py --out work/geonames
           python3 sources/geonames/normalize.py --dir work/geonames --out work/geonames/records.ndjson.gz

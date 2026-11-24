@@ -14,6 +14,7 @@
   "stations": "jp-ksj-n02",
   "facilities": ["jp-ksj-facilities", "geonames"],
   "source_categories": { "geonames": ["S.AIRP"] },
+  "cities": { "source": "jp-ksj-n02", "dataset": "N03" },
   "supplements": ["jp-mhlw-food"],
   "anchors": ["geonames"],
   "chains": true,

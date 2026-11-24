@@ -1022,14 +1022,45 @@ def build(definition, args, binary, mokuji_info, sources):
             for record in read_records(records_paths[s["id"]]):
                 if only is not None and record.get("category") not in only:
                     continue
+                if record["id"] in found_cities:
+                    record = {**record, "address": found_cities[record["id"]]}
                 yield s["id"], (turn(record) if turn else record)
+
+    # Facilities with no municipality (GeoNames' airports) are given the one
+    # their point is in, by a stations source's municipal areas (`"cities"`:
+    # 国土数値情報 N03 through sources/jp-ksj-n02/normalize.py, which places the
+    # stations so), and credited for it.
+    found_cities = {}
+    city_code = None
+    if (cities := definition.get("cities")) and facility_sources:
+        import importlib.util  # noqa: PLC0415
+        csid, cds = cities["source"], cities["dataset"]
+        city_code = datasets_of[csid][cds]["code"]
+        spec = importlib.util.spec_from_file_location("cities_normalize", ROOT / "sources" / csid / "normalize.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        need = {}
+        for sid in sorted(facility_sources):
+            only = source_categories.get(sid)
+            for r in read_records(records_paths[sid]):
+                if (only is None or r.get("category") in only) and (not wanted or r.get("country") in wanted) \
+                        and not (r.get("address") or {}).get("locality"):
+                    need[r["id"]] = [(r["lon"], r["lat"])]
+        if need:
+            places, _ = mod.municipalities(work / csid, need)
+            found_cities = {k: {"region": v[0], "locality": v[1]} for k, v in places.items()}
+        print(f"cities ({csid} {cds}): {len(found_cities)} of {len(need)} facilities with none", file=sys.stderr)
 
     def record_codes(sid, record):
         # A source of one dataset whose records name none (GeoNames) is credited by it.
         if not record.get("sources") and len(datasets_of[sid]) == 1:
             d = next(iter(datasets_of[sid].values()))
-            return d["code"]
-        return codes(record, datasets_of[sid])
+            code = d["code"]
+        else:
+            code = codes(record, datasets_of[sid])
+        if code is not None and record["id"] in found_cities and city_code not in code:
+            code += city_code
+        return code
 
     def kept(record):
         if wanted and record.get("country") not in wanted:

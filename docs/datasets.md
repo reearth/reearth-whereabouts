@@ -1127,6 +1127,21 @@ offices and public halls (P05-22, 79,532), CC BY 4.0, as
   `南山小学校` finds the four of that name. `東京`, `上野` and `新宿` are
   unchanged. `公民館` is now a list of halls named just that, a city apart.
 
+### Airports
+
+GeoNames' 133 airports in Japan (S.AIRP) are a facilities source too
+(`"source_categories": {"geonames": ["S.AIRP"]}`): Overture 2026-11-18.0
+lost its own 羽田空港, and copies of 成田空港 filed in 千歳市 outranked the
+one at Narita. An airport is shown by its first Japanese name in kanji or
+kana (東京国際空港 for Tokyo International Airport), found by all of them and
+without 国際 (成田空港), and is a landmark at 0.9. Another source's record of
+an airport's name within 1 km is the airport again and left out; one more
+than 5 km from every airport of its name is a misplaced copy and lowered
+(`FACILITY_COPIES`, airports alone: schools' and halls' names repeat from
+town to town). GeoNames gives no municipality, so the build finds the one
+the point is in from N03's areas (`"cities"`, through
+`sources/jp-ksj-n02/normalize.py`), 132 of 133, and credits N03 for it.
+
 ### Restaurants from permits
 
 `"supplements": ["jp-mhlw-food"]` adds restaurants from 厚生労働省's food
