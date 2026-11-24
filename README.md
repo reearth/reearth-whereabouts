@@ -679,6 +679,15 @@ representative point, from the Address Base Registry's 725,970 towns and
 | `q` | Required. At most 100 characters. An address, best written prefecture first |
 | `limit` | Optional. 1 to 50, default 10 |
 
+`q` is sent URL-encoded: Cloudflare answers a URL with raw Japanese in it
+with an empty 400 before the Worker sees it, and curl sends it as typed
+unless told to encode it.
+
+```sh
+curl -G https://places.reearth.land/v1/jp-address \
+  --data-urlencode "q=東京都千代田区丸の内1-9-1"
+```
+
 ```json
 {
   "q": "東京都千代田区丸の内1-9-1",
