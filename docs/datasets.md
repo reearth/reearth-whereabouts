@@ -376,14 +376,19 @@ from four characters; always first changed 848 of 2,776 benchmark top results,
 this way 20) is in api.md, under `/v1/autocomplete`. The corpus line is:
 
 ```
-names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ rank ⇥ id ⇥ labels
+names (U+001F separated) ⇥ display name ⇥ lon ⇥ lat ⇥ population ⇥ rank ⇥ id ⇥ labels ⇥ wikidata
 ```
 
 Everything after the first tab is the payload. v0's payload had the first
-five columns only, v1's six (no labels); the Worker tells them apart by the
-column count, and a code file, which adds the country last, by being a code
-file: 5 columns is v0, 6 v1, 7 v2, and a code file has 7 in v1 and 8 in v2.
-In v0 and v1 the rank column is the names count.
+five columns only, v1's six (no labels), v2's and v3's seven (no wikidata);
+the Worker tells them apart by the column count, and a code file, which adds
+the country last, by being a code file: 5 columns is v0, 6 v1, 7 v2 and v3,
+8 v4, and a code file has 7 in v1, 8 in v2 and v3, and 9 in v4. In v0 and v1
+the rank column is the names count. `wikidata` (v4 on) is the record's
+Wikidata item id, `Q183536`, from GeoNames' `wkdt` alternate names
+(sources/geonames/README.md), or empty (`policy.wikidata`). A Worker from
+before v4 reads a v4 file and ignores the column, and this one reads older
+files with no `wikidata`, so neither has to be deployed first.
 
 Measured on an M-series Mac with 16 GB, from the downloads v0 was built from:
 `normalize` takes 4 minutes and 160 MB (plus up to 1 GB for the `sort` it
@@ -1332,20 +1337,23 @@ reads) and with payload blocks of 64 rather than 256 (267.7 MB, 49.6 reads).
 
 ### The payload
 
-**The payload** is the place payload with the population empty, then three
-columns, and from pois-v6 a fourth:
+**The payload** is the place payload with the population empty and no
+wikidata column, then three columns, from pois-v6 a fourth, and from pois-v7
+a fifth:
 
 ```
-names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes ⇥ lines
+names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes ⇥ lines ⇥ wikidata
 ```
 
 `category` is the taxonomy's primary category, `city` the address's
 locality (or region), and `codes` the record's attribution codes. `lines`
 is a station's lines, U+001F between them, each its name and its operator
 with U+001E between (`山手線␞東日本旅客鉄道␟京王線␞京王電鉄`), and empty for
-any other POI. Ten columns or more tell a POI payload from a place payload
-(seven, or eight in a code file or the planet), so the Worker's completion
-code reads both. A Worker from before pois-v6 takes an eleven-column
+any other POI. `wikidata` is a GeoNames record's Wikidata item id, as in a
+place payload, and empty for a record of any other source; a Worker from
+before pois-v7 ignores it. Ten columns or more tell a POI payload from a
+place payload (at most eight, or nine in a code file or the planet), so the
+Worker's completion code reads both. A Worker from before pois-v6 takes an eleven-column
 payload for a place's and loses its category, city and codes, so it must
 be deployed first.
 
