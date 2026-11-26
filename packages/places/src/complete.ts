@@ -40,8 +40,9 @@ import { attrsOf } from "./attrs.ts";
 import { cellsAround, metres } from "./geohash.ts";
 
 /** A place as parsePlace reads it from a payload. The columns after `labels`
- * are there only in some files: `country` in a code file and the planet,
- * the rest in a POI file. */
+ * are there only in some files: `wikidata` from v4 and pois-v7, and only
+ * when the record has one, `country` in a code file and the planet, the
+ * rest in a POI file. */
 export interface Place {
   name: string;
   lon: number;
@@ -50,6 +51,7 @@ export interface Place {
   rank: number;
   source: string | null;
   labels: Labels;
+  wikidata?: string;
   country?: string | null;
   category?: string | null;
   city?: string | null;
@@ -311,11 +313,14 @@ async function nearLookups(
  * languages: `ja:東京タワー` and `en:` (meaning the display name), U+001F
  * separated, or nothing. A code file adds the country as the last column,
  * since it has no region to filter by: the seventh in v1, the eighth once
- * labels are there.
+ * labels are there, the ninth once the wikidata id is. From v4 an eighth
+ * column holds the record's Wikidata item id, `Q183536`, or nothing.
  *
  * So the layout is told by the column count, and, for the seventh column,
  * by whether the file is a code file (`code`): v0 has 5, v1 6 (code file 7),
- * v2 7 (code file 8). Builds of v2 before labels have v1's layout.
+ * v2 and v3 7 (code file 8), v4 8 (code file 9). Builds of v2 before labels
+ * have v1's layout. A POI file (POI_COLUMNS) has the wikidata id after its
+ * own columns, from pois-v7.
  *
  * `idPrefix` is the file's `id_prefix` (idPrefixOf): with it, a compact id
  * is written out (expandId).
@@ -324,6 +329,8 @@ export function parsePlace(payload: string, { code = false, idPrefix = null }: {
   const cols = payload.split("\t");
   const [name, lon, lat, population, rank, source] = cols;
   const labelsAt = code ? (cols.length >= 8 ? 6 : -1) : 6;
+  const n = cols.length;
+  const wikidataAt = code ? (n >= 9 ? 7 : -1) : n >= 12 ? 11 : n === 8 ? 7 : -1;
   const place: Place = {
     name,
     lon: Number(lon),
@@ -333,6 +340,7 @@ export function parsePlace(payload: string, { code = false, idPrefix = null }: {
     source: expandId(source, idPrefix) || null,
     labels: parseLabels(labelsAt >= 0 ? cols[labelsAt] : undefined),
   };
+  if (wikidataAt >= 0 && cols[wikidataAt]) place.wikidata = cols[wikidataAt];
   if (code && cols.length >= 7) place.country = cols[cols.length - 1] || null;
   if (!code && cols.length >= POI_COLUMNS) {
     // A POI file (pipeline/pois.py): the place columns, with population
@@ -348,7 +356,7 @@ export function parsePlace(payload: string, { code = false, idPrefix = null }: {
 
 /** Payload columns of a POI file: the seven of a place file, then category,
  * city and attribution codes (pipeline/pois.py); pois-v6 adds an eleventh,
- * lines. */
+ * lines, and pois-v7 a twelfth, the wikidata id. */
 export const POI_COLUMNS = 10;
 
 /** A station's lines, `山手線␞東日本旅客鉄道␟京王線␞京王電鉄` (U+001F between

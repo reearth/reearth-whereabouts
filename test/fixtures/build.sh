@@ -7,7 +7,8 @@
 # sixth column; west.tsv has v0's five. The Worker reads both. In east.tsv,
 # Tokyo Tower is two documents, as v2 builds write a place: "Tokyo Tower" at
 # its rank, and its other names at a quarter of it, last; every line has v2's
-# labels column, from the records (docs/datasets.md, "Labels"). iata.tsv is a
+# labels column, from the records (docs/datasets.md, "Labels"), and v4's wikidata
+# column, Q183536 on Tokyo Tower and empty elsewhere. iata.tsv is a
 # code file as pipeline/build.py wrote it for v1 (codes-iata, no labels), listed under the
 # manifest's places_codes rather than as a segment. planet.tsv is a planet,
 # listed under places_planet, and countries/JP.tsv a country file, under

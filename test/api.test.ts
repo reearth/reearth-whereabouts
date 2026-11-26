@@ -311,6 +311,23 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect((await call("/v1/search?q=a&datasets=jp-reverse")).status).toBe(400);
     expect((await call("/v1/search")).status).toBe(400);
   });
+
+  it("gives a place's Wikidata id when it has one, and no wikidata key when it has none", async () => {
+    // From the planet, from Japan's shard, and from the country file.
+    for (const extra of ["", "&countries=JP", "&prefer=JP"]) {
+      const body = await (await call(`/v1/places?q=Tokyo%20Tower${extra}`)).json<Answer>();
+      expect(body.results[0]).toMatchObject({ source: "geonames:8030107", wikidata: "Q183536" });
+    }
+    const tokyo = await (await call("/v1/places?q=tokyo&limit=5")).json<Answer>();
+    const unlinked = tokyo.results.filter((r: Answer) => r.source !== "geonames:8030107");
+    expect(unlinked.length).toBeGreaterThan(0);
+    for (const r of unlinked) expect(r).not.toHaveProperty("wikidata");
+
+    const search = await (await call(`/v1/search?q=${encodeURIComponent("東京タワー")}`)).json<Answer>();
+    expect(search.sections.places.results[0]).toMatchObject({ source: "geonames:8030107", wikidata: "Q183536" });
+    expect(search.sections["jp-pois"].results.length).toBeGreaterThan(0);
+    for (const r of search.sections["jp-pois"].results) expect(r).not.toHaveProperty("wikidata");
+  });
 });
 
 describe("/attribution", () => {
@@ -995,6 +1012,24 @@ describe("helpers", () => {
     // A code file before labels: the seventh column is the country.
     expect(parsePlace(`${v2}\tJP`, { code: true })).toMatchObject({ country: "JP", labels: {} });
     expect(parsePlace(`${v2}\tja:東京タワー\tJP`, { code: true })).toMatchObject({ country: "JP", labels: { ja: "東京タワー" } });
+  });
+
+  it("reads the Wikidata id from v4 and pois-v7 payloads, and none from older layouts", () => {
+    const v1 = "Tokyo Tower\t139.74541\t35.65861\t0\t60\tgeonames:8030107";
+    const v2 = `${v1}\tja:東京タワー`;
+    expect(parsePlace(`${v2}\tQ183536`)).toMatchObject({ wikidata: "Q183536", labels: { ja: "東京タワー" } });
+    expect(parsePlace(`${v2}\tQ183536\tJP`, { code: true })).toMatchObject({ wikidata: "Q183536", country: "JP" });
+    expect(parsePlace(`${v2}\t`)).not.toHaveProperty("wikidata");
+    expect(parsePlace(`${v2}\t\tJP`, { code: true })).not.toHaveProperty("wikidata");
+    // v0, v1, v2, and code files of v1 and v2.
+    for (const old of [v1.split("\t").slice(0, 5).join("\t"), v1, v2]) expect(parsePlace(old)).not.toHaveProperty("wikidata");
+    for (const old of [`${v1}\tJP`, `${v2}\tJP`]) expect(parsePlace(old, { code: true })).not.toHaveProperty("wikidata");
+
+    const poi = "東京タワー\t139.7454376\t35.6585808\t\t1989\tgeonames:8030107\tja:\tobservatory\t港区\tg";
+    expect(parsePlace(`${poi}\t\tQ183536`)).toMatchObject({ wikidata: "Q183536", category: "observatory", lines: null });
+    expect(parsePlace(`${poi}\t\t`)).not.toHaveProperty("wikidata");
+    // Before pois-v6, and pois-v6.
+    for (const old of [poi, `${poi}\t`]) expect(parsePlace(old)).not.toHaveProperty("wikidata");
   });
 
   it("reads a POI payload's category, city and attribution codes, and merges places with POIs", () => {
