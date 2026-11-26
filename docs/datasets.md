@@ -388,7 +388,11 @@ the rank column is the names count. `wikidata` (v4 on) is the record's
 Wikidata item id, `Q183536`, from GeoNames' `wkdt` alternate names
 (sources/geonames/README.md), or empty (`policy.wikidata`). A Worker from
 before v4 reads a v4 file and ignores the column, and this one reads older
-files with no `wikidata`, so neither has to be deployed first.
+files with no `wikidata`, so neither has to be deployed first. Of the
+12.9 million records read, 1,100,337 places have an id. Against a v3 build
+of the same downloads (GeoNames, 2026-11-26) the column adds 28.4 MiB,
+1.9%: 10.1 MiB (2.0%) to the shards, 10.0 MiB (2.1%) to the country files
+and 8.2 MiB (1.6%) to the planet.
 
 Measured on an M-series Mac with 16 GB, from the downloads v0 was built from:
 `normalize` takes 4 minutes and 160 MB (plus up to 1 GB for the `sort` it
