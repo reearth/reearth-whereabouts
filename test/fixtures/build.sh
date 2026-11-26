@@ -57,25 +57,28 @@ PY
 "$MOKUJI" build countries/JP.tsv countries/JP.mokuji --tokenizer name-list --no-doc-lengths \
   --docs-per-payload-block 16 --completions 16,0,20 \
   --license CC-BY-4.0 --attribution "GeoNames (geonames.org), CC BY 4.0"
-# pois/JP.tsv: a POI file as pipeline/pois.py writes one, 43 Overture records
-# of Japan (tokyo tower, starbucks, mcdonald's, shibuya, famima, haneda),
-# with the per-dataset credits in the file's metadata, and its own manifest
-# with JP as its region (POIS_MANIFEST). Ids are compact, as from pois-v2
-# ("compact_ids"), with the prefix they leave out in the metadata.
+# pois/JP.tsv: a POI file as pipeline/pois.py writes one in pois-v7, 43
+# Overture records of Japan (tokyo tower, starbucks, mcdonald's, shibuya,
+# famima, haneda) and GeoNames' 東京国際空港 (geonames:6300412, Wikidata
+# Q204853, its city from N03 as found_cities gives it), with the per-dataset
+# credits of the sources indexes/jp-pois.json lists in the file's metadata,
+# and its own manifest with JP as its region (POIS_MANIFEST). Ids are
+# compact, as from pois-v2 ("compact_ids"), with the prefix they leave out in
+# the metadata.
 # pois/JP.near.mokuji is the near index pois.py writes with "near":
 # {"precisions": [5, 6]}: the same records, each name keyed by its cells
 # (pois.near_key), numbered by the coarser cell, then rank; listed under the
 # POI manifest's pois_near.
 python3 - "$MOKUJI" <<'PY'
 import json, subprocess, sys
-source = json.load(open("../../sources/overture-places/source.json"))
+sources = [json.load(open(f"../../sources/{s}/source.json")) for s in json.load(open("../../indexes/jp-pois.json"))["sources"]]
 used = {line.rstrip("\n").split("\t")[10] for line in open("pois/JP.tsv", encoding="utf-8")}
 codes = {}
-for d in source["datasets"]:
+for d in (d for source in sources for d in source["datasets"]):
     if any(d["code"] in u for u in used):
         codes.setdefault(d["code"], d)
 codes = dict(sorted(codes.items(), key=lambda kv: (kv[0] != "o", kv[0])))
-meta = ["--meta", f"id_prefix={source['id']}:"]
+meta = ["--meta", f"id_prefix={sources[0]['id']}:"]
 for c, d in codes.items():
     meta += ["--meta", f"attribution.{c}={d['attribution']}", "--meta", f"license.{c}={d['license']}"]
     if d.get("notice"):

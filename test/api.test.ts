@@ -327,6 +327,15 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect(search.sections.places.results[0]).toMatchObject({ source: "geonames:8030107", wikidata: "Q183536" });
     expect(search.sections["jp-pois"].results.length).toBeGreaterThan(0);
     for (const r of search.sections["jp-pois"].results) expect(r).not.toHaveProperty("wikidata");
+
+    const haneda = await (await call(`/v1/jp-pois?q=${encodeURIComponent("羽田空港")}`)).json<Answer>();
+    const geonames = haneda.results.filter((r: Answer) => r.source === "geonames:6300412");
+    expect(geonames).toHaveLength(1);
+    expect(geonames[0]).toMatchObject({ name: "東京国際空港", category: "airport", wikidata: "Q204853" });
+    expect(haneda.attribution).toContain("GeoNames (geonames.org), CC BY 4.0");
+    const overture = haneda.results.filter((r: Answer) => r.source.startsWith("overture-places:"));
+    expect(overture.length).toBeGreaterThan(0);
+    for (const r of overture) expect(r).not.toHaveProperty("wikidata");
   });
 });
 
