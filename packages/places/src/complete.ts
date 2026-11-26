@@ -329,8 +329,7 @@ export function parsePlace(payload: string, { code = false, idPrefix = null }: {
   const cols = payload.split("\t");
   const [name, lon, lat, population, rank, source] = cols;
   const labelsAt = code ? (cols.length >= 8 ? 6 : -1) : 6;
-  const n = cols.length;
-  const wikidataAt = code ? (n >= 9 ? 7 : -1) : n >= 12 ? 11 : n === 8 ? 7 : -1;
+  const wikidataAt = code ? (cols.length >= 9 ? 7 : -1) : cols.length >= 12 ? 11 : cols.length === 8 ? 7 : -1;
   const place: Place = {
     name,
     lon: Number(lon),
