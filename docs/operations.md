@@ -80,7 +80,11 @@ A build whose files a Worker cannot read waits for that Worker: deploy it
 first, then publish. The POI payload's eleventh column (`lines`, since the
 stations), the compact ids and `pois_near`, `pois_stations` and `cover`
 in the manifest are each read by the Workers since the commit that added
-them, and a Worker reads the builds before them as it did.
+them, and a Worker reads the builds before them as it did. A build whose
+new column a Worker before ignores (`wikidata`, v4 and pois-v7) waits too:
+the answer cache keys an answer by the manifest's ETag, not by the Worker
+(`answerKey`), so what the Worker before answered from the new files, with
+no `wikidata`, the new one would serve for up to seven days.
 
 Every collection is uploaded by `scripts/publish.py <collection>` (above,
 "Monthly POIs, postal codes and addresses"): with rclone, through R2's S3

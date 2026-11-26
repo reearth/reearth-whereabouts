@@ -388,7 +388,11 @@ the rank column is the names count. `wikidata` (v4 on) is the record's
 Wikidata item id, `Q183536`, from GeoNames' `wkdt` alternate names
 (sources/geonames/README.md), or empty (`policy.wikidata`). A Worker from
 before v4 reads a v4 file and ignores the column, and this one reads older
-files with no `wikidata`, so neither has to be deployed first. Of the
+files with no `wikidata`. Still, this Worker must be deployed before v4 is
+published: the answer cache's key is the manifest's key and ETag and the
+question (`answerKey`), not the Worker's version, so an answer the Worker
+before computed from v4, with no `wikidata`, would be served by this one
+for up to seven days (`ANSWER_TTL_S`). Of the
 12.9 million records read, 1,100,337 places have an id. Against a v3 build
 of the same downloads (GeoNames, 2026-11-26) the column adds 28.4 MiB,
 1.9%: 10.1 MiB (2.0%) to the shards, 10.0 MiB (2.1%) to the country files
@@ -1355,7 +1359,9 @@ is a station's lines, U+001F between them, each its name and its operator
 with U+001E between (`山手線␞東日本旅客鉄道␟京王線␞京王電鉄`), and empty for
 any other POI. `wikidata` is a GeoNames record's Wikidata item id, as in a
 place payload, and empty for a record of any other source; a Worker from
-before pois-v7 ignores it. Ten columns or more tell a POI payload from a
+before pois-v7 ignores it, so this one must be deployed first, as for v4
+(above): its answers from pois-v7 would otherwise be cached without
+`wikidata`. Ten columns or more tell a POI payload from a
 place payload (at most eight, or nine in a code file or the planet), so the
 Worker's completion code reads both. A Worker from before pois-v6 takes an eleven-column
 payload for a place's and loses its category, city and codes, so it must
