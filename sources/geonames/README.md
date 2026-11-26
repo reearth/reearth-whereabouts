@@ -82,6 +82,10 @@ transliterations beside a colloquial or historic name in another script.
 | `piny` | 147 | a name with `lang: zh-Latn-pinyin` |
 | `phon` | 136 | dropped: IPA pronunciations |
 
+`links.wikidata` reaches the index from places v4 and pois-v7: the payload's
+wikidata column (`pipeline/policy.py`, `wikidata`), which the API answers as
+`wikidata` (docs/api.md).
+
 `importance.names_count` counts the distinct names that are neither
 colloquial nor historic (flagged, or with a `to`). Transliterations count, as
 they did in v0: without them the prior favours features with many Latin

@@ -40,10 +40,12 @@ by build.py's place-name path. It reads the same intermediate records, but:
 
 The corpus line:
 
-    names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes ⇥ lines
+    names ⇥ display ⇥ lon ⇥ lat ⇥ (empty) ⇥ rank ⇥ id ⇥ labels ⇥ category ⇥ city ⇥ codes ⇥ lines ⇥ wikidata
 
 `lines` (from pois-v6) is a station's lines, U+001F between them, each its
 name and its operator with U+001E between: `山手線␞東日本旅客鉄道␟京王線␞京王電鉄`.
+`wikidata` (from pois-v7) is the record's Wikidata item id, `Q183536`, or
+empty (policy.wikidata); only GeoNames records have one.
 
 The first seven columns are the places' (population is empty), so the
 Worker's completion code reads them unchanged, except the id: from pois-v2 a
@@ -1318,7 +1320,7 @@ def build(definition, args, binary, mokuji_info, sources):
                     other.append(tail)
                     have.add(tail)
                     counts["names from the middle"] += 1
-        tail = [policy.clean(record.get("category", "")), city(record), code, lines_column(record)]
+        tail = [policy.clean(record.get("category", "")), city(record), code, lines_column(record), policy.wikidata(record)]
 
         def doc(names, r):
             return "\t".join([
