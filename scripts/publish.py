@@ -15,7 +15,8 @@ README.md, "Data"):
                                       folder, and what the build was made from (pois_inputs
                                       for the POIs, build_inputs for the others)
     <prefix>/<label>/<files>          a build's files: the segment, and the files the
-                                      manifest lists beside it (pois_near, jp_address_fuzzy)
+                                      manifest lists beside it (pois_near, jp_address_fuzzy,
+                                      jp_reverse_municipalities)
     <prefix>/<label>/manifest.json    the build's own manifest, paths relative to its folder
     <prefix>/<label>/previous-manifest.json, sources.lock.json, attribution.json
 
@@ -25,7 +26,8 @@ Steps, each stopping the publish when it fails:
    takes the R2 keys from RCLONE_CONFIG_R2_ACCESS_KEY_ID and
    _SECRET_ACCESS_KEY), and their sizes checked against the build's manifest.
 2. Each file's size is held to within SIZE_DRIFT of the served build's: a
-   source that came back half empty stops here.
+   source that came back half empty stops here. `--resized` skips this, for
+   a build meant to differ (a payload with more in it), run by hand.
 3. `<prefix>/manifest.json` is replaced by the build's manifest with its
    paths under `<label>/`, the old one kept as
    `<prefix>/<label>/previous-manifest.json`.
@@ -165,10 +167,12 @@ def poi_inputs_of(build):
             "code": code_of(commit, POI_CODE), "commit": commit}
 
 
-def jp_inputs(source, url):
+def jp_inputs(source, url, also=()):
     """(now, of) for a postal or address collection: the day its table was
-    last changed and the code that builds it, now and as a build read them."""
-    paths = JP_CODE + [f"sources/{source}"]
+    last changed and the code that builds it (its source's folder, and the
+    folders of `also`, sources it reads that are not watched), now and as a
+    build read them."""
+    paths = JP_CODE + [f"sources/{source}"] + [f"sources/{s}" for s in also]
 
     def now():
         return {source: modified(url), "code": code_of("HEAD", paths)}
@@ -180,7 +184,11 @@ def jp_inputs(source, url):
 
 
 _postal = jp_inputs("jp-postal", "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip")
-_abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullset/mt_town_fullset_all.csv.zip")
+# The address file takes the census areas' links too (pipeline/jp.py
+# address): the census's boundaries change with each census, and are fetched
+# again with the registry; the code that links them is watched.
+_abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullset/mt_town_fullset_all.csv.zip",
+                 also=["jp-estat-boundaries"])
 
 def manual_of(source):
     """What a build of a collection made by hand read: its main source's
@@ -208,7 +216,7 @@ DATASETS = {
     # Built by hand (README, "Data"): published the same way, never watched.
     "places": {"prefix": "places", "listed": ["places_codes", "places_planet", "places_countries"],
                "inputs_key": "build_inputs", "inputs": not_watched, "inputs_of": manual_of("geonames")},
-    "jp-reverse": {"prefix": "jp-reverse", "listed": [], "inputs_key": "build_inputs",
+    "jp-reverse": {"prefix": "jp-reverse", "listed": ["jp_reverse_municipalities"], "inputs_key": "build_inputs",
                    "inputs": not_watched, "inputs_of": manual_of("jp-estat-boundaries")},
 }
 
@@ -226,7 +234,7 @@ def entries(manifest, keys):
     return out
 
 
-def publish(name, build, label, dry_run):
+def publish(name, build, label, dry_run, resized=False):
     d = DATASETS[name]
     prefix, key = d["prefix"], d["inputs_key"]
     manifest = json.loads((build / "manifest.json").read_text())
@@ -245,7 +253,7 @@ def publish(name, build, label, dry_run):
         rollback = remote_json(f"{prefix}/{label}/previous-manifest.json")
         print(f"{label} is served already; replacing it, rolling back to "
               f"{(rollback or {}).get(key, {}).get('label', 'nothing')} if need be", file=sys.stderr)
-    if served:
+    if served and not resized:
         before = {e["path"].rsplit("/", 1)[-1]: e["length"] for e in entries(served, d["listed"])}
         for path, length in listed.items():
             if path in before and abs(length - before[path]) > SIZE_DRIFT * before[path]:
@@ -305,6 +313,9 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--inputs", action="store_true")
     p.add_argument("--changed", action="store_true")
+    p.add_argument("--resized", action="store_true",
+                   help="skip the size check: a build whose files are meant to differ from the served ones' "
+                   "by more than SIZE_DRIFT (a payload with more in it)")
     a = p.parse_args()
     d = DATASETS[a.dataset]
     if a.inputs:
@@ -318,7 +329,7 @@ def main():
     else:
         if not (a.build and a.label and re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.label)):
             p.error("--build and --label YYYY-MM-DD are needed")
-        publish(a.dataset, a.build, a.label, a.dry_run)
+        publish(a.dataset, a.build, a.label, a.dry_run, a.resized)
 
 
 if __name__ == "__main__":

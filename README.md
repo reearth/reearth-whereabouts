@@ -21,8 +21,8 @@ library run in the Worker.
 | `places` | `/v1/places` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
 | `jp-pois` | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports, mountains, rivers, lakes; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports and natural features, named by [Wikidata](sources/wikidata-geonames/README.md), [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
-| `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written | [Address Base Registry](sources/jp-abr/README.md) | weekly, when the registry changes |
-| `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
+| `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written, with the census areas each is | [Address Base Registry](sources/jp-abr/README.md), linked to the [census small areas](sources/jp-estat-boundaries/README.md) | weekly, when the registry changes |
+| `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in; the polygon of an address, an area code or a municipality | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
 
 `places` is GeoNames' world; the `jp-` collections are Japan's own data.
 `/v1/autocomplete` still answers place names and, with `types=poi`, POIs
@@ -38,6 +38,7 @@ Free, with no key or sign-up. Each dataset answers at its own endpoint, and
 curl -G https://places.reearth.land/v1/search --data-urlencode "q=東京タワー"
 curl -G https://places.reearth.land/v1/jp-address --data-urlencode "q=東京都千代田区丸の内1-9-1"
 curl "https://places.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
+curl -G https://places.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区" -d geometry=geojson
 ```
 
 | Endpoint | What it answers |
@@ -47,6 +48,7 @@ curl "https://places.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
 | `/v1/jp-postal?q=` | a postal code to its addresses, an address to its codes |
 | `/v1/jp-address?q=` | an address to its town, as typed or written loosely |
 | `/v1/jp-reverse?lat=&lon=` | the 町丁目 a point is in |
+| `/v1/jp-reverse?address=`, `?area_code=` | the polygons of an address, a census area, a municipality or a prefecture |
 | `/v1/datasets` | the catalog: each dataset's files, licenses and credits |
 | `/files/<key>` | the files themselves, with range requests |
 
@@ -88,7 +90,9 @@ curl -fsSL https://places.reearth.land/download.sh | sh -s -- jp-address jp-post
 [`SHA256SUMS`](docs/api.md#get-filesidsha256sums) before it replaces what was there,
 and writes each one's credits beside it (`ATTRIBUTION.txt`, from
 `/attribution/<id>.txt`) and `places-data/catalog.json`. Run again, it fetches only what
-changed and removes the builds no longer served. Without the script, the
+changed and removes the builds no longer served. How long a build is kept
+here and how to tell a new one has been published, for a copy kept up to
+date, are in [Keeping a copy](docs/api.md#keeping-a-copy). Without the script, the
 same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
 SHA256SUMS`. The copy is asked as the files online are, with mokuji and
 each collection's `query`, with mokuji's libraries, or with `@reearth/places`:

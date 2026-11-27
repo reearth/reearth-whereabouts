@@ -6,6 +6,7 @@
 //   const places = await connect("https://places.reearth.land");
 //   await places.autocomplete("places", "東京タワ");
 //   await places.address("東京都千代田区丸の内1-9-1");
+//   await places.area({ address: "東京都渋谷区宇田川町" }, { geometry: "geojson" });
 //
 //   // offline: a copy download.sh made, read from disk
 //   const local = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
@@ -20,7 +21,8 @@ import type { Manifest } from "mokuji";
 import { attrsOf } from "./attrs.ts";
 import { complete, segmentsByCountry, soloFrom, spreadStations } from "./complete.ts";
 import type { CodeFile, CompleteOptions, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "./complete.ts";
-import { address, postal, reverse } from "./jp.ts";
+import { address, postal, reverse, reverseArea } from "./jp.ts";
+import type { AddressOrder, GeometryOption } from "./jp.ts";
 
 /** A collection's manifest as Re:Earth Places writes it: mokuji's, with the
  * files it lists beside its segments (pipeline/build.py, pipeline/pois.py,
@@ -32,6 +34,7 @@ export interface PlacesManifest extends Manifest {
   pois_near?: Record<string, NearEntry>;
   pois_stations?: string;
   jp_address_fuzzy?: ListedFile;
+  jp_reverse_municipalities?: ListedFile;
 }
 
 /** A collection as openManifest opens it. */
@@ -45,6 +48,7 @@ export interface OpenedDataset extends Dataset {
   nearListed: Record<string, NearEntry> | null;
   stationsSource: string | null;
   fuzzy: (() => Promise<MokujiIndex>) | null;
+  municipalities: (() => Promise<MokujiIndex>) | null;
 }
 
 /** The credits of an answer: each attribution and license once. */
@@ -122,6 +126,15 @@ export function credits(dataset: Pick<Dataset, "collection">): Credits {
   };
 }
 
+/** Credits with a file's own added: one listed beside the segments, which
+ * the collection's credits do not count. */
+export function withFile(given: Credits, index: MokujiIndex): Credits {
+  return {
+    attribution: [...new Set([...given.attribution, ...(index.attribution ? [index.attribution] : [])])],
+    license: [...new Set([...given.license, ...(index.license ? [index.license] : [])])],
+  };
+}
+
 /**
  * The credits of the POIs returned, not of the whole file. A POI file
  * (pipeline/pois.py) gathers datasets under licenses of their own, and each
@@ -155,8 +168,8 @@ export function poiCredits(dataset: Pick<Dataset, "collection">, places: { codes
  * A collection as complete() and the Japanese functions read it, from its
  * manifest and `open(path)`, which opens a file the manifest names (a path
  * relative to the manifest) as a MokujiIndex. Files beside the segments (the
- * planet, a country's file, a near file, the fuzzy address file) are opened
- * when first asked.
+ * planet, a country's file, a near file, the fuzzy address file, the
+ * municipality file) are opened when first asked.
  */
 export async function openManifest(manifest: PlacesManifest, open: (path: string) => Promise<MokujiIndex>): Promise<OpenedDataset> {
   const once = new Map<string, Promise<MokujiIndex>>();
@@ -178,6 +191,7 @@ export async function openManifest(manifest: PlacesManifest, open: (path: string
     ? (key: string) => (Object.hasOwn(entries, key) ? file(entries[key].path).then((index) => make(entries[key], index, key)) : Promise.resolve(null))
     : null);
   const fuzzy = manifest.jp_address_fuzzy;
+  const municipalities = manifest.jp_reverse_municipalities;
   return {
     manifest,
     version: String(manifest.generation),
@@ -190,6 +204,7 @@ export async function openManifest(manifest: PlacesManifest, open: (path: string
     nearListed: manifest.pois_near ?? null,
     stationsSource: typeof manifest.pois_stations === "string" ? manifest.pois_stations : null,
     fuzzy: fuzzy ? () => file(fuzzy.path) : null,
+    municipalities: municipalities ? () => file(municipalities.path) : null,
     segmentFor: segmentsByCountry(manifest.segments),
     collection: new MokujiCollection(manifest, segments),
   };
@@ -251,15 +266,28 @@ export async function connect(base: string, { catalog, fetch: fetcher = globalTh
       const d = await dataset(id);
       return { ...(await postal(d.collection.segments[0], q, limit)), ...credits(d) };
     },
-    /** An address to its towns, as typed or written loosely. */
-    async address(q: string, { limit = 10, id = "jp-address" }: { limit?: number; id?: string } = {}) {
+    /** An address to its towns, as typed or written loosely; `order:
+     * "households"` puts the largest of what it begins first. */
+    async address(q: string, { limit = 10, order = "address", id = "jp-address" }: { limit?: number; order?: AddressOrder; id?: string } = {}) {
       const d = await dataset(id);
-      return { ...(await address(d.collection.segments[0], d.fuzzy?.(), q, limit)), ...credits(d) };
+      return { ...(await address(d.collection.segments[0], d.fuzzy?.(), q, limit, { order })), ...credits(d) };
     },
     /** The 町丁目 a point is in. */
-    async reverse(lat: number, lon: number, { geometry = false, id = "jp-reverse" }: { geometry?: boolean; id?: string } = {}) {
+    async reverse(lat: number, lon: number, { geometry = false, id = "jp-reverse" }: { geometry?: GeometryOption; id?: string } = {}) {
       const d = await dataset(id);
       return { lat, lon, ...(await reverse(d.collection.segments[0], lat, lon, { geometry })), ...credits(d) };
+    },
+    /** The polygons of an address, an area code, or a municipality's or
+     * prefecture's code (reverseArea). */
+    async area(
+      query: { address: string } | { code: string },
+      { geometry = false, limit = 20, id = "jp-reverse" }: { geometry?: GeometryOption; limit?: number; id?: string } = {},
+    ) {
+      const d = await dataset(id);
+      const found = await reverseArea(d.collection.segments[0], d.municipalities ? await d.municipalities() : null, query, { geometry, limit });
+      if ("error" in found) return found;
+      const municipalityFile = found.results.some((r) => r.level !== "area") && d.municipalities ? await d.municipalities() : null;
+      return { ...found, ...(municipalityFile ? withFile(credits(d), municipalityFile) : credits(d)) };
     },
   };
 }

@@ -125,17 +125,19 @@ m["places_planet"] = entry("planet.mokuji")
 m["places_countries"] = {"JP": entry("countries/JP.mokuji")}
 open("manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
-# jp/postal.tsv, jp/address.tsv and jp/fuzzy.tsv: lines of the corpora the
-# mokuji repository builds for Japan (demo/postal, from Japan Post's table;
-# demo/addresses, abr.py town --pos-level --municipalities; demo/fuzzy, the
-# same with --municipality-prior 10 --echo-address), built with the options
-# those demos build them with, each a manifest of its own
+# jp/postal.tsv, jp/address.tsv and jp/fuzzy.tsv: lines of the corpora
+# pipeline/jp.py builds for Japan (sources/jp-postal/corpus.py, from Japan
+# Post's table; sources/jp-abr/corpus.py town --pos-level --municipalities,
+# each town given its census areas by sources/jp-estat-boundaries/towns.py;
+# the same with --municipality-prior 10 --echo-address), built with the
+# options it builds them with, each a manifest of its own
 # (JP_POSTAL_MANIFEST, JP_ADDRESS_MANIFEST), the fuzzy file listed in the
 # address manifest under jp_address_fuzzy.
 "$MOKUJI" build jp/postal.tsv jp/postal.mokuji --tokenizer space-split --no-doc-lengths \
   --docs-per-payload-block 16 --attribution "郵便番号データ（日本郵便株式会社）"
-"$MOKUJI" build jp/address.tsv jp/address.mokuji --tokenizer ja-address --payload ints:6 \
+"$MOKUJI" build jp/address.tsv jp/address.mokuji --tokenizer ja-address \
   --attribute pos_level --docs-per-payload-block 16 \
+  --meta "town-payload=point|level|municipality_code|area_codes|bbox|population,households" \
   --license CC-BY-4.0 --attribution "アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"
 "$MOKUJI" build jp/fuzzy.tsv jp/fuzzy.mokuji --tokenizer ja-address-bigram \
   --attribute municipality --docs-per-payload-block 16 \
@@ -150,15 +152,30 @@ data = open("jp/fuzzy.mokuji", "rb").read()
 m["jp_address_fuzzy"] = {"path": "fuzzy.mokuji", "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(), "length": len(data)}
 open("jp/address.manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
-# jp/reverse.tsv: lines of the national 町丁目 corpus mokuji demo/reverse builds
-# (covering.py --max-precision 7 --key --terms links.tsv --decimals 5
-# --payload-fields KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS
-# --municipalities, the 1 m edition): 丸の内, 大手町, 芝公園 and 父島, 松前町字小島
-# for a 郡, and 小原大倉町 for an area with no registry address, built as that
-# demo builds it, with a manifest of its own (JP_REVERSE_MANIFEST).
+# jp/reverse.tsv: lines of the national 町丁目 corpus pipeline/jp.py reverse
+# builds (covering.py --max-precision 7 --key --terms links.tsv --decimals 5
+# --payload-fields KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS,MUNICIPALITY_CODE,POPULATION,HOUSEHOLDS
+# --municipalities --areas --code-term, the 1 m edition): 丸の内, 大手町, 芝公園
+# and 父島, 松前町字小島 for a 郡, 小原大倉町 for an area with no registry address,
+# 宇田川町, 浜松市中央区元城町 for a ward of 2024, and 福生市大字福生二宮 for an
+# area with a hole. jp/municipality.tsv: lines of municipalities.py's corpus,
+# 千代田区, 港区, 渋谷区, 和光市, 浜松市中央区 and 東京都. Built as pipeline/jp.py
+# builds them, with a manifest of their own (JP_REVERSE_MANIFEST), the
+# municipality file listed under jp_reverse_municipalities.
 "$MOKUJI" build jp/reverse.tsv jp/reverse.mokuji --tokenizer space-split \
   --no-freqs --no-doc-lengths --docs-per-payload-block 32 \
   --meta geohash-precisions=5,6,7 --meta geometry=delta-int-1e5 \
-  --meta payload-fields=KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS \
+  --meta payload-fields=KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS,MUNICIPALITY_CODE,POPULATION,HOUSEHOLDS \
+  --attribution "出典：政府統計の総合窓口(e-Stat)（令和2年国勢調査 小地域境界）を加工して作成。アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"
+"$MOKUJI" build jp/municipality.tsv jp/municipality.mokuji --tokenizer space-split \
+  --no-freqs --no-doc-lengths --docs-per-payload-block 1 --meta geometry=delta-int-1e5 \
+  --meta payload-fields=CODE,LEVEL,PREF_NAME,MUNICIPALITY,POPULATION,HOUSEHOLDS \
   --attribution "出典：政府統計の総合窓口(e-Stat)（令和2年国勢調査 小地域境界）を加工して作成。アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"
 (cd jp && rm -f reverse.manifest.json && "$MOKUJI" manifest new reverse.manifest.json reverse.mokuji && "$MOKUJI" manifest region reverse.manifest.json reverse.mokuji JP)
+python3 - <<'PY'
+import hashlib, json
+m = json.load(open("jp/reverse.manifest.json"))
+data = open("jp/municipality.mokuji", "rb").read()
+m["jp_reverse_municipalities"] = {"path": "municipality.mokuji", "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(), "length": len(data)}
+open("jp/reverse.manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
+PY

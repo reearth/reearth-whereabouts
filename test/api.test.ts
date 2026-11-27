@@ -35,6 +35,7 @@ interface Fixtures {
   FIXTURE_JP_ADDRESS_FUZZY: ArrayBuffer;
   FIXTURE_JP_REVERSE_MANIFEST: ArrayBuffer;
   FIXTURE_JP_REVERSE: ArrayBuffer;
+  FIXTURE_JP_MUNICIPALITY: ArrayBuffer;
   WARM_SECRET: string;
 }
 const env = workerEnv as Env & Fixtures;
@@ -65,6 +66,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/fuzzy.mokuji", env.FIXTURE_JP_ADDRESS_FUZZY);
   await env.reearth_places.put("fixtures/jp/reverse.manifest.json", env.FIXTURE_JP_REVERSE_MANIFEST);
   await env.reearth_places.put("fixtures/jp/reverse.mokuji", env.FIXTURE_JP_REVERSE);
+  await env.reearth_places.put("fixtures/jp/municipality.mokuji", env.FIXTURE_JP_MUNICIPALITY);
   await env.reearth_places.put("fixtures/blob.bin", blob);
 });
 
@@ -175,7 +177,8 @@ describe("/v1/datasets", () => {
     expect(address.tokenizer).toBe("ja-address");
     expect(address.query).toMatchObject({ method: "prefix", fallback: "longest-prefix" });
     expect(address.files.find((f: Answer) => f.role === "fuzzy").search).toEqual({ any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" });
-    expect(datasets.find((d: Answer) => d.id === "jp-reverse").query).toEqual({ method: "reverse-geohash" });
+    expect(datasets.find((d: Answer) => d.id === "jp-reverse").query.method).toBe("reverse-geohash");
+    expect(datasets.find((d: Answer) => d.id === "jp-reverse").files.map((f: Answer) => f.role)).toEqual(["segment", "municipalities"]);
     expect(address.files.map((f: Answer) => [f.role, f.url])).toEqual([
       ["segment", "/files/fixtures/jp/address.mokuji"], ["fuzzy", "/files/fixtures/jp/fuzzy.mokuji"],
     ]);
@@ -1166,6 +1169,8 @@ describe("/v1/jp-address", () => {
     ]);
     expect(body.results[0]).toEqual({
       address: "東京都千代田区丸の内1丁目", lat: 35.68156, lon: 139.767201, position_from: "self", match: "prefix",
+      level: "town", municipality_code: "13101", area_codes: ["13101001001"],
+      bbox: [139.76025, 35.67722, 139.77065, 35.68572], population: 10, households: 10,
     });
     expect(body.attribution).toEqual(["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"]);
     expect(body.license).toEqual(["CC-BY-4.0"]);
@@ -1190,9 +1195,27 @@ describe("/v1/jp-address", () => {
 
   it("says when a point is its municipality's", async () => {
     const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都利島村"))).json<Answer>();
-    expect(body.results).toEqual([
-      { address: "東京都利島村", lat: 34.529354, lon: 139.282584, position_from: "municipality", match: "exact" },
+    expect(body.results).toEqual([{
+      address: "東京都利島村", lat: 34.529354, lon: 139.282584, position_from: "municipality", match: "exact",
+      level: "municipality", municipality_code: "13362", area_codes: [],
+      bbox: [139.26722, 34.5109, 139.29295, 34.53401], population: 327, households: 193,
+    }]);
+  });
+
+  it("lists what an address begins by households, most first, when asked", async () => {
+    const q = encodeURIComponent("東京都渋谷区");
+    const plain = await (await call(`/v1/jp-address?q=${q}&limit=3`)).json<Answer>();
+    expect(plain.results.map((r: Answer) => r.address)).toEqual(["東京都渋谷区", "東京都渋谷区上原1丁目", "東京都渋谷区上原2丁目"]);
+    const ranked = await (await call(`/v1/jp-address?q=${q}&limit=4&order=households`)).json<Answer>();
+    expect(ranked.results.map((r: Answer) => [r.address, r.households])).toEqual([
+      ["東京都渋谷区", 149967], ["東京都渋谷区代々木4丁目", 4346], ["東京都渋谷区幡ヶ谷2丁目", 4290], ["東京都渋谷区幡ヶ谷3丁目", 4011],
     ]);
+    expect((await call(`/v1/jp-address?q=${q}&order=size`)).status).toBe(400);
+  });
+
+  it("gives a fuzzy result its census areas from the exact file", async () => {
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("千代田区丸の内"))).json<Answer>();
+    expect(body.results[0]).toMatchObject({ address: "東京都千代田区丸の内1丁目", match: "fuzzy", area_codes: ["13101001001"], level: "town" });
   });
 
   it("finds a town by most of its bigrams when it begins no address", async () => {
@@ -1226,7 +1249,8 @@ describe("/v1/jp-reverse", () => {
     expect(body.cell).toBe("xn76urx");
     expect(body.results).toEqual([{
       address: "東京都千代田区丸の内1丁目", address_from: "registry", prefecture: "東京都", municipality: "千代田区",
-      area: "丸の内1丁目", municipality_code: "13101", area_code: "13101001001",
+      area: "丸の内1丁目", municipality_code: "13101", area_code: "13101001001", population: 10, households: 10,
+      bbox: [139.76025, 35.67722, 139.77064, 35.68572],
     }]);
     expect(body.candidates).toBeGreaterThanOrEqual(1);
     expect(body.attribution[0]).toMatch(/^出典：政府統計の総合窓口/);
@@ -1269,9 +1293,140 @@ describe("/v1/jp-reverse", () => {
     expect(reverseResult("東京都港区芝公園四丁目", null, jaAddress)).toEqual({ address: "東京都港区芝公園四丁目" });
   });
 
+  it("gives a polygon as GeoJSON, its holes told apart", async () => {
+    // 福生市大字福生二宮: an outline with an area inside it that is not it.
+    const body = await (await call("/v1/jp-reverse?lat=35.7357&lon=139.3398&geometry=geojson")).json<Answer>();
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["132180130"]);
+    const { geometry, rings } = body.results[0];
+    expect(rings).toBeUndefined();
+    expect(geometry.type).toBe("Polygon");
+    expect(geometry.coordinates.length).toBe(2);
+  });
+
+  it("names a ward of Hamamatsu as it is since 2024", async () => {
+    const body = await (await call("/v1/jp-reverse?lat=34.7112&lon=137.7265")).json<Answer>();
+    expect(body.results[0]).toMatchObject({
+      address: "静岡県浜松市中央区元城町", address_from: "registry", municipality: "浜松市中央区",
+      municipality_code: "22138", area_code: "221310040",
+    });
+  });
+
   it("refuses a point that is not one", async () => {
     expect((await call("/v1/jp-reverse?lat=35.6")).status).toBe(400);
     expect((await call("/v1/jp-reverse?lat=95&lon=139")).status).toBe(400);
     expect((await call("/v1/jp-reverse?lat=35.6&lon=abc")).status).toBe(400);
+  });
+});
+
+describe("/v1/jp-reverse by address and code", () => {
+  const udagawa = {
+    address: "東京都渋谷区宇田川町", address_from: "registry", prefecture: "東京都", municipality: "渋谷区", area: "宇田川町",
+    municipality_code: "13113", area_code: "131130180", population: 813, households: 590, level: "area",
+    bbox: [139.69462, 35.65958, 139.70079, 35.66473],
+  };
+
+  it("gives the census areas of a town by its address", async () => {
+    const res = await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都渋谷区宇田川町") + "&geometry=1");
+    expect(res.status).toBe(200);
+    const body = await res.json<Answer>();
+    expect(body).toMatchObject({ address: "東京都渋谷区宇田川町", normalized: "東京都渋谷区宇田川町", by: "address", match: "exact", matched: 1 });
+    const { rings, ...rest } = body.results[0];
+    expect(rest).toEqual(udagawa);
+    expect(rings[0][0]).toEqual(rings[0][rings[0].length - 1]);
+    expect(body.attribution[0]).toMatch(/^出典：政府統計の総合窓口/);
+  });
+
+  it("gives an area by its code, nine digits or padded to eleven", async () => {
+    for (const code of ["131130180", "13113018000"]) {
+      const body = await (await call(`/v1/jp-reverse?area_code=${code}`)).json<Answer>();
+      expect(body).toMatchObject({ area_code: code, by: "code", match: "exact", matched: 1 });
+      expect(body.results).toEqual([udagawa]);
+    }
+  });
+
+  it("finds the town of an address typed past it", async () => {
+    const body = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都渋谷区宇田川町２１－１"))).json<Answer>();
+    expect(body.match).toBe("within");
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["131130180"]);
+  });
+
+  it("reads a hyphenated block address's first number as its chome, as /v1/jp-address does", async () => {
+    const body = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都千代田区丸の内1-9-1"))).json<Answer>();
+    expect(body.match).toBe("within");
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["13101001001"]);
+  });
+
+  it("gives several areas at once, as a town's area_codes list them", async () => {
+    const body = await (await call("/v1/jp-reverse?area_code=13101001001,13101001002,131130180,99999999999")).json<Answer>();
+    expect(body.matched).toBe(3);
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["13101001001", "13101001002", "131130180"]);
+    const mixed = await (await call("/v1/jp-reverse?area_code=13113,131130180")).json<Answer>();
+    expect(mixed.results.map((r: Answer) => r.level)).toEqual(["municipality", "area"]);
+    expect((await call("/v1/jp-reverse?area_code=" + Array.from({ length: 201 }, (_, i) => String(131130000 + i)).join(","))).status).toBe(400);
+  });
+
+  it("gives a municipality and a prefecture, by name or code, as GeoJSON", async () => {
+    const shibuya = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都渋谷区") + "&geometry=geojson")).json<Answer>();
+    expect(shibuya.match).toBe("exact");
+    const { geometry, ...rest } = shibuya.results[0];
+    expect(rest).toEqual({
+      address: "東京都渋谷区", level: "municipality", prefecture: "東京都", municipality: "渋谷区", municipality_code: "13113",
+      population: 243883, households: 149967, bbox: [139.66134, 35.64157, 139.72391, 35.69213],
+    });
+    expect(geometry.type).toBe("Polygon");
+    const tokyo = await (await call("/v1/jp-reverse?area_code=13")).json<Answer>();
+    expect(tokyo.results[0]).toMatchObject({ address: "東京都", level: "prefecture", municipality: "", municipality_code: "13" });
+    expect(tokyo.results[0].geometry).toBeUndefined();
+    const byCode = await (await call("/v1/jp-reverse?area_code=22138")).json<Answer>();
+    expect(byCode.results[0]).toMatchObject({ address: "静岡県浜松市中央区", level: "municipality" });
+  });
+
+  it("answers nothing for an address it has no area for, and refuses what is not a question", async () => {
+    const none = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("北海道"))).json<Answer>();
+    expect(none).toMatchObject({ match: null, matched: 0, results: [] });
+    expect((await call("/v1/jp-reverse?area_code=1311")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?address=x&area_code=13")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?address=x&lat=35&lon=139")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?address=x&geometry=svg")).status).toBe(400);
+  });
+});
+
+describe("geojsonOf", () => {
+  const square = (x: number, y: number, size: number, clockwise = false): [number, number][] => {
+    const ring: [number, number][] = [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]];
+    return clockwise ? ring.reverse() : ring;
+  };
+
+  it("tells an outline's holes from its islands, and turns each the way GeoJSON has it", async () => {
+    const { geojsonOf, bboxOf } = await import("@reearth/places/jp");
+    // A field (0..10) with a pond (2..8), an island in the pond (4..6), and
+    // a second field apart (20..22), given in no order and turned every way.
+    const island = square(4, 4, 2, true);
+    const pond = square(2, 2, 6);
+    const field = square(0, 0, 10, true);
+    const apart = square(20, 0, 2);
+    const g = geojsonOf([island, pond, field, apart]);
+    expect(g.type).toBe("MultiPolygon");
+    if (g.type !== "MultiPolygon") return;
+    expect(g.coordinates.length).toBe(3);
+    const [outer, second, third] = g.coordinates;
+    // The field first, with the pond as its hole; the island and the field
+    // apart, each an outline of its own.
+    expect(outer.length).toBe(2);
+    expect(bboxOf([outer[0]])).toEqual([0, 0, 10, 10]);
+    expect(bboxOf([outer[1]])).toEqual([2, 2, 8, 8]);
+    const area = (ring: [number, number][]) => ring.slice(0, -1).reduce((s, [x, y], i) => s + x * ring[i + 1][1] - ring[i + 1][0] * y, 0);
+    expect(area(outer[0])).toBeGreaterThan(0);
+    expect(area(outer[1])).toBeLessThan(0);
+    expect([second, third].map((p) => bboxOf([p[0]])).sort()).toEqual([[20, 0, 22, 2], [4, 4, 6, 6]].sort());
+    expect([second, third].every((p) => p.length === 1 && area(p[0]) > 0)).toBe(true);
+  });
+
+  it("reads two areas that touch at a corner as two outlines, and one ring as a Polygon", async () => {
+    const { geojsonOf } = await import("@reearth/places/jp");
+    const g = geojsonOf([square(0, 0, 1), square(1, 1, 1)]);
+    expect(g.type).toBe("MultiPolygon");
+    const one = geojsonOf([square(0, 0, 1, true)]);
+    expect(one).toEqual({ type: "Polygon", coordinates: [square(0, 0, 1)] });
   });
 });

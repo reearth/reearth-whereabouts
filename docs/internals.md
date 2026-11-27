@@ -157,8 +157,8 @@ and a cache write, all of which count as subrequests; the default budget of
 - API keys, rate limiting and usage accounting.
 - `/v1/search`, `/v1/geocode`, `/v1/reverse`, `/v1/place/{id}`, as the
   concept memo lists them.
-- `/v1/jp-reverse` naming a Hamamatsu area by its ward since 2024, and an
-  area the registry names differently by the 町字 whose point it holds.
+- `/v1/jp-reverse` naming an area the registry names differently by the
+  町字 whose point it holds.
 - Recipes for the Japan files in `sources/`, as the place names have; they
   are built in the mokuji repository today ([Japan](operations.md#japan)).
 - A daily demand digest kept beyond Analytics Engine's three months.

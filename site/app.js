@@ -64,12 +64,11 @@ function pinAt(lat, lon) {
   marker.setLngLat([lon, lat]).addTo(map);
 }
 
-function showArea(rings) {
+function showArea(geometry) {
   const source = map?.getSource("area");
   if (!source) return;
-  // Each ring as a polygon of its own: the census does not say which ring
-  // is a hole (docs/api.md, "/v1/jp-reverse").
-  const features = (rings ?? []).map((r) => ({ type: "Feature", geometry: { type: "Polygon", coordinates: [r] }, properties: {} }));
+  // geometry=geojson: outlines and holes told apart (docs/api.md, "/v1/jp-reverse").
+  const features = geometry ? [{ type: "Feature", geometry, properties: {} }] : [];
   source.setData({ type: "FeatureCollection", features });
 }
 
@@ -220,11 +219,11 @@ async function reverse(lat, lon) {
   const mine = ++asked;
   pinAt(lat, lon);
   try {
-    const res = await fetch(`${API}/v1/jp-reverse?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&geometry=1`);
+    const res = await fetch(`${API}/v1/jp-reverse?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&geometry=geojson`);
     const body = await res.json();
     if (mine !== asked) return;
     const found = body.results ?? [];
-    showArea(found[0]?.rings);
+    showArea(found[0]?.geometry);
     render(
       found.map((r) => ({ kind: "jp-reverse", name: r.address, where: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, lat, lon })),
       t("No town block here: try a point in Japan.", "ここには町丁目がありません。"),

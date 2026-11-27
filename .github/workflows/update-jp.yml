@@ -4,6 +4,8 @@ name: Update postal codes and addresses
 # from has changed: Japan Post's table, the Address Base Registry's town
 # master (both by Last-Modified), or the code that builds them
 # (scripts/publish.py <dataset> --changed). Weekly; by hand with `force`.
+# The address file links each town to the census's small areas, so its job
+# fetches the census boundaries too, which needs GDAL.
 #
 # As for the POIs (update-jp-pois.yml): nothing is uploaded unless the build
 # answers scripts/check-jp.py's queries, and the previous manifest is put
@@ -44,6 +46,7 @@ jobs:
           - dataset: jp-address
             source: jp-abr
             build: address
+            also: jp-estat-boundaries
     env:
       RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -95,6 +98,10 @@ jobs:
         run: |
           set -eux
           python3 sources/${{ matrix.source }}/fetch.py --out work/${{ matrix.source }}
+          if [ -n "${{ matrix.also }}" ]; then
+            sudo apt-get install -y -q gdal-bin
+            python3 sources/${{ matrix.also }}/fetch.py --out work/${{ matrix.also }}
+          fi
           python3 pipeline/jp.py ${{ matrix.build }} --work work --out build/${{ matrix.dataset }}
 
       - name: Check answers

@@ -617,16 +617,17 @@ freely, in no license's words, so `license` names those terms as
 `LicenseRef-JP-JapanPost-ZipCode` ([sources/jp-postal](../sources/jp-postal/README.md));
 the credit is given anyway.
 
-## `GET /v1/jp-address?q=&limit=`
+## `GET /v1/jp-address?q=&limit=&order=`
 
 Japan's addresses to the town (町字) or the municipality, with a
 representative point, from the Address Base Registry's 725,970 towns and
-1,842 municipalities.
+1,842 municipalities, and the census small areas each is drawn as.
 
 | Parameter | |
 |---|---|
 | `q` | Required. At most 100 characters. An address, best written prefecture first |
 | `limit` | Optional. 1 to 50, default 10 |
+| `order` | Optional. `address`, the default: what `q` begins in dictionary order. `households`: most households first ([The census areas](#the-census-areas)) |
 
 `q` is sent URL-encoded: Cloudflare answers a URL with raw Japanese in it
 with an empty 400 before the Worker sees it, and curl sends it as typed
@@ -643,10 +644,12 @@ curl -G https://places.reearth.land/v1/jp-address \
   "normalized": "東京都千代田区丸の内1-9-1",
   "results": [
     { "address": "東京都千代田区丸の内1丁目", "lat": 35.68156, "lon": 139.767201,
-      "position_from": "self", "match": "within" }
+      "position_from": "self", "level": "town", "municipality_code": "13101",
+      "area_codes": ["13101001001"], "bbox": [139.76025, 35.67722, 139.77065, 35.68572],
+      "population": 10, "households": 10, "match": "within" }
   ],
-  "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
-  "license": ["LicenseRef-JP-PDL-1.0"],
+  "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）; 「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Placesが作成, 政府標準利用規約（第2.0版）"],
+  "license": ["LicenseRef-JP-PDL-1.0 AND LicenseRef-JP-GSToU-2.0"],
   "dataset": { "name": "jp-address/manifest.json", "version": "2" },
   "cost": { "range_reads": 7 }
 }
@@ -712,15 +715,59 @@ is `within` 東京都千代田区, not `fuzzy` 丸の内. The towns are the regi
 not the residence-level addresses (`1丁目9番1号`), which mokuji
 demo/addresses builds per prefecture.
 
+### The census areas
+
+Each result also says what it is on the census's map
+([`sources/jp-estat-boundaries`](../sources/jp-estat-boundaries/README.md)),
+so a list of results can show which have a polygon before any is asked
+for:
+
+- `level` is `town`, or `municipality` for a municipality's own record.
+- `municipality_code` is the municipality the address is in, or is, as
+  the registry numbers it today: five digits, the census's PREF and CITY
+  (Hamamatsu's wards are 22138 to 22140, as since 2024).
+- `area_codes` are the census small areas (`KEY_CODE`) the town is drawn
+  as, which [`/v1/jp-reverse?area_code=`](#by-address-or-code) and
+  `?address=` answer with their polygons. A town is one area or a few (8
+  or fewer for 99% of them); a town `link.py` linked by its 大字 has the
+  大字's areas, which are larger than it is. It is empty for a municipality,
+  whose polygon is asked for by its code, and for the 74,976 towns of
+  725,902 no area was linked to, 59,649 of them 小字, which the census does
+  not draw as areas of their own.
+- `bbox` is the extent of those areas, `[west, south, east, north]`, or the
+  municipality's: enough to move a map to an address without its polygon.
+  `null` with no area.
+- `population` and `households` are the 2020 census's over those areas,
+  each counted whole: a 大字 linked to its 小字's areas counts all of them,
+  and so does each 小字 linked to one it shares. They rank towns against
+  each other, and are not a town's own count. `null` with no area.
+
+With `order=households`, every address `q` begins is read, up to 20,000,
+and the `limit` with the most households are given, ties in dictionary
+order: the towns of a municipality, largest first. The municipality's own
+record has the most and comes first (`level` tells it apart). `東京都渋谷区`
+is 2 range reads, as in dictionary order; `福井県福井市`, whose 15,400
+towns are most of them 小字, 17 range reads and 63 KB. A fuzzy result's
+areas are read from the exact file, one range read more.
+
+The payload is `lon,lat|level|municipality_code|area_codes|bbox|population,households`
+(`town-payload` in the file's metadata), written by
+`sources/jp-estat-boundaries/towns.py` from the links `link.py` makes,
+which `pipeline/jp.py address` makes again from every registry it builds
+from. A build before it has the point alone (`lon,lat`, as `ints:6`), and
+its results have none of these fields; `@reearth/places` reads both.
+
 ## `GET /v1/jp-reverse?lat=&lon=&geometry=`
 
 The 町丁目 a point is in, from the census's small-area boundaries
-(令和2年国勢調査 小地域境界): 231,668 polygons, all 47 prefectures.
+(令和2年国勢調査 小地域境界): 231,668 polygons, all 47 prefectures. Asked
+by an address or a code instead, the polygons of a town, a census area, a
+municipality or a prefecture ([By address or code](#by-address-or-code)).
 
 | Parameter | |
 |---|---|
 | `lat`, `lon` | Required. The point, in decimal degrees |
-| `geometry` | Optional. `1` adds each result's polygon as `rings` |
+| `geometry` | Optional. `1` (or `rings`) adds each result's polygon as `rings`; `geojson` adds it as `geometry`, a GeoJSON Polygon or MultiPolygon |
 
 ```json
 {
@@ -730,7 +777,8 @@ The 町丁目 a point is in, from the census's small-area boundaries
   "results": [
     { "address": "東京都港区芝公園4丁目", "address_from": "registry", "prefecture": "東京都",
       "municipality": "港区", "area": "芝公園4丁目", "municipality_code": "13103",
-      "area_code": "13103009004" }
+      "area_code": "13103009004", "population": 98, "households": 81,
+      "bbox": [139.74332, 35.65301, 139.75036, 35.65982] }
   ],
   "candidates": 3,
   "attribution": ["「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Placesが作成, 政府標準利用規約（第2.0版）; 「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
@@ -740,19 +788,23 @@ The 町丁目 a point is in, from the census's small-area boundaries
 }
 ```
 
-`address` is written as [`/v1/jp-address`](#get-v1jp-addressqlimit) writes
+`address` is written as [`/v1/jp-address`](#get-v1jp-addressqlimitorder) writes
 one, so that the one's answer is the other's key:
 
 - `address_from` is `registry` when the census area's name matched exactly
   one 町字 of the Address Base Registry (`sources/jp-estat-boundaries/link.py`, "the
   name"): `address` is that 町字's address, as the registry writes it. This
-  is 171,225 of the census's 220,625 areas, 78%.
+  is 171,740 of the census's 220,625 areas, 78%.
 - Otherwise it is `census`: the census's 町丁目 name after the registry's
   name for the municipality, 郡 included (`北海道松前郡松前町`, where the
   census writes `松前町`). That is where the two disagree on what an area is
-  called (`愛知県豊田市小原大倉町`), or where the census's municipality no
-  longer exists: Hamamatsu's seven wards of 2020, which the registry has
-  replaced with three, keep their census names (`静岡県浜松市中区元城町`).
+  called (`愛知県豊田市小原大倉町`).
+- Hamamatsu's seven wards of 2020, which the registry replaced with three on
+  2024-01-01, are named as they are now: an area is matched to the 町字 of
+  the ward that took it (`静岡県浜松市中央区元城町`, which the census
+  calls 中区元城町), and its municipality is that ward (`link.py`
+  SUCCESSORS). 515 of their 722 areas are matched by name, the others
+  named by the census after their ward of today.
 - Either way it is normalized by `ja-address`, chome in Arabic numerals
   (`芝公園4丁目`, not the census's `芝公園四丁目`).
 
@@ -760,11 +812,16 @@ Over 2,993 areas sampled, `address` was a key of `/v1/jp-address` for 82.7%
 of them, against 71.9% for the census's own names.
 
 `prefecture`, `municipality` and `area` are its parts, the municipality as
-the registry writes it. `municipality_code` is the census's 5-digit code
-(PREF and CITY), the first five digits of the registry's `lg_code`, and
-`area_code` the census's `KEY_CODE` for the small area. `results` is empty
-when no 町丁目 holds the point: at sea, in the 351 lakes and bays the census
-draws apart, or outside Japan.
+the registry writes it. `municipality_code` is the municipality as the
+registry numbers it today, the first five digits of its `lg_code`: the
+census's PREF and CITY but for Hamamatsu, whose areas are in 22138
+(中央区), 22139 (浜名区) or 22140 (天竜区), not the census's 22131 to 22137.
+`area_code` is the census's `KEY_CODE` for the small area, whose first five
+digits are always the census's. `population` and `households` are the
+census's for the area, over all its parts. `bbox` is the extent of its
+polygon, `[west, south, east, north]`. `results` is empty when no 町丁目
+holds the point: at sea, in the 351 lakes and bays the census draws apart,
+or outside Japan.
 
 The file is built by `pipeline/jp.py reverse` (read by `packages/places/src/jp.ts`): each polygon is
 covered by geohash cells, coarse inside it and fine along its boundary, and
@@ -783,7 +840,87 @@ editions").
 point is in the polygon when it is inside an odd number of them. The census
 does not say which ring is a hole, so a GeoJSON polygon made of them, which
 reads its first ring as the outline and the rest as holes, is right for a
-町丁目 of one ring and may not be for one of several.
+町丁目 of one ring and may not be for one of several. `geometry=geojson`
+gives the polygon told apart instead (`geojsonOf` in `@reearth/places`): a
+ring inside an even number of others is an outline, one inside an odd
+number a hole of the smallest that holds it, as even-odd means for rings
+that do not cross; each outline with its holes is a polygon, outlines
+counterclockwise and holes clockwise (RFC 7946), and a Polygon when there
+is one outline, a MultiPolygon when there are more.
+
+### By address or code
+
+`?address=` or `?area_code=`, in place of `lat` and `lon`, answers with the
+polygons they name, for a town found by `/v1/jp-address` to be shown, or a
+municipality or prefecture:
+
+| Parameter | |
+|---|---|
+| `address` | An address, as `/v1/jp-address` writes one (`東京都渋谷区宇田川町`) or with more after it. At most 100 characters |
+| `area_code` | A census `KEY_CODE` (9 digits, or 11 with a chome; an 11-digit code ending `00` is read as the 9 before it too), a municipality's code (5 digits) or a prefecture's (2); or up to 200 of them, comma-separated, as a town's `area_codes` list them |
+| `geometry` | Optional, as above |
+| `limit` | Optional. 1 to 200, default 50: the most results given |
+
+```sh
+curl -G https://places.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区宇田川町" -d geometry=geojson
+```
+
+```json
+{
+  "address": "東京都渋谷区宇田川町",
+  "normalized": "東京都渋谷区宇田川町",
+  "by": "address",
+  "match": "exact",
+  "matched": 1,
+  "results": [
+    { "address": "東京都渋谷区宇田川町", "address_from": "registry", "prefecture": "東京都",
+      "municipality": "渋谷区", "area": "宇田川町", "municipality_code": "13113",
+      "area_code": "131130180", "population": 813, "households": 590, "level": "area",
+      "bbox": [139.69462, 35.65958, 139.70079, 35.66473],
+      "geometry": { "type": "Polygon", "coordinates": [[[139.70068, 35.65987], …]] } }
+  ],
+  …
+}
+```
+
+An address is normalized by `ja-address`, as `/v1/jp-address` normalizes
+`q`, and looked up exactly, first as a municipality or prefecture
+(`東京都渋谷区`, `東京都`), then as a town: the census areas `link.py` linked
+it to. An address with more after its key (`東京都渋谷区宇田川町21-1`) is
+the longest one it begins with, `match: "within"`, read as `/v1/jp-address`
+reads `q`, with the first number of a hyphenated block address as its chome
+too (`丸の内1-9-1` finds 丸の内1丁目, not 千代田区); one that begins none
+answers no results, with `match: null`.
+
+The addresses `chome.mokuji` is keyed by are the registry's as it was when
+`jp-reverse` was built, by hand, while `/v1/jp-address` links its towns
+again with every registry, weekly. A town added or renamed since is in
+`/v1/jp-address` with its `area_codes` and not here by its address, which
+then falls back to a shorter one. The `KEY_CODE` is the census's and does
+not change between builds: to show a town found by `/v1/jp-address`, ask
+for its `area_codes`, all of them in one request. `matched` is how many areas there were, of which `limit` are
+given.
+
+A result is a census area (`level: "area"`, the fields of a point's
+results), all its parts as one polygon, or a municipality or prefecture
+(`level: "municipality"` or `"prefecture"`) with `address`, `prefecture`,
+`municipality` (empty for a prefecture), `municipality_code` (two digits for
+a prefecture), `population` and `households`. Each has its `bbox`, and its
+polygon as `geometry` asks.
+
+The municipalities and prefectures are a second file, `municipality.mokuji`
+(the manifest's `jp_reverse_municipalities`, `role: "municipalities"` in
+[`/v1/datasets`](#get-v1datasets)): each the union of its census areas,
+Hamamatsu's by the wards they are in today, a designated city (札幌市) the
+union of its wards, a prefecture of its municipalities, simplified to 2 m
+(20 m for a prefecture) by `sources/jp-estat-boundaries/municipalities.py`.
+1,959 documents, 10.2 MB; a municipality's polygon is 9 KB at the median
+and the largest, 長崎県's, 316 KB of payload. The census's lakes and bays are
+not in any area, so they are holes. The areas are keyed in `chome.mokuji`
+by their `KEY_CODE` and by the registry's addresses linked to them, beside
+their cells. Once the files are open, a town is 3 range reads, a
+municipality 3, an area by its code 2, and an address typed past its key
+more (6 for `静岡県浜松市中央区元城町100-1`).
 
 ## `GET /v1/<dataset>`
 
@@ -870,7 +1007,8 @@ when neither says.
 the `countries` of its region if it has one, or a file listed beside the
 segments, which a collection of the segments does not read: `codes` (with
 its `scheme`, `iata`), the `planet`, a `country` file or a POI `near` file
-(with its `country`), the address `fuzzy` file. `tokenizer` is the
+(with its `country`), the address `fuzzy` file, `jp-reverse`'s
+`municipalities` file. `tokenizer` is the
 segments'; a listed file says its own in its metadata. The answer is kept
 at the edge under the manifests' ETags and may be kept by a browser for a
 minute.
@@ -919,7 +1057,7 @@ sha256sum -c SHA256SUMS
 ```
 
 ```js
-import { MokujiCollection, MokujiIndex } from "@reearth/mokuji";
+import { MokujiCollection, MokujiIndex } from "mokuji";
 
 const base = "https://places.reearth.land";
 const { datasets } = await (await fetch(`${base}/v1/datasets`)).json();
@@ -933,6 +1071,43 @@ await fuzzy.search("千代田区丸の内", { any: true, probe: 6, lengthNorm: 0
 Each read is a request to the Worker, and each 64 KiB chunk it touches is
 kept in the edge cache, as the API's own reads are
 ([How it reads](internals.md#how-it-reads)).
+
+## Keeping a copy
+
+A copy in a bucket of one's own, `download.sh`'s folder uploaded as it is,
+is read as the files here are: with mokuji over range requests, from the
+copy's manifest, and with no request to this service. What it needs to stay
+current:
+
+- **What is kept here.** Each collection's manifest points into one dated
+  folder (`<id>/<YYYY-MM-DD>/`), and the bucket keeps each collection's three
+  newest folders (`scripts/publish.py`, `KEEP`): publishing a fourth deletes
+  the oldest. Nothing is deleted for its age, so a collection that has not
+  changed keeps its folders. A page that reads files here by URL, rather
+  than from a copy, can count on a folder until three newer ones have been
+  published.
+- **When a build changes.** `jp-pois`, `jp-postal` and `jp-address` are
+  rebuilt on Mondays (from 03:00 and 04:00 UTC) when what they are made from
+  has changed, and published by the same jobs once their checks pass;
+  `places` and `jp-reverse` are built by hand. A new build is a new
+  `<id>/manifest.json`. Ask for it with `If-None-Match` and its ETag, which
+  is answered 304 while it is the same (it is cached for a minute), or ask
+  for `/files/<id>/SHA256SUMS`, or compare `built` and each file's
+  `content_hash` in `/v1/datasets`. There is no feed; asking once a day
+  keeps a copy a day behind at most, and running `download.sh` again does
+  all of it, fetching only what changed.
+- **A folder can be written twice.** A second publish on the same UTC day
+  writes that day's folder again, to replace a build found broken, so a copy
+  compares hashes, not folder names, as `download.sh` does.
+- **Files first.** Upload a build's files before its manifest, as publishing
+  here does: a manifest naming a file the copy does not have yet fails every
+  query that opens it.
+- **A file that holds more.** When a build's payload changes (jp-address's
+  census areas, below), its section here says so before the build is
+  published, and the file's metadata says how it is laid out;
+  `@reearth/places` reads the builds before it as it did.
+- **Credits.** `download.sh` writes each collection's `ATTRIBUTION.txt`;
+  they are shown where the copy is used, as they are for the API.
 
 ## `POST /v1/_warm`
 

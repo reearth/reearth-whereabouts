@@ -63,10 +63,11 @@ jp-pois/<date>/sources.lock.json, attribution.json  what the build read, and its
 jp-postal/manifest.json    the postal codes JP_POSTAL_MANIFEST names (/v1/jp-postal), into one dated folder, with build_inputs (since 2026-11-20)
 jp-postal/<date>/postal.mokuji  Japan Post's table (2026-10-30 in the first), 2.2 MB
 jp-address/manifest.json   the addresses JP_ADDRESS_MANIFEST names (/v1/jp-address), with the fuzzy file under jp_address_fuzzy (since 2026-11-20)
-jp-address/<date>/town.mokuji   the Address Base Registry's towns and municipalities (2026-11-20 in the first), 4.7 MB
+jp-address/<date>/town.mokuji   the Address Base Registry's towns and municipalities (2026-11-20 in the first), 4.7 MB; 10.0 MB with each town's census areas
 jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 MB
-jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24)
-jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB
+jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24), the municipalities under jp_reverse_municipalities
+jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB; 95.3 MB keyed by their codes too, with their counts
+jp-reverse/<date>/municipality.mokuji  the municipalities and prefectures, each the union of its areas, 10.2 MB
 ```
 
 Builds are no longer numbered: each collection's manifest points into a
@@ -80,7 +81,10 @@ A build whose files a Worker cannot read waits for that Worker: deploy it
 first, then publish. The POI payload's eleventh column (`lines`, since the
 stations), the compact ids and `pois_near`, `pois_stations` and `cover`
 in the manifest are each read by the Workers since the commit that added
-them, and a Worker reads the builds before them as it did.
+them, and a Worker reads the builds before them as it did; so are the
+address payload's census areas (`town-payload` in its metadata), the area
+and municipality keys of `jp-reverse`, its payload's `MUNICIPALITY_CODE`,
+`POPULATION` and `HOUSEHOLDS`, and `jp_reverse_municipalities`.
 
 Every collection is uploaded by `scripts/publish.py <collection>` (above,
 "Monthly POIs, postal codes and addresses"): with rclone, through R2's S3
@@ -171,8 +175,10 @@ the build a few known queries (`scripts/check-jp.py`), and publishes with
 `scripts/publish.py jp-postal` or `jp-address` under `jp-postal/<date>/` and
 `jp-address/<date>/`, switching `jp-postal/manifest.json` and
 `jp-address/manifest.json` (JP_POSTAL_MANIFEST, JP_ADDRESS_MANIFEST). The
-census boundaries of `/v1/jp-reverse` change every five years and are still
-built by hand.
+address job fetches the census boundaries too (`sources/jp-estat-boundaries`,
+with GDAL), since each town is linked to its census areas again with every
+registry. The census boundaries of `/v1/jp-reverse` change every five years
+and are still built by hand.
 
 ### Japan
 
@@ -185,11 +191,12 @@ URLs and dates of the tables it was built from (`mokuji info`).
 | Collection | Built by | From | Rebuilt |
 |---|---|---|---|
 | `jp-postal` | `pipeline/jp.py postal` | `sources/jp-postal` (Japan Post's table) | weekly by `update-jp.yml` |
-| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字) | weekly by `update-jp.yml` |
+| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字), linked to `sources/jp-estat-boundaries` | weekly by `update-jp.yml` |
 | `jp-reverse` | `pipeline/jp.py reverse` | `sources/jp-estat-boundaries` (the 2020 census's small areas) and `sources/jp-abr` | by hand |
 
-`jp-reverse` needs GDAL (`ogr2ogr`) to fetch, and takes about ten minutes
-on a laptop (47 prefectures' coverings at once). By hand:
+`jp-reverse` needs GDAL (`ogr2ogr`) to fetch and to unite the
+municipalities, and takes about ten minutes on a laptop (47 prefectures'
+coverings at once, then two and a half for the municipalities). By hand:
 
 ```sh
 python3 sources/jp-abr/fetch.py --out work/jp-abr
@@ -198,6 +205,10 @@ python3 pipeline/jp.py reverse --work work --out build/jp-reverse
 python3 scripts/check-jp.py reverse build/jp-reverse
 op run --env-file=.env.rclone -- python3 scripts/publish.py jp-reverse --build build/jp-reverse --label "$(date -u +%F)"
 ```
+
+A build meant to be larger or smaller than the one served by more than 15%
+(the address file with its census areas, twice the one before) is
+published by hand with `--resized`, which skips that check.
 
 The place names are published the same way (`scripts/publish.py places`)
 after `pipeline/build.py indexes/places-world.json`.

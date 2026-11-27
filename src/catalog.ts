@@ -35,6 +35,7 @@ export interface QueryDescription {
   fallback?: string;
   then?: string;
   payload?: string;
+  also?: string;
 }
 
 /** A collection the API answers from (DATASETS). */
@@ -52,7 +53,7 @@ export interface DatasetDef {
 }
 
 /** The role a file plays in a collection (listedFiles). */
-export type FileRole = "segment" | "codes" | "planet" | "country" | "near" | "fuzzy";
+export type FileRole = "segment" | "codes" | "planet" | "country" | "near" | "fuzzy" | "municipalities";
 
 /** A file a manifest names, as /v1/datasets lists it. */
 export interface FileEntry {
@@ -106,8 +107,9 @@ const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
 // bumped when a Worker answers with other fields, or the edge serves the
 // old shape for a day (2: about, sources, query, the fuzzy file's search;
 // 3: no experimental; 4: count; 5: licenses, and jp-pois's natural features
-// in its about).
-const CATALOG_SHAPE = 5;
+// in its about; 6: the municipality file, jp-address's census sources and
+// jp-reverse's lookups by address and code).
+const CATALOG_SHAPE = 6;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
 export function isJsonKey(key: string): boolean {
@@ -229,6 +231,7 @@ export function listedFiles(manifestKey: string, manifest: PlacesManifest): File
     // The approximate search's options, as mokuji's search() takes them, for
     // a client that asks the file itself.
     ...(manifest.jp_address_fuzzy ? [file("fuzzy", manifest.jp_address_fuzzy, { search: FUZZY })] : []),
+    ...(manifest.jp_reverse_municipalities ? [file("municipalities", manifest.jp_reverse_municipalities)] : []),
   ];
 }
 
@@ -268,11 +271,14 @@ export const DATASETS: DatasetDef[] = [
   },
   {
     id: "jp-address", kind: "address", env: "JP_ADDRESS_MANIFEST",
-    about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each",
-    about_ja: "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点付き",
-    coverage: "JP", sources: ["jp-abr"], updates: "weekly when the Address Base Registry changes",
+    about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each, and the census small areas each is drawn as",
+    about_ja: "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点と、対応する国勢調査の小地域付き",
+    coverage: "JP", sources: ["jp-abr", "jp-estat-boundaries"], updates: "weekly when the Address Base Registry changes",
     updates_ja: "毎週、アドレス・ベース・レジストリが変わったとき",
-    query: { method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file", payload: "lon,lat" },
+    query: {
+      method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file",
+      payload: "lon,lat|level|municipality_code|area_codes|west,south,east,north|population,households, or lon,lat alone in a build without the census areas",
+    },
   },
   {
     id: "jp-reverse", kind: "reverse", env: "JP_REVERSE_MANIFEST",
@@ -280,7 +286,7 @@ export const DATASETS: DatasetDef[] = [
     about_ja: "日本の地点から、その町丁目（国勢調査の小地域）",
     coverage: "JP", sources: ["jp-estat-boundaries", "jp-abr"], updates: "by hand, with each census (every five years)",
     updates_ja: "手動、国勢調査ごと（5年ごと）",
-    query: { method: "reverse-geohash" },
+    query: { method: "reverse-geohash", also: "an address, area code or municipality code, exactly: the segment's keys and the municipalities file's" },
   },
 ];
 
@@ -319,8 +325,8 @@ function builtOf(manifest: PlacesManifest & { pois_inputs?: unknown; build_input
  * reader running mokuji.js starts here instead of from a key it knows.
  *
  * Credits come from the files' own metadata (SPEC.md §6), so each segment is
- * opened, and a file listed beside the segments (the fuzzy address file) is
- * too when it is credited apart. The answer is kept at the edge under the
+ * opened, and a file listed beside the segments (the fuzzy address file, the
+ * municipality file) is too when it is credited apart. The answer is kept at the edge under the
  * manifests' ETags, so a new manifest is a new answer.
  */
 export async function datasets(request: Request, env: Env, json: Json): Promise<Response> {
@@ -344,10 +350,11 @@ export async function catalogOf(env: Env): Promise<CatalogAnswer> {
       const { manifest } = loaded[i];
       const dataset = await manifestDataset(env, key, null);
       const credited = credits(dataset);
-      if (manifest.jp_address_fuzzy) {
-        const fuzzy = await openListed(env, key, manifest.jp_address_fuzzy);
-        if (fuzzy.attribution) credited.attribution = [...new Set([...credited.attribution, fuzzy.attribution])];
-        if (fuzzy.license) credited.license = [...new Set([...credited.license, fuzzy.license])];
+      for (const listed of [manifest.jp_address_fuzzy, manifest.jp_reverse_municipalities]) {
+        if (!listed) continue;
+        const beside = await openListed(env, key, listed);
+        if (beside.attribution) credited.attribution = [...new Set([...credited.attribution, beside.attribution])];
+        if (beside.license) credited.license = [...new Set([...credited.license, beside.license])];
       }
       const entry: DatasetEntry = {
         id: d.id,

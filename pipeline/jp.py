@@ -15,18 +15,24 @@ are byte for byte the same from the same tables):
 - postal: sources/jp-postal/corpus.py over Japan Post's utf_ken_all.csv,
   `--tokenizer space-split --no-doc-lengths`;
 - address: sources/jp-abr/corpus.py over the Address Base Registry's town
-  tables twice: `town --municipalities --pos-level` for town.mokuji
-  (`--tokenizer ja-address --payload ints:6 --attribute pos_level`), and
-  `town --municipalities --municipality-prior 10 --echo-address` for
-  fuzzy.mokuji (`--tokenizer ja-address-bigram --attribute municipality`),
-  which the manifest lists under jp_address_fuzzy;
+  tables twice: `town --municipalities --pos-level` for town.mokuji, each
+  town given its census small areas, their extent and counts by
+  sources/jp-estat-boundaries/towns.py (from link.py's links and areas and
+  municipalities.py's table, so the census boundaries are an input too),
+  `--tokenizer ja-address --attribute pos_level`; and `town --municipalities
+  --municipality-prior 10 --echo-address` for fuzzy.mokuji (`--tokenizer
+  ja-address-bigram --attribute municipality`), which the manifest lists
+  under jp_address_fuzzy;
 - reverse: sources/jp-estat-boundaries/link.py, which links each census
   small area to the registry's 町字, then its covering.py a prefecture at a
-  time (demo/reverse at 51b710c; the national corpus is byte for byte
-  jp-reverse-v2's from the same inputs), `--tokenizer space-split --no-freqs
-  --no-doc-lengths --docs-per-payload-block 32` with the geohash
+  time (demo/reverse at 51b710c, with each area's municipality today, its
+  counts and its KEY_CODE as a key added), `--tokenizer space-split
+  --no-freqs --no-doc-lengths --docs-per-payload-block 32` with the geohash
   precisions, the geometry's encoding and the payload's fields in its
-  metadata, as the Worker reads them (packages/places/src/jp.ts).
+  metadata, as the Worker reads them (packages/places/src/jp.ts); and
+  municipalities.py's municipalities and prefectures, the union of their
+  areas, as municipality.mokuji, which the manifest lists under
+  jp_reverse_municipalities.
 
 Each file records the tables it was made from (their URL, hash, Last-Modified
 and retrieval, from the source's fetch.lock.json) and the corpus script, its
@@ -112,38 +118,69 @@ def postal(work, out, binary, info):
     finish(out, [target], [("jp-postal", w)], binary, info)
 
 
+ESTAT = ROOT / "sources/jp-estat-boundaries"
+PREFECTURES = [f"{i:02d}" for i in range(1, 48)]
+
+
+def link(work):
+    """link.py over the census boundaries and the registry: links.tsv and
+    areas.tsv in the boundaries' work directory, and municipalities.py's
+    table beside them, which both the address and the 町丁目 files read."""
+    w, a = work / "jp-estat-boundaries", work / "jp-abr"
+    run([sys.executable, ESTAT / "link.py", "--fullset", a / "mt_town_fullset_all.csv", "--pos", a / "pos",
+         "--boundaries", str(w / "geojson" / "pref??.geojson"), "--out", w / "links.tsv", "--areas", w / "areas.tsv"])
+    run([sys.executable, ESTAT / "municipalities.py", "--areas", w / "areas.tsv", "--fullset", a / "mt_town_fullset_all.csv",
+         "--city-pos", a / "mt_city_pos_all.csv", "--table", w / "municipalities.tsv"])
+    return w
+
+
+# What towns.py writes a town's payload as, which the reader takes the parts
+# of by name (packages/places/src/jp.ts).
+TOWN_PAYLOAD = "point|level|municipality_code|area_codes|bbox|population,households"
+
+
 def address(work, out, binary, info):
     w = work / "jp-abr"
-    src = source("jp-abr")
+    src, est = source("jp-abr"), source("jp-estat-boundaries")
     lock = json.loads((w / "fetch.lock.json").read_text())
+    e = link(work)
+    lock_e = json.loads((e / "fetch.lock.json").read_text())
     tables = ["mt_town_fullset_all.csv.zip", "mt_city_pos_all.csv.zip"] + [f"pos/mt_town_pos_pref{i:02d}.csv.zip" for i in range(1, 48)]
     common = ["town", "--fullset", w / "mt_town_fullset_all.csv", "--pos", w / "pos", "--city-pos", w / "mt_city_pos_all.csv",
               "--municipalities"]
     script = ROOT / "sources/jp-abr/corpus.py"
     credit = ["--license", src["license"], "--attribution", src["attribution"]]
-    town_tsv, fuzzy_tsv = w / "town.tsv", w / "fuzzy.tsv"
+    town_tsv, fuzzy_tsv, areas_tsv = w / "town.tsv", w / "fuzzy.tsv", w / "town-areas.tsv"
     run([sys.executable, script, *common, "--pos-level", "--out", town_tsv])
     run([sys.executable, script, *common, "--municipality-prior", "10", "--echo-address", "--out", fuzzy_tsv])
+    run([sys.executable, ESTAT / "towns.py", "--town", town_tsv, "--links", e / "links.tsv", "--areas", e / "areas.tsv",
+         "--municipalities", e / "municipalities.tsv", "--out", areas_tsv])
     town, fuzzy = out / "town.mokuji", out / "fuzzy.mokuji"
-    run([binary, "build", town_tsv, town, "--tokenizer", "ja-address", "--payload", "ints:6", "--attribute", "pos_level",
-         *provenance(w, lock, tables), "--source", script, *credit])
+    # The payload is text: the area codes it now carries are not the
+    # fixed-point numbers ints:6 stores.
+    run([binary, "build", areas_tsv, town, "--tokenizer", "ja-address", "--attribute", "pos_level",
+         "--meta", f"town-payload={TOWN_PAYLOAD}",
+         *provenance(w, lock, tables), *provenance(e, lock_e, [f"pref{c}.zip" for c in PREFECTURES]),
+         "--source", script, *[x for f in ("link.py", "municipalities.py", "towns.py") for x in ("--source", ESTAT / f)],
+         "--license", f"{src['license']} AND {est['license']}",
+         "--attribution", f"{src['attribution']}; {est['attribution']}"])
     run([binary, "build", fuzzy_tsv, fuzzy, "--tokenizer", "ja-address-bigram", "--attribute", "municipality",
          *provenance(w, lock, tables), "--source", script, *credit])
-    finish(out, [town], [("jp-abr", w)], binary, info, {"jp_address_fuzzy": fuzzy})
+    finish(out, [town], [("jp-abr", w), ("jp-estat-boundaries", e)], binary, info, {"jp_address_fuzzy": fuzzy})
 
 
-REVERSE_FIELDS = "KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS"
+REVERSE_FIELDS = "KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS,MUNICIPALITY_CODE,POPULATION,HOUSEHOLDS"
+MUNICIPALITY_FIELDS = "CODE,LEVEL,PREF_NAME,MUNICIPALITY,POPULATION,HOUSEHOLDS"
 
 
 def reverse(work, out, binary, info):
     import concurrent.futures  # noqa: PLC0415
     import os  # noqa: PLC0415
-    w, a = work / "jp-estat-boundaries", work / "jp-abr"
-    folder = ROOT / "sources/jp-estat-boundaries"
+    a = work / "jp-abr"
+    folder = ESTAT
+    w = link(work)
     links = w / "links.tsv"
-    run([sys.executable, folder / "link.py", "--fullset", a / "mt_town_fullset_all.csv", "--pos", a / "pos",
-         "--boundaries", str(w / "geojson" / "pref??.geojson"), "--out", links])
-    codes = [f"{i:02d}" for i in range(1, 48)]
+    codes = PREFECTURES
 
     def cover(code):
         tsv = w / f"c{code}.tsv"
@@ -151,7 +188,8 @@ def reverse(work, out, binary, info):
             subprocess.run([sys.executable, str(folder / "covering.py"), "--geojson", str(w / "geojson" / f"pref{code}.geojson"),
                             "--out", str(tsv), "--max-precision", "7", "--label-fields", "PREF_NAME,CITY_NAME,S_NAME",
                             "--key", "--skip", "HCODE=8154", "--terms", str(links), "--decimals", "5",
-                            "--payload-fields", REVERSE_FIELDS, "--municipalities", str(a / "mt_town_fullset_all.csv")],
+                            "--payload-fields", REVERSE_FIELDS, "--municipalities", str(a / "mt_town_fullset_all.csv"),
+                            "--areas", str(w / "areas.tsv"), "--code-term"],
                            check=True, stdout=log, stderr=log)
         return tsv
 
@@ -172,7 +210,24 @@ def reverse(work, out, binary, info):
          "--source", folder / "covering.py", "--source", folder / "link.py",
          "--license", f"{est['license']} AND {abr['license']}",
          "--attribution", f"{est['attribution']}; {abr['attribution']}"])
-    finish(out, [target], [("jp-estat-boundaries", w), ("jp-abr", a)], binary, info)
+    # The municipalities and prefectures, keyed by address and code alone:
+    # no cells, so a point never finds one. A document to a payload block,
+    # so a municipality's polygon is read without its neighbours'.
+    corpus = w / "municipalities-corpus.tsv"
+    run([sys.executable, folder / "municipalities.py", "--areas", w / "areas.tsv",
+         "--boundaries", str(w / "geojson" / "pref??.geojson"), "--fullset", a / "mt_town_fullset_all.csv",
+         "--city-pos", a / "mt_city_pos_all.csv", "--out", corpus, "--table", w / "municipalities.tsv"])
+    municipalities = out / "municipality.mokuji"
+    run([binary, "build", corpus, municipalities, "--tokenizer", "space-split", "--no-freqs", "--no-doc-lengths",
+         "--docs-per-payload-block", "1", "--meta", "geometry=delta-int-1e5",
+         "--meta", f"payload-fields={MUNICIPALITY_FIELDS}",
+         *provenance(w, lock_e, [f"pref{c}.zip" for c in codes]),
+         *provenance(a, lock_a, ["mt_town_fullset_all.csv.zip", "mt_city_pos_all.csv.zip"]),
+         "--source", folder / "link.py", "--source", folder / "municipalities.py",
+         "--license", f"{est['license']} AND {abr['license']}",
+         "--attribution", f"{est['attribution']}; {abr['attribution']}"])
+    finish(out, [target], [("jp-estat-boundaries", w), ("jp-abr", a)], binary, info,
+           {"jp_reverse_municipalities": municipalities})
 
 
 def main():

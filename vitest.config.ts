@@ -31,6 +31,7 @@ export default defineConfig({
           FIXTURE_JP_ADDRESS_FUZZY: `${fixtures}jp/fuzzy.mokuji`,
           FIXTURE_JP_REVERSE_MANIFEST: `${fixtures}jp/reverse.manifest.json`,
           FIXTURE_JP_REVERSE: `${fixtures}jp/reverse.mokuji`,
+          FIXTURE_JP_MUNICIPALITY: `${fixtures}jp/municipality.mokuji`,
         },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",

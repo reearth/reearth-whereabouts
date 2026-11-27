@@ -27,14 +27,24 @@ CHECKS = {
     "address": [
         ("town.mokuji", ["prefix", "東京都千代田区丸の内"], "東京都千代田区丸の内1丁目\t139.767"),
         ("town.mokuji", ["prefix", "埼玉県和光市"], "埼玉県和光市"),
+        # A town with its census area, and a municipality with its code.
+        ("town.mokuji", ["prefix", "東京都渋谷区宇田川町"], "|t|13113|131130180|"),
+        ("town.mokuji", ["prefix", "東京都渋谷区"], "|m|13113||"),
         ("fuzzy.mokuji", ["search", "千代田区丸の内", "--any", "--boost", "municipality"], "東京都千代田区丸の内"),
         ("fuzzy.mokuji", ["search", "和光市", "--any", "--boost", "municipality"], "埼玉県和光市|"),
     ],
     # A geohash cell's candidates: Tokyo Tower's (xn76ggr) and Tokyo
-    # Station's (xn76urx) 町丁目 are among them.
+    # Station's (xn76urx) 町丁目 are among them. An area by its KEY_CODE and
+    # by its address; Hamamatsu's wards as they are since 2024; a
+    # municipality and a prefecture by name and code.
     "reverse": [
         ("chome.mokuji", ["prefix", "xn76ggr"], "芝公園"),
         ("chome.mokuji", ["prefix", "xn76urx"], "丸の内"),
+        ("chome.mokuji", ["prefix", "131130180"], "宇田川町"),
+        ("chome.mokuji", ["prefix", "静岡県浜松市中央区元城町"], "浜松市中央区\x1f元城町"),
+        ("municipality.mokuji", ["prefix", "東京都渋谷区"], "13113"),
+        ("municipality.mokuji", ["prefix", "22140"], "浜松市天竜区"),
+        ("municipality.mokuji", ["prefix", "13"], "prefecture"),
     ],
 }
 
