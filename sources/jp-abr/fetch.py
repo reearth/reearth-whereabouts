@@ -22,6 +22,7 @@ import hashlib
 import json
 import pathlib
 import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -35,7 +36,14 @@ def iso(t):
 
 def download(url, dest):
     req = urllib.request.Request(url, headers={"User-Agent": "reearth-places fetch"})
-    with urllib.request.urlopen(req, timeout=180) as r:
+    try:
+        r = urllib.request.urlopen(req, timeout=180)
+    except urllib.error.HTTPError as e:
+        # What the server says of a refusal, which the status alone does not:
+        # whose it is (Server, X-Cache) and why (the start of the body).
+        said = {k: v for k, v in e.headers.items() if k.lower() in ("server", "x-cache", "via", "x-amz-cf-pop", "content-type")}
+        raise SystemExit(f"{url}: {e.code} {e.reason} {said} {e.read(400)!r}") from e
+    with r:
         data = r.read()
         modified = r.headers.get("Last-Modified")
     dest.parent.mkdir(parents=True, exist_ok=True)

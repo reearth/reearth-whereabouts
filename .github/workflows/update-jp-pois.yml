@@ -72,12 +72,15 @@ jobs:
       - name: Anything new?
         id: changed
         run: |
-          if python3 scripts/publish.py jp-pois --changed; then
+          # 0: something changed; 3: nothing has; anything else (a source that
+          # cannot be asked) fails the job rather than reading as nothing new.
+          rc=0; python3 scripts/publish.py jp-pois --changed || rc=$?
+          if [ "$rc" = 0 ] || { [ "$rc" = 3 ] && [ "${{ inputs.force }}" = "true" ]; }; then
             echo "build=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ inputs.force }}" = "true" ]; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$rc" = 3 ]; then
             echo "Nothing changed since the served build."
+          else
+            exit "$rc"
           fi
 
       # The mokuji CLI at pipeline/tools.json's commit, prebuilt for this

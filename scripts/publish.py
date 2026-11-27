@@ -6,7 +6,7 @@ manifest: its files under a dated folder, then that manifest pointed at them.
     python3 scripts/publish.py jp-postal --build build/jp-postal --label 2026-11-21
     python3 scripts/publish.py jp-address --build build/jp-address --label 2026-11-21
     python3 scripts/publish.py jp-pois --inputs    # what the next build would be made from, as JSON
-    python3 scripts/publish.py jp-pois --changed   # exit 0 if that differs from what is served, 1 if not
+    python3 scripts/publish.py jp-pois --changed   # exit 0 if that differs from what is served, 3 if not
 
 The layout, for each collection's prefix (jp-pois, jp-postal, jp-address;
 README.md, "Data"):
@@ -62,6 +62,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 REMOTE = "r2:reearth-places"
 SIZE_DRIFT = 0.15
 KEEP = 3
+# --changed's exit status when nothing has changed.
+UNCHANGED = 3
 MANIFEST_WAIT_S = 150
 META = ["manifest.json", "sources.lock.json", "attribution.json"]
 
@@ -325,7 +327,9 @@ def main():
         now = d["inputs"]()
         changed = {k: [served.get(k), v] for k, v in now.items() if served.get(k) != v}
         print(json.dumps(changed, ensure_ascii=False))
-        sys.exit(0 if changed else 1)
+        # Not 1, which is also what Python exits with on an exception: a
+        # source that cannot be asked is a failure, not nothing new.
+        sys.exit(0 if changed else UNCHANGED)
     else:
         if not (a.build and a.label and re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.label)):
             p.error("--build and --label YYYY-MM-DD are needed")
