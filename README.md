@@ -136,3 +136,7 @@ publishing and deploying are in [docs/operations.md](docs/operations.md).
   bucket, weekly rebuilds and publishing, deploying.
 - [docs/query-demand.md](docs/query-demand.md): what is recorded of queries.
 - [site/DESIGN.md](site/DESIGN.md): the landing page's rules.
+
+## License
+
+MIT
