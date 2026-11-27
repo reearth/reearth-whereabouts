@@ -165,20 +165,26 @@ The same publish runs from a working copy:
 op run --env-file=.env.rclone -- python3 scripts/publish.py jp-pois --build build/jp-pois --label "$(date -u +%F)"
 ```
 
-`.github/workflows/update-jp.yml` does the same for the postal codes and
-addresses, each a job of its own on Mondays: `jp-postal` when Japan Post's
-table has a new Last-Modified, `jp-address` when the Address Base
-Registry's town master does, or when `pipeline/jp.py`, `mokuji.py`,
-`tools.json` or the source's folder changed. It fetches the source
-(`sources/jp-postal`, `sources/jp-abr`), builds with `pipeline/jp.py`, asks
-the build a few known queries (`scripts/check-jp.py`), and publishes with
-`scripts/publish.py jp-postal` or `jp-address` under `jp-postal/<date>/` and
-`jp-address/<date>/`, switching `jp-postal/manifest.json` and
-`jp-address/manifest.json` (JP_POSTAL_MANIFEST, JP_ADDRESS_MANIFEST). The
-address job fetches the census boundaries too (`sources/jp-estat-boundaries`,
-with GDAL), since each town is linked to its census areas again with every
-registry. The census boundaries of `/v1/jp-reverse` change every five years
-and are still built by hand.
+`.github/workflows/update-jp.yml` does the same for the postal codes on
+Mondays: when Japan Post's table has a new Last-Modified, or when
+`pipeline/jp.py`, `mokuji.py`, `tools.json` or the source's folder changed,
+it fetches `sources/jp-postal`, builds with `pipeline/jp.py`, asks the build
+a few known queries (`scripts/check-jp.py`), and publishes with
+`scripts/publish.py jp-postal` under `jp-postal/<date>/`, switching
+`jp-postal/manifest.json` (JP_POSTAL_MANIFEST).
+
+The addresses are built by hand. The Address Base Registry's CloudFront
+distribution refuses every request from outside Japan (403, "configured to
+block access from your country"), the HEAD that asks its Last-Modified too,
+and GitHub's runners are in the United States; until 2026-11-27 the job
+read that refusal as nothing new and never built. From Japan,
+`scripts/publish.py jp-address --changed` says whether the registry or the
+code has changed since the build served (exit 0; 3 when nothing has), and
+the build and publish are below ([Japan](#japan)). The address build links
+each town to its census areas again with every registry, so it needs the
+census boundaries too (`sources/jp-estat-boundaries`, with GDAL). The
+census boundaries of `/v1/jp-reverse` change every five years and are
+built by hand as well.
 
 ### Japan
 
@@ -191,7 +197,7 @@ URLs and dates of the tables it was built from (`mokuji info`).
 | Collection | Built by | From | Rebuilt |
 |---|---|---|---|
 | `jp-postal` | `pipeline/jp.py postal` | `sources/jp-postal` (Japan Post's table) | weekly by `update-jp.yml` |
-| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字), linked to `sources/jp-estat-boundaries` | weekly by `update-jp.yml` |
+| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字), linked to `sources/jp-estat-boundaries` | by hand, from Japan |
 | `jp-reverse` | `pipeline/jp.py reverse` | `sources/jp-estat-boundaries` (the 2020 census's small areas) and `sources/jp-abr` | by hand |
 
 `jp-reverse` needs GDAL (`ogr2ogr`) to fetch and to unite the
@@ -204,6 +210,17 @@ python3 sources/jp-estat-boundaries/fetch.py --out work/jp-estat-boundaries
 python3 pipeline/jp.py reverse --work work --out build/jp-reverse
 python3 scripts/check-jp.py reverse build/jp-reverse
 op run --env-file=.env.rclone -- python3 scripts/publish.py jp-reverse --build build/jp-reverse --label "$(date -u +%F)"
+```
+
+The addresses, from Japan and from a committed tree (`publish.py` refuses a
+build of uncommitted changes), weekly or when `--changed` says so:
+
+```sh
+python3 scripts/publish.py jp-address --changed   # exit 0: rebuild
+python3 sources/jp-abr/fetch.py --out work/jp-abr
+python3 pipeline/jp.py address --work work --out build/jp-address
+python3 scripts/check-jp.py address build/jp-address
+op run --env-file=.env.rclone -- python3 scripts/publish.py jp-address --build build/jp-address --label "$(date -u +%F)"
 ```
 
 A build meant to be larger or smaller than the one served by more than 15%

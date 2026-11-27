@@ -108,8 +108,8 @@ const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
 // old shape for a day (2: about, sources, query, the fuzzy file's search;
 // 3: no experimental; 4: count; 5: licenses, and jp-pois's natural features
 // in its about; 6: the municipality file, jp-address's census sources and
-// jp-reverse's lookups by address and code).
-const CATALOG_SHAPE = 6;
+// jp-reverse's lookups by address and code; 7: jp-address updated by hand).
+const CATALOG_SHAPE = 7;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
 export function isJsonKey(key: string): boolean {
@@ -273,8 +273,8 @@ export const DATASETS: DatasetDef[] = [
     id: "jp-address", kind: "address", env: "JP_ADDRESS_MANIFEST",
     about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each, and the census small areas each is drawn as",
     about_ja: "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点と、対応する国勢調査の小地域付き",
-    coverage: "JP", sources: ["jp-abr", "jp-estat-boundaries"], updates: "weekly when the Address Base Registry changes",
-    updates_ja: "毎週、アドレス・ベース・レジストリが変わったとき",
+    coverage: "JP", sources: ["jp-abr", "jp-estat-boundaries"], updates: "by hand when the Address Base Registry changes",
+    updates_ja: "手動、アドレス・ベース・レジストリが変わったとき",
     query: {
       method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file",
       payload: "lon,lat|level|municipality_code|area_codes|west,south,east,north|population,households, or lon,lat alone in a build without the census areas",

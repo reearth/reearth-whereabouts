@@ -100,5 +100,5 @@ is in the registry still.
 The census is every five years, so `jp-reverse` is built by hand; the
 registry's names change more often, and a rebuild with a new registry
 renames areas it links differently. The address file links them again
-with every registry it is built from, so the weekly update fetches these
-boundaries too (`update-jp.yml`).
+with every registry it is built from, so its build fetches these
+boundaries too.

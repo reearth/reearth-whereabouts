@@ -894,7 +894,7 @@ answers no results, with `match: null`.
 
 The addresses `chome.mokuji` is keyed by are the registry's as it was when
 `jp-reverse` was built, by hand, while `/v1/jp-address` links its towns
-again with every registry, weekly. A town added or renamed since is in
+again with every registry it is rebuilt from. A town added or renamed since is in
 `/v1/jp-address` with its `area_codes` and not here by its address, which
 then falls back to a shorter one. The `KEY_CODE` is the census's and does
 not change between builds: to show a town found by `/v1/jp-address`, ask
@@ -966,7 +966,7 @@ URLs, and the credits the files carry.
       "about": "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each",
       "coverage": "JP",
       "sources": ["jp-abr"],
-      "updates": "weekly when the Address Base Registry changes",
+      "updates": "by hand when the Address Base Registry changes",
       "built": "2026-11-20",
       "count": 727390,
       "manifest": "/files/jp-address/manifest.json",
@@ -1086,10 +1086,11 @@ current:
   changed keeps its folders. A page that reads files here by URL, rather
   than from a copy, can count on a folder until three newer ones have been
   published.
-- **When a build changes.** `jp-pois`, `jp-postal` and `jp-address` are
-  rebuilt on Mondays (from 03:00 and 04:00 UTC) when what they are made from
-  has changed, and published by the same jobs once their checks pass;
-  `places` and `jp-reverse` are built by hand. A new build is a new
+- **When a build changes.** `jp-pois` and `jp-postal` are rebuilt on
+  Mondays (from 03:00 and 04:00 UTC) when what they are made from has
+  changed, and published by the same jobs once their checks pass;
+  `jp-address` is rebuilt by hand when the registry changes, and `places`
+  and `jp-reverse` are built by hand too. A new build is a new
   `<id>/manifest.json`. Ask for it with `If-None-Match` and its ETag, which
   is answered 304 while it is the same (it is cached for a minute), or ask
   for `/files/<id>/SHA256SUMS`, or compare `built` and each file's
