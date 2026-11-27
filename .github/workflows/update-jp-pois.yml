@@ -73,9 +73,10 @@ jobs:
         id: changed
         run: |
           # 0: something changed; 3: nothing has; anything else (a source that
-          # cannot be asked) fails the job rather than reading as nothing new.
+          # cannot be asked) fails the job rather than reading as nothing new,
+          # unless `force` builds anyway.
           rc=0; python3 scripts/publish.py jp-pois --changed || rc=$?
-          if [ "$rc" = 0 ] || { [ "$rc" = 3 ] && [ "${{ inputs.force }}" = "true" ]; }; then
+          if [ "$rc" = 0 ] || [ "${{ inputs.force }}" = "true" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           elif [ "$rc" = 3 ]; then
             echo "Nothing changed since the served build."
