@@ -919,7 +919,7 @@ and the largest, 長崎県's, 316 KB of payload. The census's lakes and bays are
 not in any area, so they are holes. The areas are keyed in `chome.mokuji`
 by their `KEY_CODE` and by the registry's addresses linked to them, beside
 their cells. Once the files are open, a town is 3 range reads, a
-municipality 3, an area by its code 2, and an address typed past its key
+municipality 3, an area by its code 3, and an address typed past its key
 more (6 for `静岡県浜松市中央区元城町100-1`).
 
 ## `GET /v1/<dataset>`
