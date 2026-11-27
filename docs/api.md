@@ -802,8 +802,8 @@ one, so that the one's answer is the other's key:
 - Hamamatsu's seven wards of 2020, which the registry replaced with three on
   2024-01-01, are named as they are now: an area is matched to the 町字 of
   the ward that took it (`静岡県浜松市中央区元城町`, which the census
-  calls 中区元城町), and its municipality is that ward (`link.py`
-  SUCCESSORS). 515 of their 722 areas are matched by name, the others
+  calls 中区元城町), and its municipality is that ward (`link.py`, from
+  `sources/jp-estat-boundaries/successors.json`). 515 of their 722 areas are matched by name, the others
   named by the census after their ward of today.
 - Either way it is normalized by `ja-address`, chome in Arabic numerals
   (`芝公園4丁目`, not the census's `芝公園四丁目`).

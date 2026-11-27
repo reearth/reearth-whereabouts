@@ -81,12 +81,21 @@ Both `link.py` and `covering.py` are mokuji's demo/reverse at 51b710c,
 same boundaries, the registry of 2026-11-15) their `links.tsv` and national
 corpus were byte for byte the same. What they do since is this
 repository's: the census's municipalities the registry has replaced
-(`link.py` SUCCESSORS, Hamamatsu's seven wards of 2020, which are three
+(`successors.json`, which `link.py` reads: Hamamatsu's seven wards of 2020, which are three
 since 2024-01-01) are linked under the ones that took their areas, by name
 and by the registry's points, and each area is given the ward it is in
 today: 中区, 東区, 西区 and 南区 are 中央区, 北区 is 浜名区 but for the
 三方原地区 (初生町, 根洗町, 三方原町, 東三方町, 豊岡町, 大原町, 三幸町),
 which is 中央区, 浜北区 is 浜名区, and 天竜区 is 天竜区.
+
+A municipality merged, renamed or divided into wards after the census is a
+new entry in `successors.json`: its census code, and the codes the registry
+has for what took its areas, the one most of them went to first. One the
+file lacks shows in `covering.py`'s log as a municipality code not in the
+registry, named as the census names it (13199, Tokyo's 所属未定地, which the
+registry has never had, is the only one today); `link.py` stops on a
+successor the registry does not have, and says when an entry's municipality
+is in the registry still.
 
 The census is every five years, so `jp-reverse` is built by hand; the
 registry's names change more often, and a rebuild with a new registry

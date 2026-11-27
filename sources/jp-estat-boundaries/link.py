@@ -37,8 +37,8 @@ area's name names exactly one 町字, that 町字's key in a third column, which
 covering.py gives the feature as its LINKED_ADDRESS.
 
 A municipality the census names and the registry no longer has is looked for
-under the ones that replaced it (SUCCESSORS): Hamamatsu's seven wards of 2020,
-which the registry has as the three of 2024. `--areas` writes every census
+under the ones that replaced it (successors.json): Hamamatsu's seven wards of
+2020, which the registry has as the three of 2024. `--areas` writes every census
 area once more, whether or not it took a key: its municipality as the
 registry numbers it today, its extent, and the census's population and
 households, summed over its parts (areas.tsv, which covering.py, towns.py and
@@ -67,22 +67,17 @@ TOWN_LEVELS = ["pref", "county", "city", "ward", "oaza_cho", "chome", "koaza"]
 
 KANJI = "〇一二三四五六七八九"
 
-# The census's municipalities the registry has replaced, by code (PREF and
-# CITY), with those that took their areas. 浜松市 was reorganized on
-# 2024-01-01 (浜松市区の再編): 中区, 東区, 西区 and 南区 became 中央区; 北区 was
-# divided between 中央区 (三方原地区) and 浜名区; 浜北区 became part of 浜名区;
-# 天竜区 kept its name under a new code. Where there is more than one, an area
-# goes to the one its 町字 are in.
-SUCCESSORS = {
-    "22131": ["22138"],
-    "22132": ["22138"],
-    "22133": ["22138"],
-    "22134": ["22138"],
-    # Most of 北区 is 浜名区: an area with no 町字 to say otherwise goes there.
-    "22135": ["22139", "22138"],
-    "22136": ["22139"],
-    "22137": ["22140"],
-}
+def successors(path=pathlib.Path(__file__).resolve().parent / "successors.json"):
+    """The census's municipalities the registry has replaced, by code (PREF
+    and CITY), with those that took their areas, in successors.json: 浜松市's
+    seven wards of 2020, three since 2024-01-01, and whatever is replaced
+    next. Where there is more than one, an area goes to the one its 町字 are
+    in, and failing any to the first."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {m["code"]: m["successors"] for event in data["replaced"] for m in event["municipalities"]}
+
+
+SUCCESSORS = successors()
 
 
 def kanji(number):
@@ -179,6 +174,15 @@ def main():
             names.append(row["oaza_cho"] + chome + row["koaza"])
         for name in names:
             by_name[row["lg_code"][:5]].setdefault(fold(name), []).append(town_id)
+
+    # A successor the registry does not have is a mistake in successors.json;
+    # a replaced municipality the registry still has, an entry no longer
+    # needed. Either is said, and the first stops the build.
+    in_force = {row["lg_code"][:5] for row, _ in towns.values()}
+    if missing := sorted({c for cs in SUCCESSORS.values() for c in cs} - in_force):
+        sys.exit(f"successors.json names {', '.join(missing)}, which the registry has no 町字 in")
+    for code in sorted(SUCCESSORS.keys() & in_force):
+        print(f"successors.json: {code} is in the registry still, and its entry is not used", file=sys.stderr)
 
     def names_in(code):
         """The registry's 町字 by folded name, under the census's municipality
