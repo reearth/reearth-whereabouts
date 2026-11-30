@@ -629,7 +629,8 @@ async function search(request: IncomingRequest, url: URL, env: Env): Promise<Res
   if (!q) return json({ error: "q is required" }, 400);
   const asked = url.searchParams.get("datasets")?.split(",").map((s) => s.trim()).filter(Boolean);
   const digits = /^[\d\s〒\-‐‑–—−ー－]+$/.test(q.normalize("NFKC"));
-  const ids = asked ?? [...SEARCH_DEFAULT, ...(digits ? ["jp-postal"] : [])];
+  if (asked && asked.length > DATASETS.length) return json({ error: "datasets lists more entries than there are collections" }, 400);
+  const ids = [...new Set(asked ?? [...SEARCH_DEFAULT, ...(digits ? ["jp-postal"] : [])])];
   const unknown = ids.filter((id) => !DATASETS.some((d) => d.id === id && d.kind !== "reverse"));
   if (unknown.length) return json({ error: `datasets cannot include ${unknown.join(", ")}` }, 400);
   const answers = await Promise.all(ids.map(async (id) => {

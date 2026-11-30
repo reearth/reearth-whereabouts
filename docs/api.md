@@ -942,7 +942,8 @@ by default `places,jp-pois,jp-address`, and `jp-postal` too when `q` is a
 postal code; `jp-reverse` is asked by a point, not a `q`, and is not one.
 Each answers as its own endpoint does, under its id in `sections`, with its
 `status` and its own credits; nothing ranks one collection's answers
-against another's.
+against another's. An id listed twice is asked once, and a list longer than
+there are collections is refused with 400.
 
 ```json
 { "q": "東京", "sections": { "places": { "status": 200, "results": [ … ], "attribution": [ … ] },
