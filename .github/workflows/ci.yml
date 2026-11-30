@@ -39,6 +39,10 @@ jobs:
       # Node 24 run the .ts files as they are.
       - run: pnpm typecheck
 
+      # Every route and query parameter is in test/operations.snapshot.tsv
+      # with a class.
+      - run: node scripts/check-operations.ts
+
       # The Worker in the Workers runtime, against test/fixtures.
       - run: pnpm test
 

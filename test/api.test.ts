@@ -10,6 +10,7 @@ import { recordDemand, recordedPrefix } from "../src/demand.ts";
 import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/places/jp";
 import type { Dataset } from "@reearth/places/complete";
+import operations from "./operations.snapshot.tsv?raw";
 
 // An answer as the tests read it: field by field, as a client would, each
 // endpoint's own shape (src/index.ts, src/jp.ts, src/catalog.ts). The
@@ -1466,5 +1467,30 @@ describe("geojsonOf", () => {
     expect(g.type).toBe("MultiPolygon");
     const one = geojsonOf([square(0, 0, 1, true)]);
     expect(one).toEqual({ type: "Polygon", coordinates: [square(0, 0, 1)] });
+  });
+});
+
+describe("operations.snapshot.tsv", () => {
+  const rows = operations.split("\n").slice(1).filter(Boolean).map((line) => line.split("\t"));
+  const probes = rows.filter(([op, cls, probe]) => op.startsWith("route ") && cls === "public" && probe !== "-").map(([, , probe]) => probe);
+  const withKey = (probe: string, key: string) =>
+    probe.includes("{key}") ? probe.replace("{key}", key) : `${probe}${probe.includes("?") ? "&" : "?"}file=${key}`;
+
+  it("lists probes for the public routes", () => {
+    expect(probes.length).toBeGreaterThan(10);
+  });
+
+  it.each(probes)("answers %s anonymously", async (probe) => {
+    const res = await call(withKey(probe, "fixtures/east.mokuji"), NO_CACHE);
+    expect([401, 403]).not.toContain(res.status);
+    expect(res.status).toBeLessThan(500);
+  });
+
+  it.each(probes)("answers %s for a key under _private/ as for a missing key", async (probe) => {
+    await env.reearth_places.put("_private/tools/east.mokuji", env.FIXTURE_EAST);
+    const hidden = await call(withKey(probe, "_private/tools/east.mokuji"), NO_CACHE);
+    const missing = await call(withKey(probe, "_private/tools/none.mokuji"), NO_CACHE);
+    expect(hidden.status).toBe(missing.status);
+    if (probe.includes("{key}")) expect(await hidden.text()).toBe(await missing.text());
   });
 });
