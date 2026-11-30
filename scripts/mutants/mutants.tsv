@@ -1,0 +1,5 @@
+patch	test
+private-prefix-ignored.patch	never serves a key under _private/
+private-prefix-ignored.patch	never opens a key under _private/ as an index through autocomplete file=
+autocomplete-file-unchecked.patch	never opens a key under _private/ as an index through autocomplete file=
+search-datasets-uncapped.patch	refuses a datasets= longer than the collections there are
