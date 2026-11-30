@@ -326,6 +326,14 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect((await call("/v1/search?q=a&datasets=jp-reverse")).status).toBe(400);
     expect((await call("/v1/search")).status).toBe(400);
   });
+
+  it("answers a repeated dataset once, and refuses a datasets= longer than the collections there are", async () => {
+    const twice = await call("/v1/search?q=a&datasets=jp-address,jp-address");
+    expect(twice.status).toBe(200);
+    expect(Object.keys((await twice.json<Answer>()).sections)).toEqual(["jp-address"]);
+    const many = await call(`/v1/search?q=a&datasets=${Array(300).fill("jp-address").join(",")}`);
+    expect(many.status).toBe(400);
+  });
 });
 
 describe("/attribution", () => {
