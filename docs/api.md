@@ -27,7 +27,7 @@ and with `types=poi` over the POIs of the collection `JP_POIS_MANIFEST` names
 | `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`, `zh-TW`): the language to show names in, `ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`. Its primary subtag, except for Chinese: `zh-Hans`/`zh-Hant` by script, else `zh-CN` and `zh-SG` are `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` `zh-Hant`, and plain `zh` is `zh-Hans`. Without it, the first language of `Accept-Language` that is one of these, else none |
 | `types` | Optional. `place` (the default), `poi`, or `place,poi`: place names, POIs (Japan's shops, stations, landmarks), or both ([below](#pois)) |
 | `near` | Optional. `lat,lon` in decimal degrees (`35.658,139.7016`): POIs near this point rank higher, and every result says how far it is (`distance_m`). Place names keep their order ([below](#near-a-point)) |
-| `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
+| `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest; a key `/files` does not serve answers 404 |
 
 ```json
 {

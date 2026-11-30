@@ -35,6 +35,16 @@ export function messageOf(e: unknown): string {
   return String((isRecord(e) ? e.message : undefined) ?? e);
 }
 
+// Keys under PRIVATE_PREFIX are the build's own (the mokuji binary the POI
+// update runs), in the bucket for CI to read with its keys and not published:
+// the Worker is the bucket's only public door.
+const PRIVATE_PREFIX = "_private/";
+
+/** Whether the public API may open a key: not empty and not the build's own. */
+export function isPublicKey(key: string): boolean {
+  return key !== "" && !key.startsWith(PRIVATE_PREFIX);
+}
+
 /** A manifest as the bucket holds it, checked as far as it lists segments;
  * the rest is as the pipeline writes it. */
 export function isManifest(value: unknown): value is PlacesManifest {
