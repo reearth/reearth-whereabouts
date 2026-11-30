@@ -5,6 +5,7 @@ import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.ts";
 import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.ts";
 import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/places/complete";
 import { cellSize, cellsAround, encode } from "@reearth/places/geohash";
+import { DATASETS } from "../src/catalog.ts";
 import { recordDemand, recordedPrefix } from "../src/demand.ts";
 import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/places/jp";
@@ -325,6 +326,31 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect(Object.keys(digits.sections)).toContain("jp-postal");
     expect((await call("/v1/search?q=a&datasets=jp-reverse")).status).toBe(400);
     expect((await call("/v1/search")).status).toBe(400);
+  });
+
+  it("answers a repeated dataset once, and refuses a datasets= longer than the collections there are", async () => {
+    const twice = await call("/v1/search?q=a&datasets=jp-address,jp-address");
+    expect(twice.status).toBe(200);
+    expect(Object.keys((await twice.json<Answer>()).sections)).toEqual(["jp-address"]);
+    const many = await call(`/v1/search?q=a&datasets=${Array(300).fill("jp-address").join(",")}`);
+    expect(many.status).toBe(400);
+  });
+
+  it("records one demand point for a collection listed five times", async () => {
+    const points: unknown[] = [];
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://places.test/v1/search?q=na&datasets=places,places,places,places,places"), envWith({
+      query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) },
+    }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    expect(points).toHaveLength(1);
+  });
+
+  it("takes a datasets= as long as the collections there are, and refuses one entry more", async () => {
+    const ids = Array(DATASETS.length).fill("places").join(",");
+    expect((await call(`/v1/search?q=na&datasets=${ids}`)).status).toBe(200);
+    expect((await call(`/v1/search?q=na&datasets=${ids},places`)).status).toBe(400);
   });
 });
 
