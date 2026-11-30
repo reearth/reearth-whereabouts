@@ -1,0 +1,13 @@
+diff --git a/src/dataset.ts b/src/dataset.ts
+index f885f2e..d99d173 100644
+--- a/src/dataset.ts
++++ b/src/dataset.ts
+@@ -42,7 +42,7 @@ const PRIVATE_PREFIX = "_private/";
+ 
+ /** Whether the public API may open a key: not empty and not the build's own. */
+ export function isPublicKey(key: string): boolean {
+-  return key !== "" && !key.startsWith(PRIVATE_PREFIX);
++  return key !== "";
+ }
+ 
+ /** A manifest as the bucket holds it, checked as far as it lists segments;

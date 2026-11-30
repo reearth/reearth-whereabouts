@@ -46,6 +46,9 @@ jobs:
       # The Worker in the Workers runtime, against test/fixtures.
       - run: pnpm test
 
+      # Each guard in scripts/mutants/mutants.tsv, removed, fails its test.
+      - run: sh scripts/mutants/run.sh
+
       # Validates wrangler.jsonc and bundles the Worker. A dummy token keeps
       # the CLI from failing authentication on pull requests.
       - name: Wrangler dry-run
