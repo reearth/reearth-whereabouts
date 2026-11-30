@@ -236,6 +236,18 @@ describe("/files", () => {
     expect((await call("/files/_private/tools/secret.bin")).status).toBe(404);
     expect((await call("/files/%5Fprivate/tools/secret.bin")).status).toBe(404);
   });
+
+  it("never opens a key under _private/ as an index through autocomplete file=", async () => {
+    await env.reearth_places.put("_private/tools/east.mokuji", env.FIXTURE_EAST);
+    await env.reearth_places.put("_private/tools/secret.bin", blob);
+    const open = await call("/v1/autocomplete?q=na&file=_private/tools/east.mokuji", NO_CACHE);
+    expect(open.status).toBe(404);
+    expect(open.headers.get("ETag")).toBeNull();
+    const real = await call("/v1/autocomplete?q=na&file=_private/tools/secret.bin", NO_CACHE);
+    const missing = await call("/v1/autocomplete?q=na&file=_private/tools/none.bin", NO_CACHE);
+    expect([real.status, await real.json<Answer>()]).toEqual([missing.status, await missing.json<Answer>()]);
+    expect((await call("/v1/autocomplete?q=na&file=fixtures/east.mokuji&limit=1", NO_CACHE)).status).toBe(200);
+  });
 });
 
 describe("a file rewritten under its key", () => {

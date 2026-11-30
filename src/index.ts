@@ -34,6 +34,7 @@ import {
   DatasetError,
   displayName,
   fileDataset,
+  isPublicKey,
   loadManifest,
   manifestDataset,
   messageOf,
@@ -74,8 +75,6 @@ const ANSWER_TTL_S = 7 * 86400;
 // manifest changes.
 const CLIENT_MAX_AGE_S = 300;
 const ANSWER_ORIGIN = "https://places.reearth.land/__answer/";
-// Bucket keys /files never serves.
-const PRIVATE_PREFIX = "_private/";
 // How long a reader of /files may keep a file's bytes without asking again.
 const FILES_MAX_AGE_S = 300;
 
@@ -424,7 +423,7 @@ async function autocomplete(request: IncomingRequest, url: URL, env: Env): Promi
   let cacheKey: string | null = null;
   if (file) {
     // Measurement: one file by key, as the measurement build took it.
-    dataset = await fileDataset(env, file);
+    dataset = isPublicKey(file) ? await fileDataset(env, file) : null;
     if (!dataset) return json({ error: "file not found" }, 404);
   } else {
     if (wantPlaces && !env.PLACES_MANIFEST) return json({ error: "no manifest configured" }, 503);
@@ -579,10 +578,7 @@ async function route(request: IncomingRequest, env: Env): Promise<Response> {
   }
   if (url.pathname.startsWith("/files/")) {
     const key = decodeURIComponent(url.pathname.slice("/files/".length));
-    // Keys under PRIVATE_PREFIX are the build's own (the mokuji binary the
-    // POI update runs), in the bucket for CI to read with its keys and not
-    // published: the Worker is the bucket's only public door.
-    if (!key || key.startsWith(PRIVATE_PREFIX)) return json({ error: "not found" }, 404);
+    if (!isPublicKey(key)) return json({ error: "not found" }, 404);
     if (key.endsWith("/SHA256SUMS")) return sha256sums(request, env, key.slice(0, -"/SHA256SUMS".length), CORS, json);
     return files(request, env, key);
   }
