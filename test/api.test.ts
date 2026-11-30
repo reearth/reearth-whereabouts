@@ -334,6 +334,17 @@ describe("/v1/<dataset> and /v1/search", () => {
     const many = await call(`/v1/search?q=a&datasets=${Array(300).fill("jp-address").join(",")}`);
     expect(many.status).toBe(400);
   });
+
+  it("records one demand point for a collection listed five times", async () => {
+    const points: unknown[] = [];
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://places.test/v1/search?q=na&datasets=places,places,places,places,places"), envWith({
+      query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) },
+    }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    expect(points).toHaveLength(1);
+  });
 });
 
 describe("/attribution", () => {
