@@ -21,7 +21,7 @@ library run in the Worker.
 | `places` | `/v1/places` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
 | `jp-pois` | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports, mountains, rivers, lakes; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports and natural features, named by [Wikidata](sources/wikidata-geonames/README.md), [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
-| `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written, with the census areas each is | [Address Base Registry](sources/jp-abr/README.md), linked to the [census small areas](sources/jp-estat-boundaries/README.md) | by hand, when the registry changes |
+| `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written, with the census areas each is | [Address Base Registry](sources/jp-abr/README.md), linked to the [census small areas](sources/jp-estat-boundaries/README.md) | weekly, when the registry changes |
 | `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in; the polygon of an address, an area code or a municipality | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
 
 `places` is GeoNames' world; the `jp-` collections are Japan's own data.

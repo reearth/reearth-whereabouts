@@ -1,13 +1,16 @@
-name: Update postal codes
+name: Update postal codes and addresses
 
-# Rebuilds /v1/jp-postal's file when what it is made from has changed: Japan
-# Post's table (by Last-Modified) or the code that builds it
-# (scripts/publish.py jp-postal --changed). Weekly; by hand with `force`.
+# Rebuilds /v1/jp-postal's and /v1/jp-address's files when what they are made
+# from has changed: Japan Post's table, the Address Base Registry's town
+# master (both by Last-Modified), or the code that builds them
+# (scripts/publish.py <dataset> --changed). Weekly; by hand with `force`.
+# The address file links each town to the census's small areas, so its job
+# fetches the census boundaries too, which needs GDAL.
 #
-# /v1/jp-address's files are not built here: the Address Base Registry's
-# CloudFront distribution refuses requests from outside Japan (403, "blocked
-# from your country"), and GitHub's runners are not in Japan. They are built
-# and published by hand from Japan (docs/operations.md, "Japan").
+# The registry's CloudFront distribution refuses requests from outside Japan
+# (403, "blocked from your country"), and GitHub's runners are not in Japan:
+# the address job asks the registry and e-Stat through the relay in Tokyo
+# (relay/, pipeline/relay.py), JP_RELAY and JP_RELAY_TOKEN.
 #
 # As for the POIs (update-jp-pois.yml): nothing is uploaded unless the build
 # answers scripts/check-jp.py's queries, and the previous manifest is put
@@ -36,7 +39,9 @@ jobs:
   update:
     name: ${{ matrix.dataset }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The address job fetches 47 prefectures' census boundaries and builds
+    # with GDAL; its first run, untimed, had two hours.
+    timeout-minutes: 120
     environment: production
     strategy:
       fail-fast: false
@@ -45,6 +50,11 @@ jobs:
           - dataset: jp-postal
             source: jp-postal
             build: postal
+          - dataset: jp-address
+            source: jp-abr
+            build: address
+            also: jp-estat-boundaries
+            relay: true
     env:
       RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -68,6 +78,11 @@ jobs:
 
       - name: Anything new?
         id: changed
+        # The address job's requests to the registry and e-Stat go through
+        # the relay (pipeline/relay.py); only the steps that ask see it.
+        env:
+          JP_RELAY: ${{ matrix.relay && vars.JP_RELAY || '' }}
+          JP_RELAY_TOKEN: ${{ matrix.relay && secrets.JP_RELAY_TOKEN || '' }}
         run: |
           # 0: something changed; 3: nothing has; anything else (a source that
           # cannot be asked) fails the job rather than reading as nothing new,
@@ -97,9 +112,16 @@ jobs:
 
       - name: Fetch and build
         if: steps.changed.outputs.build == 'true'
+        env:
+          JP_RELAY: ${{ matrix.relay && vars.JP_RELAY || '' }}
+          JP_RELAY_TOKEN: ${{ matrix.relay && secrets.JP_RELAY_TOKEN || '' }}
         run: |
           set -eux
           python3 sources/${{ matrix.source }}/fetch.py --out work/${{ matrix.source }}
+          if [ -n "${{ matrix.also }}" ]; then
+            sudo apt-get install -y -q gdal-bin
+            python3 sources/${{ matrix.also }}/fetch.py --out work/${{ matrix.also }}
+          fi
           python3 pipeline/jp.py ${{ matrix.build }} --work work --out build/${{ matrix.dataset }}
 
       - name: Check answers

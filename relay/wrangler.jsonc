@@ -1,0 +1,22 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // A relay in Tokyo for the Japanese sources that refuse requests from
+  // outside Japan (the Address Base Registry's CloudFront distribution: 403,
+  // "blocked from your country"). The updates run on GitHub's runners, which
+  // are not in Japan; they fetch through here (pipeline/relay.py). Deployed
+  // with the Worker (deploy.yml); it has no routes but its workers.dev name.
+  "name": "places-fetch-jp",
+  "main": "index.ts",
+  "compatibility_date": "2026-09-01",
+  "account_id": "6bec0134af3a47eff814c2581f42993f",
+  "workers_dev": true,
+  // Where the Worker runs, not where it is asked: near AWS Tokyo, so the
+  // sources see a Japanese address. A hint applies to fetch handlers only
+  // (not to cron triggers), which is why the runners ask rather than a
+  // schedule here. The response's cf-placement header says where it ran.
+  "placement": { "region": "aws:ap-northeast-1" },
+  // RELAY_TOKEN is a secret (`wrangler secret put RELAY_TOKEN -c relay/wrangler.jsonc`),
+  // the same as the production environment's JP_RELAY_TOKEN; unset, every
+  // request is refused.
+  "observability": { "enabled": true }
+}

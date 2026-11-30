@@ -59,6 +59,8 @@ import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pipeline"))
+import relay  # noqa: E402
 REMOTE = "r2:reearth-places"
 SIZE_DRIFT = 0.15
 KEEP = 3
@@ -121,9 +123,14 @@ JP_CODE = ["pipeline/jp.py", "pipeline/mokuji.py", "pipeline/tools.json"]
 
 
 def modified(url):
-    """The day a published file was last changed, by its Last-Modified."""
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "reearth-places update"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    """The day a published file was last changed, by its Last-Modified
+    (through the relay for the registry, when JP_RELAY is set)."""
+    req = relay.request(url, method="HEAD", user_agent="reearth-places update")
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as e:
+        raise relay.refused(url, e) from e
+    with r:
         return email.utils.parsedate_to_datetime(r.headers["Last-Modified"]).strftime("%Y-%m-%d")
 
 

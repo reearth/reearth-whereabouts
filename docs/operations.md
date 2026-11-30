@@ -165,26 +165,45 @@ The same publish runs from a working copy:
 op run --env-file=.env.rclone -- python3 scripts/publish.py jp-pois --build build/jp-pois --label "$(date -u +%F)"
 ```
 
-`.github/workflows/update-jp.yml` does the same for the postal codes on
-Mondays: when Japan Post's table has a new Last-Modified, or when
-`pipeline/jp.py`, `mokuji.py`, `tools.json` or the source's folder changed,
-it fetches `sources/jp-postal`, builds with `pipeline/jp.py`, asks the build
-a few known queries (`scripts/check-jp.py`), and publishes with
-`scripts/publish.py jp-postal` under `jp-postal/<date>/`, switching
-`jp-postal/manifest.json` (JP_POSTAL_MANIFEST).
+`.github/workflows/update-jp.yml` does the same for the postal codes and
+the addresses on Mondays: when Japan Post's table or the Address Base
+Registry's town master has a new Last-Modified, or when `pipeline/jp.py`,
+`mokuji.py`, `tools.json` or the source's folder changed, it fetches the
+source, builds with `pipeline/jp.py`, asks the build a few known queries
+(`scripts/check-jp.py`), and publishes with `scripts/publish.py <dataset>`
+under `<dataset>/<date>/`, switching its manifest (JP_POSTAL_MANIFEST,
+JP_ADDRESS_MANIFEST). The address build links each town to its census
+areas again with every registry, so it fetches the census boundaries too
+(`sources/jp-estat-boundaries`, with GDAL). The census boundaries of
+`/v1/jp-reverse` change every five years and are built by hand.
 
-The addresses are built by hand. The Address Base Registry's CloudFront
-distribution refuses every request from outside Japan (403, "configured to
-block access from your country"), the HEAD that asks its Last-Modified too,
-and GitHub's runners are in the United States; until 2026-11-27 the job
-read that refusal as nothing new and never built. From Japan,
-`scripts/publish.py jp-address --changed` says whether the registry or the
-code has changed since the build served (exit 0; 3 when nothing has), and
-the build and publish are below ([Japan](#japan)). The address build links
-each town to its census areas again with every registry, so it needs the
-census boundaries too (`sources/jp-estat-boundaries`, with GDAL). The
-census boundaries of `/v1/jp-reverse` change every five years and are
-built by hand as well.
+#### The relay in Tokyo
+
+The registry's CloudFront distribution refuses every request from outside
+Japan (403, "configured to block access from your country"), the HEAD that
+asks its Last-Modified too, and GitHub's runners are in the United States.
+The address job asks it, and e-Stat, through `places-fetch-jp`
+(`relay/`), a Worker placed near AWS Tokyo
+(`placement.region = "aws:ap-northeast-1"`) that fetches what it is asked
+for from three hosts (redirects too, to those hosts alone) and answers
+its status, body and the headers the fetch scripts read. The fetch scripts and
+`publish.py`'s change check go through it when `JP_RELAY` is set
+(`pipeline/relay.py`); unset, as from Japan, they ask the sources
+themselves.
+
+- `JP_RELAY`: the production environment's variable,
+  `https://places-fetch-jp.reearth.workers.dev`.
+- `JP_RELAY_TOKEN`: the production environment's secret, the same as the
+  relay's `RELAY_TOKEN` (`wrangler secret put RELAY_TOKEN -c relay/wrangler.jsonc`).
+  A new token goes to both.
+- The relay is deployed with the Worker (`deploy.yml`). A placement hint
+  applies to fetch handlers only, so the runners ask it; a cron trigger in
+  the relay would run anywhere.
+
+A 403 from the registry through the relay means the registry took it for
+a request from outside Japan: the change check and the fetch print the
+refusal's headers, CloudFront's POP (`X-Amz-Cf-Pop`) among them. The relay
+answers 502 with the reason when it cannot reach a source.
 
 ### Japan
 
@@ -197,7 +216,7 @@ URLs and dates of the tables it was built from (`mokuji info`).
 | Collection | Built by | From | Rebuilt |
 |---|---|---|---|
 | `jp-postal` | `pipeline/jp.py postal` | `sources/jp-postal` (Japan Post's table) | weekly by `update-jp.yml` |
-| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字), linked to `sources/jp-estat-boundaries` | by hand, from Japan |
+| `jp-address` | `pipeline/jp.py address` | `sources/jp-abr` (the registry's 町字), linked to `sources/jp-estat-boundaries` | weekly by `update-jp.yml`, through the relay |
 | `jp-reverse` | `pipeline/jp.py reverse` | `sources/jp-estat-boundaries` (the 2020 census's small areas) and `sources/jp-abr` | by hand |
 
 `jp-reverse` needs GDAL (`ogr2ogr`) to fetch and to unite the
@@ -212,12 +231,14 @@ python3 scripts/check-jp.py reverse build/jp-reverse
 op run --env-file=.env.rclone -- python3 scripts/publish.py jp-reverse --build build/jp-reverse --label "$(date -u +%F)"
 ```
 
-The addresses, from Japan and from a committed tree (`publish.py` refuses a
-build of uncommitted changes), weekly or when `--changed` says so:
+The addresses by hand, from Japan (or anywhere with `JP_RELAY` and
+`JP_RELAY_TOKEN` set) and from a committed tree (`publish.py` refuses a
+build of uncommitted changes):
 
 ```sh
 python3 scripts/publish.py jp-address --changed   # exit 0: rebuild
 python3 sources/jp-abr/fetch.py --out work/jp-abr
+python3 sources/jp-estat-boundaries/fetch.py --out work/jp-estat-boundaries
 python3 pipeline/jp.py address --work work --out build/jp-address
 python3 scripts/check-jp.py address build/jp-address
 op run --env-file=.env.rclone -- python3 scripts/publish.py jp-address --build build/jp-address --label "$(date -u +%F)"
