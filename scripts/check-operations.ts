@@ -3,8 +3,15 @@
 // route() tests, the /v1/<id> of each collection in DATASETS, and each query
 // parameter a handler reads. Fails when the list differs from
 // test/operations.snapshot.tsv, or when a row there has no class, so that a
-// new route or parameter is classified before it merges. test/operations.test.ts
-// asks each public row anonymously.
+// new route or parameter is classified before it merges. test/api.test.ts
+// asks each public route anonymously.
+//
+// It reads text, not syntax, and sees only these shapes: url.pathname ===
+// "..." and url.pathname.startsWith("...") in route(), /regex/.exec(url.pathname)
+// in route(), and params or searchParams .get/.getAll/.has(...). It does not
+// see url.pathname.endsWith, ==, a destructured pathname, a switch on the
+// pathname, or parameters read through another name, so a route or parameter
+// written one of those ways needs a pattern here before it is listed.
 //
 // Usage: node scripts/check-operations.ts [--update]
 //   --update  rewrites the snapshot: classes are kept, new rows are
