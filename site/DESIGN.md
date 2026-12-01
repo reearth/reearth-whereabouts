@@ -38,13 +38,15 @@ explain; this page links there.
   a point clicked shows its 町丁目 as a polygon, the
   map coming in until it is large enough to see (`SMALLEST_PX`).
 - **A search looks where the map is, once the visitor has brought it there:**
-  after they move it themselves to a city or closer (`NEAR_ZOOM`), POIs in
-  the area they brought it to (`/v1/jp-pois?near=`) come before Japan's
-  best, which stay, so スターバックス over Shibuya is Shibuya's and 富士山
-  is still the mountain; shops of one name there are each shown. The map
+  after they move it themselves to a city or closer (`NEAR_ZOOM`), its POIs
+  are one request's, `/v1/jp-pois?near=` the map's centre: those in the area
+  they brought it to first, then the rest of that answer, outside the area
+  (branches just off it, and what near ranking keeps from far off), and `/v1/search` is asked for the other datasets
+  only. スターバックス over Shibuya is Shibuya's; 富士山 is still the
+  mountain, a place name. Shops of one name there are each shown. The map
   stays there, moving only for one out of sight, and the page flying
   elsewhere leaves the area. The page as it opens, its examples and the
-  catalog's "try" answer as everywhere.
+  catalog's "try" answer as everywhere, from `/v1/search` alone.
 - **A place found twice is shown once** (`once`): a name within 2 km of a
   result of that name, a POI kept over a place; a POI that is a natural
   feature is labelled 自然, not 施設.
@@ -76,6 +78,9 @@ four together.
 
 `app.js` names the datasets by their catalog ids (`TRY`, `KIND`) and reads the fields of `/v1/search`'s answers; if
 `src/catalog.ts` or the answers change, change this too.
+Near the map it names `/v1/search`'s datasets itself, and tells a postal
+code as `src/index.ts` does (`SEARCH_DEFAULT`, `digits`); change them
+together.
 
 The link preview (`og-en.png`, `og-ja.png`) and the repository's social
 preview are rendered from `brand/og.html` by `brand/render.sh`; the GitHub one

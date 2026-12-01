@@ -70,29 +70,36 @@ if (window.maplibregl) {
   }
 }
 
-// A search's POIs in the area looked at, besides Japan's best: スターバックス
-// over Shibuya is Shibuya's, while 富士山 is still the mountain. Only once
-// the visitor has brought the map in to a city or closer, so that the page
-// as it opens, and its examples, answer as everywhere. Near ranking keeps
-// famous POIs far off in the running, so NEAR_ASK are asked for and the
-// first 3 in the area kept. It answers with its credits (`attribution`),
-// shown with what it found.
+// A search's POIs, where the visitor has brought the map in to a city or
+// closer, asked of /v1/jp-pois with near= its centre, one request for them
+// all: those in the area first (`near`), then the rest of that answer,
+// outside the area (branches just off it, and POIs famous far off that near
+// ranking keeps): スターバックス over Shibuya is Shibuya's. NEAR_ASK are
+// asked for, and 3 of each kept. The page as it opens, and its examples,
+// answer as everywhere, from /v1/search's own jp-pois. The answer carries
+// its credits; where it fails, the search goes on without POIs.
 const NEAR_ZOOM = 12;
 const NEAR_ASK = 10;
 let lookingAt = null;
-async function nearby(q) {
-  const view = lookingAt;
-  if (!view) return { results: [] };
+async function nearby(q, view) {
   const { lat, lng } = view.center;
   const params = new URLSearchParams({ q, limit: String(NEAR_ASK), near: `${lat.toFixed(5)},${lng.toFixed(5)}` });
   if (lang()) params.set("lang", lang());
+  let body;
   try {
-    const body = await (await fetch(`${API}/v1/jp-pois?${params}`)).json();
-    const results = (body.results ?? []).filter((r) => r.lat != null && view.bounds.contains([r.lon, r.lat])).slice(0, 3);
-    return { results, attribution: body.attribution };
+    const res = await fetch(`${API}/v1/jp-pois?${params}`);
+    if (!res.ok) return { results: [] };
+    body = await res.json();
   } catch {
     return { results: [] };
   }
+  const all = (body.results ?? []).filter((r) => r.lat != null);
+  const inArea = (r) => view.bounds.contains([r.lon, r.lat]);
+  const results = [
+    ...all.filter(inArea).slice(0, 3).map((r) => ({ ...r, near: true })),
+    ...all.filter((r) => !inArea(r)).slice(0, 3),
+  ];
+  return { results, attribution: body.attribution };
 }
 
 function pinAt(lat, lon) {
@@ -263,17 +270,14 @@ function once(list) {
   return list.filter((r) => kept.includes(r));
 }
 
-function items(sections, near = []) {
+function items(sections) {
   const out = [];
   for (const r of sections["jp-postal"]?.results ?? []) out.push({ kind: "jp-postal", name: r.code, where: r.address, q: r.address.replace(/（.*$/, "") });
   for (const r of sections.places?.results ?? []) {
     const other = r.name_default && r.name_default !== r.name ? r.name_default : null;
     out.push({ kind: "places", name: r.name, where: [other, continentOf(r.segment)].filter(Boolean).join(" · ") || at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   }
-  // Those in the area looked at (nearby) before Japan's best; one found by
-  // both is shown once (once).
-  const pois = [...near.map((r) => ({ ...r, near: true })), ...(sections["jp-pois"]?.results ?? [])];
-  for (const r of pois) out.push({ kind: "jp-pois", near: r.near, category: r.category, name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
+  for (const r of sections["jp-pois"]?.results ?? []) out.push({ kind: "jp-pois", near: r.near, category: r.category, name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   const addresses = sections["jp-address"]?.results ?? [];
   const exact = addresses.filter((r) => r.match !== "fuzzy");
   for (const r of exact.length || out.length ? exact : addresses) {
@@ -298,7 +302,7 @@ function continentOf(segment) {
 // 君津市); a point it has no area for (the sea, Korea inside the box) keeps
 // what it had. Its credits join those shown, since its names are shown.
 const inJapan = (r) => r.lat >= 20 && r.lat <= 46 && r.lon >= 122 && r.lon <= 154;
-async function placeAreas(found, mine, sections, more = []) {
+async function placeAreas(found, mine, sections) {
   const asks = found.map(async (r, i) => {
     if (r.kind !== "places" || !inJapan(r)) return null;
     const body = await (await fetch(`${API}/v1/jp-reverse?lat=${r.lat}&lon=${r.lon}`)).json();
@@ -311,7 +315,7 @@ async function placeAreas(found, mine, sections, more = []) {
   });
   const reversed = (await Promise.all(asks.map((a) => a.catch(() => null)))).find(Boolean);
   if (reversed && mine === asked) {
-    credits([...[...new Set(found.map((r) => r.kind))].map((id) => sections[id]), ...more, reversed]);
+    credits([...[...new Set(found.map((r) => r.kind))].map((id) => sections[id]), reversed]);
   }
 }
 
@@ -326,22 +330,30 @@ async function search(q, { near: looksNear = true } = {}) {
     return;
   }
   try {
+    const view = looksNear ? lookingAt : null;
     const params = new URLSearchParams({ q, limit: "3" });
     if (lang()) params.set("lang", lang());
+    // Near the map, POIs are nearby's, and /v1/search is asked for the rest
+    // of what it asks by default (src/index.ts, SEARCH_DEFAULT; postal codes
+    // when q is digits, as it tells them).
+    if (view) {
+      const digits = /^[\d\s〒\-‐‑–—−ー－]+$/.test(q.normalize("NFKC"));
+      params.set("datasets", ["places", "jp-address", ...(digits ? ["jp-postal"] : [])].join(","));
+    }
     const [body, near] = await Promise.all([
       fetch(`${API}/v1/search?${params}`).then((res) => res.json()),
-      looksNear ? nearby(q) : { results: [] },
+      view ? nearby(q, view) : null,
     ]);
     if (mine !== asked) return;
-    const sections = body.sections ?? {};
-    const found = items(sections, near.results);
+    // nearby's answer in /v1/search's place, credits and all.
+    const sections = near ? { ...body.sections, "jp-pois": near } : body.sections ?? {};
+    const found = items(sections);
     render(found, t("Nothing found.", "見つかりませんでした。"));
     clearMap();
     showCandidates(found);
     // The credits of what is shown, as CC BY asks, not of every dataset asked.
-    const more = found.some((r) => r.near) ? [near] : [];
-    credits([...[...new Set(found.map((r) => r.kind))].map((id) => sections[id]), ...more]);
-    placeAreas(found, mine, sections, more);
+    credits([...new Set(found.map((r) => r.kind))].map((id) => sections[id]));
+    placeAreas(found, mine, sections);
   } catch {
     if (mine !== asked) return;
     render([], t("The search could not be reached.", "検索に接続できませんでした。"));

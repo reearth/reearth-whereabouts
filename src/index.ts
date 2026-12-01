@@ -614,6 +614,8 @@ function ask(dataset: DatasetDef, request: IncomingRequest, url: URL, env: Env):
 
 // What /v1/search asks when datasets= is not given: every collection a q
 // is typed into, the postal codes only when q is digits.
+// site/app.js names these itself, and tells digits the same way, when it
+// asks for POIs near the map apart (search, there); change them together.
 const SEARCH_DEFAULT = ["places", "jp-pois", "jp-address"];
 
 /**
