@@ -1,5 +1,7 @@
 # Re:Earth Whereabouts
 
+[![Re:Earth Whereabouts — open search for places and addresses](site/og-en.png)](https://whereabouts.reearth.land/)
+
 Open search for places and addresses, built from open data alone: place
 names of the world, and Japan's addresses, postal codes, points of interest
 and 町丁目. Each dataset is a set of [Mokuji](https://github.com/reearth/mokuji)
