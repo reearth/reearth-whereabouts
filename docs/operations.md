@@ -281,6 +281,7 @@ the push then deploys.
 
 The Worker needs the R2 bucket `reearth-places` (binding `reearth_places`), the
 Analytics Engine dataset `places_query_demand_1` (binding `query_demand`,
-created on the first write), and the custom domain `whereabouts.reearth.land`. The
-Cache API does not work on workers.dev, so the custom domain is the only
-route.
+created on the first write), and the custom domains `whereabouts.reearth.land`
+and `places.reearth.land`, the former name, kept for the links and scripts
+already out with it. The Cache API does not work on workers.dev, so the
+custom domains are the only routes.
