@@ -1,4 +1,5 @@
-// The landing page's live parts: the search box (/v1/search), the map
+// The landing page's live parts: the search box (/v1/search, and
+// /v1/jp-pois?near= where the visitor has brought the map), the map
 // (/v1/jp-reverse on a click), and the datasets and their sources, read from
 // the catalog (/v1/datasets) so the page lists what is served, not a copy.
 
@@ -46,6 +47,17 @@ if (window.maplibregl) {
     map.addLayer({ id: "area-line", type: "line", source: "area", paint: { "line-color": pin, "line-width": 2 } });
   });
   map.on("click", (e) => reverse(e.lngLat.lat, e.lngLat.lng));
+  // The area a visitor brought the map to themselves (a move with an
+  // originalEvent; the page's own flights have none), at NEAR_ZOOM or closer:
+  // a search looks there for POIs too (nearby). The page flying elsewhere
+  // (a search with nothing there, a result far off) leaves it.
+  map.on("moveend", (e) => {
+    if (e.originalEvent) {
+      lookingAt = map.getZoom() >= NEAR_ZOOM ? { bounds: map.getBounds(), center: map.getCenter() } : null;
+    } else if (lookingAt && !lookingAt.bounds.contains(map.getCenter())) {
+      lookingAt = null;
+    }
+  });
   // MapLibre opens a compact credit at first and folds it on the first drag;
   // on a phone it covers too much of the map for that, so it starts folded,
   // its (i) button opening it.
@@ -55,6 +67,31 @@ if (window.maplibregl) {
       credit?.removeAttribute("open");
       credit?.classList.remove("maplibregl-compact-show");
     });
+  }
+}
+
+// A search's POIs in the area looked at, besides Japan's best: スターバックス
+// over Shibuya is Shibuya's, while 富士山 is still the mountain. Only once
+// the visitor has brought the map in to a city or closer, so that the page
+// as it opens, and its examples, answer as everywhere. Near ranking keeps
+// famous POIs far off in the running, so NEAR_ASK are asked for and the
+// first 3 in the area kept. It answers with its credits (`attribution`),
+// shown with what it found.
+const NEAR_ZOOM = 12;
+const NEAR_ASK = 10;
+let lookingAt = null;
+async function nearby(q) {
+  const view = lookingAt;
+  if (!view) return { results: [] };
+  const { lat, lng } = view.center;
+  const params = new URLSearchParams({ q, limit: String(NEAR_ASK), near: `${lat.toFixed(5)},${lng.toFixed(5)}` });
+  if (lang()) params.set("lang", lang());
+  try {
+    const body = await (await fetch(`${API}/v1/jp-pois?${params}`)).json();
+    const results = (body.results ?? []).filter((r) => r.lat != null && view.bounds.contains([r.lon, r.lat])).slice(0, 3);
+    return { results, attribution: body.attribution };
+  } catch {
+    return { results: [] };
   }
 }
 
@@ -105,7 +142,9 @@ function showArea(geometry, bbox, mine) {
 // What a search found, a dot on the map for each, the map moved to show
 // them all; a dot clicked is its result clicked, and a result hovered or
 // focused marks its dot. The map moves only when the dots are others than
-// those shown, so that a word typed on that finds the same leaves it be.
+// those shown, so that a word typed on that finds the same leaves it be, and
+// only to those in the area looked at when there are some (nearby), so that
+// it stays there.
 let candidates = [];
 let shownPoints = "";
 function showCandidates(list) {
@@ -131,11 +170,17 @@ function showCandidates(list) {
   if (key === shownPoints) return;
   shownPoints = key;
   if (!points.length) return;
-  const lons = points.map(([r]) => r.lon);
-  const lats = points.map(([r]) => r.lat);
+  const near = points.filter(([r]) => r.near);
+  const fit = near.length ? near : points;
+  // Those in the area are where the visitor is looking already: the map
+  // moves only for one out of sight, and never draws back from them.
+  const view = map.getBounds();
+  if (near.length && near.every(([r]) => view.contains([r.lon, r.lat]))) return;
+  const lons = fit.map(([r]) => r.lon);
+  const lats = fit.map(([r]) => r.lat);
   map.fitBounds(
     [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-    { padding: 60, maxZoom: 14, duration: 600 },
+    { padding: 60, maxZoom: near.length ? Math.max(14, map.getZoom()) : 14, duration: 600 },
   );
 }
 
@@ -209,21 +254,26 @@ function once(list) {
   const rank = (r) => (r.kind === "jp-pois" ? 0 : 1);
   const kept = [];
   for (const r of [...list].sort((a, b) => rank(a) - rank(b))) {
+    // Those found near the map are told apart already: three セブン-イレブン
+    // a street apart are three shops.
     const twice = r.lat != null && r.kind !== "jp-address" &&
-      kept.some((k) => k.lat != null && k.kind !== "jp-address" && fold(k.name) === fold(r.name) && kmBetween(k, r) <= SAME_KM);
+      kept.some((k) => k.lat != null && k.kind !== "jp-address" && !(k.near && r.near) && fold(k.name) === fold(r.name) && kmBetween(k, r) <= SAME_KM);
     if (!twice) kept.push(r);
   }
   return list.filter((r) => kept.includes(r));
 }
 
-function items(sections) {
+function items(sections, near = []) {
   const out = [];
   for (const r of sections["jp-postal"]?.results ?? []) out.push({ kind: "jp-postal", name: r.code, where: r.address, q: r.address.replace(/（.*$/, "") });
   for (const r of sections.places?.results ?? []) {
     const other = r.name_default && r.name_default !== r.name ? r.name_default : null;
     out.push({ kind: "places", name: r.name, where: [other, continentOf(r.segment)].filter(Boolean).join(" · ") || at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   }
-  for (const r of sections["jp-pois"]?.results ?? []) out.push({ kind: "jp-pois", category: r.category, name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
+  // Those in the area looked at (nearby) before Japan's best; one found by
+  // both is shown once (once).
+  const pois = [...near.map((r) => ({ ...r, near: true })), ...(sections["jp-pois"]?.results ?? [])];
+  for (const r of pois) out.push({ kind: "jp-pois", near: r.near, category: r.category, name: r.name, where: r.city ?? at(r.lat, r.lon), lat: r.lat, lon: r.lon });
   const addresses = sections["jp-address"]?.results ?? [];
   const exact = addresses.filter((r) => r.match !== "fuzzy");
   for (const r of exact.length || out.length ? exact : addresses) {
@@ -248,7 +298,7 @@ function continentOf(segment) {
 // 君津市); a point it has no area for (the sea, Korea inside the box) keeps
 // what it had. Its credits join those shown, since its names are shown.
 const inJapan = (r) => r.lat >= 20 && r.lat <= 46 && r.lon >= 122 && r.lon <= 154;
-async function placeAreas(found, mine, sections) {
+async function placeAreas(found, mine, sections, more = []) {
   const asks = found.map(async (r, i) => {
     if (r.kind !== "places" || !inJapan(r)) return null;
     const body = await (await fetch(`${API}/v1/jp-reverse?lat=${r.lat}&lon=${r.lon}`)).json();
@@ -261,11 +311,13 @@ async function placeAreas(found, mine, sections) {
   });
   const reversed = (await Promise.all(asks.map((a) => a.catch(() => null)))).find(Boolean);
   if (reversed && mine === asked) {
-    credits([...[...new Set(found.map((r) => r.kind))].map((id) => sections[id]), reversed]);
+    credits([...[...new Set(found.map((r) => r.kind))].map((id) => sections[id]), ...more, reversed]);
   }
 }
 
-async function search(q) {
+// `near: false` for a query the page offers (the examples, the catalog's
+// "try", a postal code's address), which answers as everywhere.
+async function search(q, { near: looksNear = true } = {}) {
   const mine = ++asked;
   if (!q.trim()) {
     render([]);
@@ -276,17 +328,20 @@ async function search(q) {
   try {
     const params = new URLSearchParams({ q, limit: "3" });
     if (lang()) params.set("lang", lang());
-    const res = await fetch(`${API}/v1/search?${params}`);
-    const body = await res.json();
+    const [body, near] = await Promise.all([
+      fetch(`${API}/v1/search?${params}`).then((res) => res.json()),
+      looksNear ? nearby(q) : { results: [] },
+    ]);
     if (mine !== asked) return;
     const sections = body.sections ?? {};
-    const found = items(sections);
+    const found = items(sections, near.results);
     render(found, t("Nothing found.", "見つかりませんでした。"));
     clearMap();
     showCandidates(found);
     // The credits of what is shown, as CC BY asks, not of every dataset asked.
-    credits([...new Set(found.map((r) => r.kind))].map((id) => sections[id]));
-    placeAreas(found, mine, sections);
+    const more = found.some((r) => r.near) ? [near] : [];
+    credits([...[...new Set(found.map((r) => r.kind))].map((id) => sections[id]), ...more]);
+    placeAreas(found, mine, sections, more);
   } catch {
     if (mine !== asked) return;
     render([], t("The search could not be reached.", "検索に接続できませんでした。"));
@@ -343,7 +398,7 @@ $("examples").addEventListener("click", (e) => {
   if (!button) return;
   clearTimeout(timer);
   input.value = button.textContent;
-  search(input.value);
+  search(input.value, { near: false });
 });
 $("search").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -356,7 +411,7 @@ function choose(i) {
   if (!r) return;
   if (r.q) {
     input.value = r.q;
-    search(r.q);
+    search(r.q, { near: false });
     return;
   }
   for (const li of $("results").children) {
@@ -491,7 +546,7 @@ $("dataset-rows").addEventListener("click", (e) => {
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (example.q) {
     input.value = example.q;
-    search(example.q);
+    search(example.q, { near: false });
   } else if (example.point) {
     map?.flyTo({ center: [example.point[1], example.point[0]], zoom: 15, duration: 600 });
     reverse(...example.point);

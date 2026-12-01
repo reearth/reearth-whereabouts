@@ -21,7 +21,8 @@ explain; this page links there.
 
 ## Rules
 
-- **The search is real.** The box asks `/v1/search`, a click on the map asks
+- **The search is real.** The box asks `/v1/search` (and `/v1/jp-pois?near=`,
+  below), a click on the map asks
   `/v1/jp-reverse`, and the datasets and sources are read from
   `/v1/datasets`, so the page lists what is served. Nothing is a recording.
 - **One click to try, under the box** (`EXAMPLES`, as on Mokuji's page): one
@@ -31,10 +32,19 @@ explain; this page links there.
   its continent, from the file it was found in; places' answers name no
   country.
 - **What is found is on the map too:** a search's results with a point are
-  dots (`showCandidates`), the map moved to show them all, a dot clicked
+  dots (`showCandidates`), the map moved to show them all (or those near,
+  below), a dot clicked
   being its result chosen and a result hovered or focused growing its dot;
   a point clicked shows its 町丁目 as a polygon, the
   map coming in until it is large enough to see (`SMALLEST_PX`).
+- **A search looks where the map is, once the visitor has brought it there:**
+  after they move it themselves to a city or closer (`NEAR_ZOOM`), POIs in
+  the area they brought it to (`/v1/jp-pois?near=`) come before Japan's
+  best, which stay, so スターバックス over Shibuya is Shibuya's and 富士山
+  is still the mountain; shops of one name there are each shown. The map
+  stays there, moving only for one out of sight, and the page flying
+  elsewhere leaves the area. The page as it opens, its examples and the
+  catalog's "try" answer as everywhere.
 - **A place found twice is shown once** (`once`): a name within 2 km of a
   result of that name, a POI kept over a place; a POI that is a natural
   feature is labelled 自然, not 施設.
