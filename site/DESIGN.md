@@ -61,3 +61,9 @@ four together.
 
 `app.js` names the datasets by their catalog ids (`TRY`, `KIND`) and reads the fields of `/v1/search`'s answers; if
 `src/catalog.ts` or the answers change, change this too.
+
+The link preview (`og-en.png`, `og-ja.png`) and the repository's social
+preview are rendered from `brand/og.html` by `brand/render.sh`; the GitHub one
+is uploaded by hand in the repository's settings. The card copies this page's
+colours and type and shows `EXAMPLES` with their answers, so a change to
+either is a change to it too.

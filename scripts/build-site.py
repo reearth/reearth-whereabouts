@@ -38,6 +38,7 @@ JA = [
     ('<link rel="canonical" href="https://whereabouts.reearth.land/" />', '<link rel="canonical" href="https://whereabouts.reearth.land/ja/" />', 1),
     ('<meta property="og:url" content="https://whereabouts.reearth.land/" />', '<meta property="og:url" content="https://whereabouts.reearth.land/ja/" />', 1),
     ('<meta property="og:locale" content="en_US" />', '<meta property="og:locale" content="ja_JP" />', 1),
+    ('<meta property="og:image" content="https://whereabouts.reearth.land/og-en.png" />', '<meta property="og:image" content="https://whereabouts.reearth.land/og-ja.png" />', 1),
 ]
 
 

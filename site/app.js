@@ -237,6 +237,8 @@ async function reverse(lat, lon) {
 // Queries to try with one click, as Mokuji's page has: one of each kind of
 // answer (a place of the world, a POI, a natural feature, a postal code, an
 // address), the page's own language first.
+// site/brand/og.html, the link preview, shows these with their answers;
+// change it with them.
 const EXAMPLES = {
   en: ["Paris", "Tokyo Tower", "富士山", "100-0005", "東京都千代田区丸の内1-9-1"],
   ja: ["東京タワー", "富士山", "100-0005", "東京都千代田区丸の内1-9-1", "Paris"],
