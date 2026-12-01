@@ -103,7 +103,7 @@ await check("attribution, as text", "/attribution/jp-pois.txt", async (res) =>
   res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes("Credits / 出典") ? null : "no credits"
 );
 await check("nav bar", "/reearth-nav.js", async (res) =>
-  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('"places"') ? null : "no Places in it"
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('"whereabouts"') ? null : "no Whereabouts in it"
 );
 await check("autocomplete, planet", `/v1/autocomplete?q=tokyo&lang=en`, json((b) =>
   rows(b)[0]?.name === "Tokyo" ? null : `first result ${JSON.stringify(rows(b)[0]?.name)}`
