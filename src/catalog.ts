@@ -14,9 +14,9 @@ import type { ManifestSegment, SearchOptions } from "mokuji";
 import { credits, DatasetError, isManifest, isRecord, loadManifest, manifestDataset, messageOf, openListed, resolveKey } from "./dataset.ts";
 import type { ManifestDataset } from "./dataset.ts";
 import { current, keep } from "./read.ts";
-import { FUZZY } from "@reearth/places/jp";
-import type { ListedFile } from "@reearth/places/complete";
-import type { CatalogEntry, PlacesManifest } from "@reearth/places/open";
+import { FUZZY } from "@reearth/whereabouts/jp";
+import type { ListedFile } from "@reearth/whereabouts/complete";
+import type { CatalogEntry, WhereaboutsManifest } from "@reearth/whereabouts/open";
 import { licensesOf } from "./licenses.ts";
 import type { License } from "./licenses.ts";
 import type { Json } from "./index.ts";
@@ -101,8 +101,8 @@ interface JsonText {
 }
 
 const JSON_TTL_S = 60;
-const JSON_ORIGIN = "https://places.reearth.land/__json/";
-const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
+const JSON_ORIGIN = "https://whereabouts.reearth.land/__json/";
+const CATALOG_ORIGIN = "https://whereabouts.reearth.land/__datasets/";
 // What a catalog answer holds, in its cache key with the manifests' ETags:
 // bumped when a Worker answers with other fields, or the edge serves the
 // old shape for a day (2: about, sources, query, the fuzzy file's search;
@@ -211,7 +211,7 @@ export async function sha256sums(request: Request, env: Env, dir: string, cors: 
  * Every file a manifest names, with the role it plays (MANIFEST.md, and the
  * keys this repository's builds add beside `segments`), as /files URLs.
  */
-export function listedFiles(manifestKey: string, manifest: PlacesManifest): FileEntry[] {
+export function listedFiles(manifestKey: string, manifest: WhereaboutsManifest): FileEntry[] {
   const file = (
     role: FileRole,
     entry: ListedFile | ManifestSegment,
@@ -251,7 +251,7 @@ export const DATASETS: DatasetDef[] = [
     about_ja: "世界の地名：国、都市、町、山、湖、駅、名所",
     coverage: "world", sources: ["geonames"], updates: "by hand",
     updates_ja: "手動",
-    query: { method: "prefix", ranked: "by the payload's rank, exact matches first (@reearth/places complete)" },
+    query: { method: "prefix", ranked: "by the payload's rank, exact matches first (@reearth/whereabouts complete)" },
   },
   {
     id: "jp-pois", kind: "autocomplete", env: "JP_POIS_MANIFEST",
@@ -260,7 +260,7 @@ export const DATASETS: DatasetDef[] = [
     coverage: "JP", sources: ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "wikidata-geonames", "jp-mhlw-food"],
     updates: "weekly when a source changes (Overture's release, the permits' month, the pipeline)",
     updates_ja: "毎週、元データが変わったとき（Overture のリリース、営業許可の月次、パイプライン）",
-    query: { method: "prefix", ranked: "by the payload's rank, exact matches first, stations spread out (@reearth/places complete)", near: "the near file, keyed <geohash>:<name>" },
+    query: { method: "prefix", ranked: "by the payload's rank, exact matches first, stations spread out (@reearth/whereabouts complete)", near: "the near file, keyed <geohash>:<name>" },
   },
   {
     id: "jp-postal", kind: "postal", env: "JP_POSTAL_MANIFEST",
@@ -299,7 +299,7 @@ export const DATASETS: DatasetDef[] = [
  * documents. A place or POI is a document for its names and another for its
  * other names, so without a lock its count is null, not twice what it is.
  */
-async function countOf(env: Env, kind: Kind, key: string, manifest: PlacesManifest, dataset: ManifestDataset): Promise<number | null> {
+async function countOf(env: Env, kind: Kind, key: string, manifest: WhereaboutsManifest, dataset: ManifestDataset): Promise<number | null> {
   const folder = resolveKey(key, manifest.segments[0].path).split("/").slice(0, -1).join("/");
   const lock = await readJson(env, `${folder ? `${folder}/` : ""}sources.lock.json`);
   let kept: unknown = null;
@@ -315,7 +315,7 @@ async function countOf(env: Env, kind: Kind, key: string, manifest: PlacesManife
 }
 
 /** The date the served build was made, as its manifest records it. */
-function builtOf(manifest: PlacesManifest & { pois_inputs?: unknown; build_inputs?: unknown }): string | null {
+function builtOf(manifest: WhereaboutsManifest & { pois_inputs?: unknown; build_inputs?: unknown }): string | null {
   const inputs = manifest.pois_inputs ?? manifest.build_inputs;
   return isRecord(inputs) && typeof inputs.label === "string" ? inputs.label : null;
 }

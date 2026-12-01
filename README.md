@@ -1,11 +1,11 @@
-# Re:Earth Places
+# Re:Earth Whereabouts
 
 Open search for places and addresses, built from open data alone: place
 names of the world, and Japan's addresses, postal codes, points of interest
 and 町丁目. Each dataset is a set of [Mokuji](https://github.com/reearth/mokuji)
 files, published as they are: ask them through the free API, read them from
 a browser with range requests, or download them and search offline.
-<https://places.reearth.land>
+<https://whereabouts.reearth.land>
 
 ## Datasets at a glance
 
@@ -13,7 +13,7 @@ Each is a collection of mokuji files under one manifest in the bucket
 ([Data](docs/operations.md#data)), described by [`/v1/datasets`](docs/api.md#get-v1datasets) and
 answered at `/v1/<dataset>`. The files are the product: a page or an app
 can read them itself, over range requests or from a copy on disk, with
-[`@reearth/places`](packages/places), and the endpoints are that same
+[`@reearth/whereabouts`](packages/whereabouts), and the endpoints are that same
 library run in the Worker.
 
 | Dataset | Endpoint | Answers | Built from | Updated |
@@ -35,10 +35,10 @@ Free, with no key or sign-up. Each dataset answers at its own endpoint, and
 `/v1/search` asks several at once, a section each:
 
 ```sh
-curl -G https://places.reearth.land/v1/search --data-urlencode "q=東京タワー"
-curl -G https://places.reearth.land/v1/jp-address --data-urlencode "q=東京都千代田区丸の内1-9-1"
-curl "https://places.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
-curl -G https://places.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区" -d geometry=geojson
+curl -G https://whereabouts.reearth.land/v1/search --data-urlencode "q=東京タワー"
+curl -G https://whereabouts.reearth.land/v1/jp-address --data-urlencode "q=東京都千代田区丸の内1-9-1"
+curl "https://whereabouts.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
+curl -G https://whereabouts.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区" -d geometry=geojson
 ```
 
 | Endpoint | What it answers |
@@ -63,7 +63,7 @@ reads them over range requests, fetching only the parts a query needs:
 ```js
 import { MokujiIndex, lookupPrefix } from "mokuji";
 
-const base = "https://places.reearth.land";
+const base = "https://whereabouts.reearth.land";
 const { datasets } = await (await fetch(`${base}/v1/datasets`)).json();
 const address = datasets.find((d) => d.id === "jp-address");
 const town = await MokujiIndex.open(base + address.files.find((f) => f.role === "segment").url);
@@ -72,7 +72,7 @@ await lookupPrefix(town, q, 5, [q]);   // 丸の内1丁目, 2丁目, 3丁目
 ```
 
 Each dataset's `query` in the catalog says how its files are asked.
-[`packages/places`](packages/places) (`@reearth/places`, in this repository)
+[`packages/whereabouts`](packages/whereabouts) (`@reearth/whereabouts`, in this repository)
 asks them as the API does, and is what the Worker runs.
 
 ## Offline
@@ -81,35 +81,35 @@ Every collection can be downloaded and searched with no server and no
 network:
 
 ```sh
-curl -fsSL https://places.reearth.land/download.sh | sh -s -- jp-address jp-postal   # or: all (about 2 GB)
+curl -fsSL https://whereabouts.reearth.land/download.sh | sh -s -- jp-address jp-postal   # or: all (about 2 GB)
 ```
 
 `download.sh` (`scripts/download.sh`) needs only curl and `sha256sum` or
 `shasum`. It saves each collection's manifest and files under
-`places-data/<id>/` as the bucket lays them out, checks each against
+`whereabouts-data/<id>/` as the bucket lays them out, checks each against
 [`SHA256SUMS`](docs/api.md#get-filesidsha256sums) before it replaces what was there,
 and writes each one's credits beside it (`ATTRIBUTION.txt`, from
-`/attribution/<id>.txt`) and `places-data/catalog.json`. Run again, it fetches only what
+`/attribution/<id>.txt`) and `whereabouts-data/catalog.json`. Run again, it fetches only what
 changed and removes the builds no longer served. How long a build is kept
 here and how to tell a new one has been published, for a copy kept up to
 date, are in [Keeping a copy](docs/api.md#keeping-a-copy). Without the script, the
 same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
 SHA256SUMS`. The copy is asked as the files online are, with mokuji and
-each collection's `query`, with mokuji's libraries, or with `@reearth/places`:
+each collection's `query`, with mokuji's libraries, or with `@reearth/whereabouts`:
 
 ```js
 import { openAsBlob } from "node:fs";
-import { connect } from "@reearth/places";
+import { connect } from "@reearth/whereabouts";
 
-const places = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
-await places.address("東京都千代田区丸の内1-9-1");   // the town, from disk
+const whereabouts = await connect("whereabouts-data", { read: (p) => openAsBlob(`whereabouts-data/${p}`) });
+await whereabouts.address("東京都千代田区丸の内1-9-1");   // the town, from disk
 ```
 
 ## Credits
 
 Each dataset is under its sources' licenses, and every one may be used
 freely, commercially too, with its credits shown:
-[/attribution](https://places.reearth.land/attribution) lists them, and
+[/attribution](https://whereabouts.reearth.land/attribution) lists them, and
 `/attribution/<id>.txt` gives a dataset's as text.
 
 ## Development
@@ -117,7 +117,7 @@ freely, commercially too, with its credits shown:
 ```sh
 pnpm install
 pnpm test        # the Worker in the Workers runtime, against test/fixtures
-pnpm typecheck   # the Worker, packages/places and the scripts
+pnpm typecheck   # the Worker, packages/whereabouts and the scripts
 pnpm dev         # the site and the Worker on localhost
 ```
 

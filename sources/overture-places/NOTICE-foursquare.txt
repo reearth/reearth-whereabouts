@@ -20,9 +20,9 @@ See the License for the specific language governing permissions and limitations 
 
 ---
 
-Changes made by Re:Earth Places: Foursquare's records reach Re:Earth Places
+Changes made by Re:Earth Whereabouts: Foursquare's records reach Re:Earth Whereabouts
 through Overture Maps Places, which transformed them to the Overture schema
-(changed 2026-03-18, as Overture states). Re:Earth Places selects the records
+(changed 2026-03-18, as Overture states). Re:Earth Whereabouts selects the records
 in Japan, drops those with a confidence below 0.3 and some categories, keeps
 one of the records with the same name within about 100 m, and builds a
 search index of their names, positions, categories and cities

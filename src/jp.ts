@@ -3,7 +3,7 @@
 //
 // Each reads the files its manifest names (JP_POSTAL_MANIFEST,
 // JP_ADDRESS_MANIFEST, JP_REVERSE_MANIFEST) through the chunk cache, and asks
-// them as @reearth/places does (packages/places/src/jp.ts), which a page or
+// them as @reearth/whereabouts does (packages/whereabouts/src/jp.ts), which a page or
 // an app can also do itself, with the same files. What is here is the HTTP:
 // what was typed, checked; the credits; and the cache headers.
 
@@ -11,10 +11,10 @@ import type { MokujiIndex } from "mokuji";
 import { credits, DatasetError, loadManifest, manifestDataset, openListed } from "./dataset.ts";
 import type { ManifestDataset } from "./dataset.ts";
 import { current, serverTiming } from "./read.ts";
-import { address, postal, reverse, reverseArea } from "@reearth/places/jp";
-import type { AddressOrder, AddressResult, AreaAnswer, GeometryOption, PostalResult, Refused, ReverseAnswer } from "@reearth/places/jp";
-import { withFile } from "@reearth/places/open";
-import type { Credits } from "@reearth/places/open";
+import { address, postal, reverse, reverseArea } from "@reearth/whereabouts/jp";
+import type { AddressOrder, AddressResult, AreaAnswer, GeometryOption, PostalResult, Refused, ReverseAnswer } from "@reearth/whereabouts/jp";
+import { withFile } from "@reearth/whereabouts/open";
+import type { Credits } from "@reearth/whereabouts/open";
 import type { Json } from "./index.ts";
 
 /** q and limit, as /v1/jp-postal and /v1/jp-address take them, and
@@ -118,7 +118,7 @@ function body<R>(
 }
 
 /** GET /v1/jp-postal?q=&limit=: a postal code to its addresses, or an
- * address to its postal codes (@reearth/places postal). */
+ * address to its postal codes (@reearth/whereabouts postal). */
 export async function jpPostal(url: URL, env: Env, json: Json): Promise<Response> {
   const input = parseJp(url.searchParams);
   if ("error" in input) return json({ error: input.error }, 400);
@@ -131,7 +131,7 @@ export async function jpPostal(url: URL, env: Env, json: Json): Promise<Response
 
 /** GET /v1/jp-address?q=&limit=: the towns (町字) and municipalities an
  * address begins, or that begin it, failing both the towns most like it
- * (@reearth/places address). */
+ * (@reearth/whereabouts address). */
 export async function jpAddress(url: URL, env: Env, json: Json): Promise<Response> {
   const input = parseJp(url.searchParams);
   if ("error" in input) return json({ error: input.error }, 400);
@@ -184,8 +184,8 @@ export function parseReverse(params: URLSearchParams): ReverseInput | Refused {
 }
 
 /** GET /v1/jp-reverse?lat=&lon=&geometry=: the 町丁目 holding a point
- * (@reearth/places reverse); with address= or area_code= instead, the
- * polygons of an address or a code (@reearth/places reverseArea). */
+ * (@reearth/whereabouts reverse); with address= or area_code= instead, the
+ * polygons of an address or a code (@reearth/whereabouts reverseArea). */
 export async function jpReverse(url: URL, env: Env, json: Json): Promise<Response> {
   const input = parseReverse(url.searchParams);
   if ("error" in input) return json({ error: input.error }, 400);

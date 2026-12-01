@@ -67,7 +67,7 @@ We found no statement by 厚生労働省 on the point, for or against.
 
 `source.json`'s credit follows part 2's example and names who edited it:
 「食品衛生申請等システム」（厚生労働省）（https://i2fas.mhlw.go.jp/faspub/IO_S011001.do）を
-加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）. A POI index carries it
+加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）. A POI index carries it
 for the records it returns that come from here (`w`).
 
 ### Personal information

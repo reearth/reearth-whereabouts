@@ -1,5 +1,5 @@
 {
-  "name": "reearth-places",
+  "name": "reearth-whereabouts",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,7 +28,7 @@
   },
   "packageManager": "pnpm@10.5.0",
   "dependencies": {
-    "@reearth/places": "workspace:*",
+    "@reearth/whereabouts": "workspace:*",
     "mokuji": "0.3.0"
   }
 }

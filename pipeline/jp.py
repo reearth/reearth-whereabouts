@@ -29,7 +29,7 @@ are byte for byte the same from the same tables):
   counts and its KEY_CODE as a key added), `--tokenizer space-split
   --no-freqs --no-doc-lengths --docs-per-payload-block 32` with the geohash
   precisions, the geometry's encoding and the payload's fields in its
-  metadata, as the Worker reads them (packages/places/src/jp.ts); and
+  metadata, as the Worker reads them (packages/whereabouts/src/jp.ts); and
   municipalities.py's municipalities and prefectures, the union of their
   areas, as municipality.mokuji, which the manifest lists under
   jp_reverse_municipalities.
@@ -135,7 +135,7 @@ def link(work):
 
 
 # What towns.py writes a town's payload as, which the reader takes the parts
-# of by name (packages/places/src/jp.ts).
+# of by name (packages/whereabouts/src/jp.ts).
 TOWN_PAYLOAD = "point|level|municipality_code|area_codes|bbox|population,households"
 
 

@@ -124,7 +124,7 @@ that tier, and one warm run from anywhere fills it. Reading chunks that way
 instead of through the R2 binding needs:
 
 1. A custom domain on the bucket (R2 → Settings → Public access → Custom
-   Domains, e.g. `data.places.reearth.land`), which makes every object in it
+   Domains, e.g. `data.whereabouts.reearth.land`), which makes every object in it
    publicly readable there. The files are CC BY and `/files` serves them
    already, but the manifests and `sources.lock.json` become public too.
 2. Chunks as whole objects. On a cacheable miss Cloudflare drops a request's

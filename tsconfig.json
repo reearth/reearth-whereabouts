@@ -1,10 +1,10 @@
 {
-  // The Worker (src/), the relay (relay/), the package it reads with (packages/places), and their
+  // The Worker (src/), the relay (relay/), the package it reads with (packages/whereabouts), and their
   // tests, against the Workers runtime (worker-configuration.d.ts, written by
   // `wrangler types`; run it again after changing wrangler.jsonc).
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-pool-workers/types"]
   },
-  "include": ["src", "relay", "packages/places/src", "test", "vitest.config.ts", "worker-configuration.d.ts"]
+  "include": ["src", "relay", "packages/whereabouts/src", "test", "vitest.config.ts", "worker-configuration.d.ts"]
 }

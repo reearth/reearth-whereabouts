@@ -2,7 +2,7 @@
 set (relay/): the Address Base Registry refuses requests from outside Japan,
 and GitHub's runners are not in Japan.
 
-    JP_RELAY=https://places-fetch-jp.<account>.workers.dev
+    JP_RELAY=https://whereabouts-fetch-jp.<account>.workers.dev
     JP_RELAY_TOKEN=...   (the relay's RELAY_TOKEN)
 
 Unset, every request goes to the source itself, as from Japan.
@@ -17,7 +17,7 @@ import urllib.request
 HOSTS = {"data.address-br.digital.go.jp", "www.digital.go.jp", "www.e-stat.go.jp"}
 
 
-def request(url, method="GET", user_agent="reearth-places fetch"):
+def request(url, method="GET", user_agent="reearth-whereabouts fetch"):
     """A urllib Request for url: to the relay when JP_RELAY is set and it
     relays url's host, otherwise to url."""
     relay = os.environ.get("JP_RELAY", "").rstrip("/")

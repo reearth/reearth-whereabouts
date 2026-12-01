@@ -44,7 +44,7 @@ BOXES = {"JP": (122.5, 20.0, 154.5, 46.0)}
 # POI update of 2026-11-24, a few minutes after publish.py had read it):
 # requests say what they are, and a 429 or 5xx is tried again after the wait
 # the server asks for (Retry-After), or a growing one.
-USER_AGENT = "reearth-places update (https://github.com/reearth/reearth-places)"
+USER_AGENT = "reearth-whereabouts update (https://github.com/reearth/reearth-whereabouts)"
 RETRIES = 5
 
 

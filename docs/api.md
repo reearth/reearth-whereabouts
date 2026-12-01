@@ -1,6 +1,6 @@
 # API
 
-Every endpoint of Re:Earth Places, what it takes and how it answers, and how
+Every endpoint of Re:Earth Whereabouts, what it takes and how it answers, and how
 results are ranked. The overview and the three ways to use the data are in
 the [README](../README.md); how the Worker reads the files is in
 [internals.md](internals.md).
@@ -177,7 +177,7 @@ prefix is itself a term.
 
 `prefer=JP` ranks places in Japan higher without leaving anything out: a
 place there counts as three times its rank (`PREFER_BOOST` in
-`packages/places/src/complete.ts`), and the place that would come first without the
+`packages/whereabouts/src/complete.ts`), and the place that would come first without the
 preference stays among the first three (`PREFER_KEEP`). Exact matches and
 the airport a code names keep their rules, compared on the boosted rank.
 `パリ` preferring Japan is still Paris; `to` is Tokyo, its airport, then
@@ -481,7 +481,7 @@ matches in Japan.
   at the coarse level and 300 m at the fine one, which has the nearest
   branches of a chain whose coarse cell has hundreds.
 - Every candidate scores its rank times `1 / (1 + d / 1 km)`, and never less
-  than `0.1 / (1 + d / 1,000 km)` (`nearWeight` in `packages/places/src/complete.ts`): a chain
+  than `0.1 / (1 + d / 1,000 km)` (`nearWeight` in `packages/whereabouts/src/complete.ts`): a chain
   store 500 m away (1,240 × 0.67) outranks a station 3 km away (1,700 × 0.25),
   and a famous place far away keeps about a tenth of its rank, so it still
   comes first when nothing near has its name (`東京タワ` from Osaka is
@@ -634,7 +634,7 @@ with an empty 400 before the Worker sees it, and curl sends it as typed
 unless told to encode it.
 
 ```sh
-curl -G https://places.reearth.land/v1/jp-address \
+curl -G https://whereabouts.reearth.land/v1/jp-address \
   --data-urlencode "q=東京都千代田区丸の内1-9-1"
 ```
 
@@ -648,7 +648,7 @@ curl -G https://places.reearth.land/v1/jp-address \
       "area_codes": ["13101001001"], "bbox": [139.76025, 35.67722, 139.77065, 35.68572],
       "population": 10, "households": 10, "match": "within" }
   ],
-  "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）; 「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Placesが作成, 政府標準利用規約（第2.0版）"],
+  "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）; 「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Whereaboutsが作成, 政府標準利用規約（第2.0版）"],
   "license": ["LicenseRef-JP-PDL-1.0 AND LicenseRef-JP-GSToU-2.0"],
   "dataset": { "name": "jp-address/manifest.json", "version": "2" },
   "cost": { "range_reads": 7 }
@@ -755,7 +755,7 @@ The payload is `lon,lat|level|municipality_code|area_codes|bbox|population,house
 `sources/jp-estat-boundaries/towns.py` from the links `link.py` makes,
 which `pipeline/jp.py address` makes again from every registry it builds
 from. A build before it has the point alone (`lon,lat`, as `ints:6`), and
-its results have none of these fields; `@reearth/places` reads both.
+its results have none of these fields; `@reearth/whereabouts` reads both.
 
 ## `GET /v1/jp-reverse?lat=&lon=&geometry=`
 
@@ -781,7 +781,7 @@ municipality or a prefecture ([By address or code](#by-address-or-code)).
       "bbox": [139.74332, 35.65301, 139.75036, 35.65982] }
   ],
   "candidates": 3,
-  "attribution": ["「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Placesが作成, 政府標準利用規約（第2.0版）; 「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
+  "attribution": ["「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Whereaboutsが作成, 政府標準利用規約（第2.0版）; 「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）"],
   "license": ["LicenseRef-JP-GSToU-2.0 AND LicenseRef-JP-PDL-1.0"],
   "dataset": { "name": "jp-reverse/manifest.json", "version": "2" },
   "cost": { "range_reads": 4 }
@@ -823,7 +823,7 @@ polygon, `[west, south, east, north]`. `results` is empty when no 町丁目
 holds the point: at sea, in the 351 lakes and bays the census draws apart,
 or outside Japan.
 
-The file is built by `pipeline/jp.py reverse` (read by `packages/places/src/jp.ts`): each polygon is
+The file is built by `pipeline/jp.py reverse` (read by `packages/whereabouts/src/jp.ts`): each polygon is
 covered by geohash cells, coarse inside it and fine along its boundary, and
 those cells are its terms. A cell's prefixes are the cells holding it, so
 the point's cells at the precisions the file declares (5, 6 and 7, from 4.9
@@ -841,7 +841,7 @@ point is in the polygon when it is inside an odd number of them. The census
 does not say which ring is a hole, so a GeoJSON polygon made of them, which
 reads its first ring as the outline and the rest as holes, is right for a
 町丁目 of one ring and may not be for one of several. `geometry=geojson`
-gives the polygon told apart instead (`geojsonOf` in `@reearth/places`): a
+gives the polygon told apart instead (`geojsonOf` in `@reearth/whereabouts`): a
 ring inside an even number of others is an outline, one inside an odd
 number a hole of the smallest that holds it, as even-odd means for rings
 that do not cross; each outline with its holes is a polygon, outlines
@@ -862,7 +862,7 @@ municipality or prefecture:
 | `limit` | Optional. 1 to 200, default 50: the most results given |
 
 ```sh
-curl -G https://places.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区宇田川町" -d geometry=geojson
+curl -G https://whereabouts.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区宇田川町" -d geometry=geojson
 ```
 
 ```json
@@ -973,7 +973,7 @@ URLs, and the credits the files carry.
       "manifest": "/files/jp-address/manifest.json",
       "generation": 2,
       "tokenizer": "ja-address",
-      "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
+      "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）"],
       "license": ["LicenseRef-JP-PDL-1.0"],
       "files": [
         { "role": "segment", "countries": ["JP"], "url": "/files/jp-address/2026-11-20/town.mokuji",
@@ -1034,7 +1034,7 @@ not for good.
 ## `GET /attribution`
 
 Each dataset's credits and licenses, as a page: what to show where a
-dataset is used, and what a short credit links to (`Re:Earth Places`, linked
+dataset is used, and what a short credit links to (`Re:Earth Whereabouts`, linked
 here, where there is no room for the rest). `/ja/attribution` is the same in
 Japanese, and `/attribution/<id>.txt` a dataset's credits as text, which
 `download.sh` saves with the files. It is made from the catalog (`src/attribution.ts`), so every dataset
@@ -1052,15 +1052,15 @@ fetched again. `text/plain`, cached for a minute, as the manifest is.
 
 ```sh
 mkdir jp-postal && cd jp-postal
-curl -fsSO https://places.reearth.land/files/jp-postal/SHA256SUMS
-while read -r sum path; do curl -fsS --create-dirs -o "$path" "https://places.reearth.land/files/jp-postal/$path"; done < SHA256SUMS
+curl -fsSO https://whereabouts.reearth.land/files/jp-postal/SHA256SUMS
+while read -r sum path; do curl -fsS --create-dirs -o "$path" "https://whereabouts.reearth.land/files/jp-postal/$path"; done < SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
 ```js
 import { MokujiCollection, MokujiIndex } from "mokuji";
 
-const base = "https://places.reearth.land";
+const base = "https://whereabouts.reearth.land";
 const { datasets } = await (await fetch(`${base}/v1/datasets`)).json();
 const address = datasets.find((d) => d.id === "jp-address");
 const town = await MokujiIndex.open(base + address.files.find((f) => f.role === "segment").url);
@@ -1106,7 +1106,7 @@ current:
 - **A file that holds more.** When a build's payload changes (jp-address's
   census areas, below), its section here says so before the build is
   published, and the file's metadata says how it is laid out;
-  `@reearth/places` reads the builds before it as it did.
+  `@reearth/whereabouts` reads the builds before it as it did.
 - **Credits.** `download.sh` writes each collection's `ATTRIBUTION.txt`;
   they are shown where the copy is used, as they are for the API.
 

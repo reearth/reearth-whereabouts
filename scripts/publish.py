@@ -89,7 +89,7 @@ def get(url):
     """A page's text. A 429 or 5xx is tried again after the wait asked
     (Retry-After), or a growing one, as sources/overture-places/fetch.py does:
     Overture's catalog answered 429 on 2026-11-24."""
-    req = urllib.request.Request(url, headers={"User-Agent": "reearth-places update"})
+    req = urllib.request.Request(url, headers={"User-Agent": "reearth-whereabouts update"})
     for attempt in range(5):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
@@ -125,7 +125,7 @@ JP_CODE = ["pipeline/jp.py", "pipeline/mokuji.py", "pipeline/tools.json"]
 def modified(url):
     """The day a published file was last changed, by its Last-Modified
     (through the relay for the registry, when JP_RELAY is set)."""
-    req = relay.request(url, method="HEAD", user_agent="reearth-places update")
+    req = relay.request(url, method="HEAD", user_agent="reearth-whereabouts update")
     try:
         r = urllib.request.urlopen(req, timeout=60)
     except urllib.error.HTTPError as e:

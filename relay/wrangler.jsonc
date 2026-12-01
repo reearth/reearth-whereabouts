@@ -5,7 +5,7 @@
   // "blocked from your country"). The updates run on GitHub's runners, which
   // are not in Japan; they fetch through here (pipeline/relay.py). Deployed
   // with the Worker (deploy.yml); it has no routes but its workers.dev name.
-  "name": "places-fetch-jp",
+  "name": "whereabouts-fetch-jp",
   "main": "index.ts",
   "compatibility_date": "2026-09-01",
   "account_id": "6bec0134af3a47eff814c2581f42993f",

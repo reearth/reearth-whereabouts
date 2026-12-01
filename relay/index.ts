@@ -41,7 +41,7 @@ export default {
         upstream = await fetch(target, {
           method: request.method,
           redirect: "manual",
-          headers: { "User-Agent": request.headers.get("user-agent") ?? "reearth-places relay" },
+          headers: { "User-Agent": request.headers.get("user-agent") ?? "reearth-whereabouts relay" },
         });
         const location = upstream.headers.get("location");
         if (upstream.status < 300 || upstream.status >= 400 || !location) break;

@@ -15,7 +15,7 @@ Opened from localhost, the page asks production's API.
 ## What it is for
 
 Someone who needs to search places or addresses leaves knowing they can use
-Places three ways, all free: the API, the files read from a browser, or a
+Whereabouts three ways, all free: the API, the files read from a browser, or a
 copy downloaded and searched offline. The format itself is Mokuji's to
 explain; this page links there.
 
@@ -41,7 +41,7 @@ explain; this page links there.
 - **Both languages are in the page,** in `lang="en"` and `lang="ja"` pairs,
   and the address decides which is shown, as on Mokuji's site: `/` sends on
   to `/ja/` a browser that prefers Japanese, unless its visitor chose English
-  (`places-lang` in localStorage); `/ja/` is always Japanese. What a crawler
+  (`whereabouts-lang` in localStorage); `/ja/` is always Japanese. What a crawler
   reads without running the page is replaced for `/ja/` by `build-site.py`.
   The catalog gives its text in both (`about_ja`, `updates_ja`, and the
   licenses' `name_ja`).

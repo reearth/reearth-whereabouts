@@ -3,13 +3,13 @@ import { env as workerEnv } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.ts";
 import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.ts";
-import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/places/complete";
-import { cellSize, cellsAround, encode } from "@reearth/places/geohash";
+import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/whereabouts/complete";
+import { cellSize, cellsAround, encode } from "@reearth/whereabouts/geohash";
 import { DATASETS } from "../src/catalog.ts";
 import { recordDemand, recordedPrefix } from "../src/demand.ts";
 import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
-import { chomeReading, postalDigits } from "@reearth/places/jp";
-import type { Dataset } from "@reearth/places/complete";
+import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
+import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
 
 // An answer as the tests read it: field by field, as a client would, each
@@ -77,7 +77,7 @@ const request = (url: string, init?: RequestInit<IncomingRequestCfProperties>) =
 
 async function call(path: string, init?: RequestInit<IncomingRequestCfProperties>) {
   const ctx = createExecutionContext();
-  const res = await worker.fetch(request(`https://places.test${path}`, init), env, ctx);
+  const res = await worker.fetch(request(`https://whereabouts.test${path}`, init), env, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
   return res;
@@ -260,7 +260,7 @@ describe("a file rewritten under its key", () => {
   };
   const ask = async (q: string) => {
     const ctx = createExecutionContext();
-    const req = request(`https://places.test/v1/autocomplete?q=${q}&limit=1`, NO_CACHE);
+    const req = request(`https://whereabouts.test/v1/autocomplete?q=${q}&limit=1`, NO_CACHE);
     const res = await worker.fetch(req, envWith({ PLACES_MANIFEST: KEY }), ctx);
     await waitOnExecutionContext(ctx);
     return (await res.json<Answer>()).results.map((r: Answer) => r.name);
@@ -277,7 +277,7 @@ describe("a file rewritten under its key", () => {
     await env.reearth_places.put(KEY, manifestOf("west.mokuji"));
     // As once the manifest's minute is up: a new isolate, the edge's copy gone.
     forgetIsolate();
-    await caches.default.delete(`https://places.reearth.land/__manifest/${encodeURIComponent(KEY)}`);
+    await caches.default.delete(`https://whereabouts.reearth.land/__manifest/${encodeURIComponent(KEY)}`);
     expect(await ask("London")).toEqual(["London"]);
     expect(await ask("Narita")).toEqual([]);
   });
@@ -290,7 +290,7 @@ describe("a file rewritten under its key", () => {
     await env.reearth_places.put(key, manifestOf("west.mokuji").replace("one.mokuji", "two.mokuji"));
     const once = async () => {
       const ctx = createExecutionContext();
-      const req = request("https://places.test/v1/autocomplete?q=London&limit=1", NO_CACHE);
+      const req = request("https://whereabouts.test/v1/autocomplete?q=London&limit=1", NO_CACHE);
       const res = await worker.fetch(req, envWith({ PLACES_MANIFEST: key }), ctx);
       await waitOnExecutionContext(ctx);
       return res;
@@ -340,7 +340,7 @@ describe("/v1/<dataset> and /v1/search", () => {
   it("records one demand point for a collection listed five times", async () => {
     const points: unknown[] = [];
     const ctx = createExecutionContext();
-    const res = await worker.fetch(request("https://places.test/v1/search?q=na&datasets=places,places,places,places,places"), envWith({
+    const res = await worker.fetch(request("https://whereabouts.test/v1/search?q=na&datasets=places,places,places,places,places"), envWith({
       query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) },
     }), ctx);
     await waitOnExecutionContext(ctx);
@@ -374,7 +374,7 @@ describe("/attribution", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
     const text = await res.text();
-    expect(text).toMatch(/^Re:Earth Places — places\n/);
+    expect(text).toMatch(/^Re:Earth Whereabouts — places\n/);
     expect(text).toContain("CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/");
     expect(text).toContain("  GeoNames (geonames.org), CC BY 4.0");
     expect((await call("/attribution/none.txt")).status).toBe(404);
@@ -868,7 +868,7 @@ describe("answer cache", () => {
   async function counted(path: string, init?: RequestInit<IncomingRequestCfProperties>) {
     const points: Answer[] = [];
     const ctx = createExecutionContext();
-    const res = await worker.fetch(request(`https://places.test${path}`, init), envWith({
+    const res = await worker.fetch(request(`https://whereabouts.test${path}`, init), envWith({
       query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) },
     }), ctx);
     await waitOnExecutionContext(ctx);
@@ -1134,7 +1134,7 @@ describe("helpers", () => {
   it("records a demand point with only the capped prefix, and nothing about who asked", () => {
     const points: Answer[] = [];
     const fake = { query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) } };
-    const request = new Request<unknown, IncomingRequestCfProperties>("https://places.test/", { headers: { "User-Agent": "ua", "CF-Connecting-IP": "192.0.2.1" } });
+    const request = new Request<unknown, IncomingRequestCfProperties>("https://whereabouts.test/", { headers: { "User-Agent": "ua", "CF-Connecting-IP": "192.0.2.1" } });
     const stats = { ...newStats(), reads: 3, hits: 2, misses: 1, r2ms: 150 };
     recordDemand(fake, request, {
       dataset: "v0/manifest.json", version: "8", normalized: "x".repeat(50), countries: ["GB", "JP"],
@@ -1314,7 +1314,7 @@ describe("/v1/jp-reverse", () => {
   });
 
   it("writes a 郡 as the registry does, and the census's names where the registry has none", async () => {
-    const { reverseResult } = await import("@reearth/places/jp");
+    const { reverseResult } = await import("@reearth/whereabouts/jp");
     const { jaAddress } = await import("mokuji");
     const fields = ["KEY_CODE", "PREF_NAME", "MUNICIPALITY", "S_NAME", "LINKED_ADDRESS"];
     const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json<Answer>();
@@ -1437,7 +1437,7 @@ describe("geojsonOf", () => {
   };
 
   it("tells an outline's holes from its islands, and turns each the way GeoJSON has it", async () => {
-    const { geojsonOf, bboxOf } = await import("@reearth/places/jp");
+    const { geojsonOf, bboxOf } = await import("@reearth/whereabouts/jp");
     // A field (0..10) with a pond (2..8), an island in the pond (4..6), and
     // a second field apart (20..22), given in no order and turned every way.
     const island = square(4, 4, 2, true);
@@ -1462,7 +1462,7 @@ describe("geojsonOf", () => {
   });
 
   it("reads two areas that touch at a corner as two outlines, and one ring as a Polygon", async () => {
-    const { geojsonOf } = await import("@reearth/places/jp");
+    const { geojsonOf } = await import("@reearth/whereabouts/jp");
     const g = geojsonOf([square(0, 0, 1), square(1, 1, 1)]);
     expect(g.type).toBe("MultiPolygon");
     const one = geojsonOf([square(0, 0, 1, true)]);

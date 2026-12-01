@@ -1,6 +1,6 @@
 // How well POI completion finds what is near, and what it costs: for every
 // (place, typed prefix) pair of a test set, the answer three ways, from files
-// on disk, the way /v1/autocomplete answers them (packages/places/src/complete.ts):
+// on disk, the way /v1/autocomplete answers them (packages/whereabouts/src/complete.ts):
 //
 //   none   no point given: the nationwide first ten, as before near=
 //   A      the nationwide first --a-k reranked by distance (a baseline,
@@ -25,9 +25,9 @@ import type { FileHandle } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.ts";
 import { load } from "./compare-builds.ts";
-import { metres } from "@reearth/places/geohash";
-import { idPrefixOf, parsePlace } from "@reearth/places/complete";
-import type { CompleteOptions, Completed, Place, Point } from "@reearth/places/complete";
+import { metres } from "@reearth/whereabouts/geohash";
+import { idPrefixOf, parsePlace } from "@reearth/whereabouts/complete";
+import type { CompleteOptions, Completed, Place, Point } from "@reearth/whereabouts/complete";
 import { MokujiIndex } from "mokuji";
 
 const { values, positionals } = parseArgs({
@@ -35,7 +35,7 @@ const { values, positionals } = parseArgs({
   options: {
     limit: { type: "string", default: "10" },
     "a-k": { type: "string", default: "50" },
-    // Stations spread out, as the Worker answers POIs (packages/places/src/complete.ts).
+    // Stations spread out, as the Worker answers POIs (packages/whereabouts/src/complete.ts).
     "spread-stations": { type: "boolean", default: false },
     scale: { type: "string" },
     far: { type: "string" },

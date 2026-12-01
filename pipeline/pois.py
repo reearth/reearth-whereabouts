@@ -51,7 +51,7 @@ Worker's completion code reads them unchanged, except the id: from pois-v2 a
 in unpadded base64url, 22 characters instead of the 52 of
 `overture-places:2ded953a-e9cd-45a3-b7fe-f87ca5dfe288`. The file's metadata
 says what to put back in front (`id_prefix=overture-places:`), and the Worker
-answers with the id written out (packages/places/src/complete.ts, `expandId`). An id with a
+answers with the id written out (packages/whereabouts/src/complete.ts, `expandId`). An id with a
 colon in it is written out already, as every id was in pois-v1.
 """
 
@@ -919,7 +919,7 @@ NEAR_SEPARATOR = ":"
 # characters (156 by 156 km at the equator), 66 for Japan's POIs, a few
 # hundred bytes; of 4 they would be 979. The Worker skips a near file when
 # none of the cells it would look in around a point is within one of them
-# (packages/places/src/complete.ts, nearCovers), so the list only has to tell Japan from
+# (packages/whereabouts/src/complete.ts, nearCovers), so the list only has to tell Japan from
 # Seoul or Paris, not from the sea off its coast.
 COVER_PRECISION = 3
 
@@ -935,7 +935,7 @@ def near_key(cell, name):
     """A near index's term for a name in a cell: `xn76u:セブン-イレブン 渋谷店`.
     The name is normalized first, so that the tokenizer, which normalizes the
     whole term again, finds nothing to change, and the Worker builds the same
-    key from a query as `<cell>:` + the query normalized (packages/places/src/complete.ts). None
+    key from a query as `<cell>:` + the query normalized (packages/whereabouts/src/complete.ts). None
     for a name that normalizes to nothing."""
     key = name_list(name)
     return f"{cell}{NEAR_SEPARATOR}{key}" if key else None
@@ -1464,7 +1464,7 @@ def build(definition, args, binary, mokuji_info, sources):
         manifest.write_text(json.dumps(m, indent=2) + "\n")
     if station_source:
         # Which records are the stations, for a reader that spreads them out
-        # among the rest (packages/places/src/complete.ts, spreadStations; from pois-v6).
+        # among the rest (packages/whereabouts/src/complete.ts, spreadStations; from pois-v6).
         m = json.loads(manifest.read_text())
         m["pois_stations"] = station_source
         manifest.write_text(json.dumps(m, indent=2) + "\n")

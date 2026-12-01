@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/reearth/reearth-places/schema/record.schema.json",
+  "$id": "https://github.com/reearth/reearth-whereabouts/schema/record.schema.json",
   "title": "Record",
   "description": "One feature as a source's normalize writes it, one per line of NDJSON (docs/datasets.md). Names keep their flags; which names an index uses is the pipeline's decision.",
   "type": "object",

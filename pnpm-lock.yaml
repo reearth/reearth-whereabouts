@@ -8,9 +8,9 @@ importers:
 
   .:
     dependencies:
-      '@reearth/places':
+      '@reearth/whereabouts':
         specifier: workspace:*
-        version: link:packages/places
+        version: link:packages/whereabouts
       mokuji:
         specifier: 0.3.0
         version: 0.3.0
@@ -31,7 +31,7 @@ importers:
         specifier: '4'
         version: 4.144.0(@types/node@24.19.2)
 
-  packages/places:
+  packages/whereabouts:
     dependencies:
       mokuji:
         specifier: 0.3.0

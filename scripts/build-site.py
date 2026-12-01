@@ -21,8 +21,8 @@ SITE = ROOT / "site"
 OUT = ROOT / "dist-site"
 SKIP = {"DESIGN.md"}
 
-TITLE_EN = "Re:Earth Places — open search for places and addresses"
-TITLE_JA = "Re:Earth Places — 場所と住所を、オープンに検索"
+TITLE_EN = "Re:Earth Whereabouts — open search for places and addresses"
+TITLE_JA = "Re:Earth Whereabouts — 場所と住所を、オープンに検索"
 DESC_EN = ("Place names, Japan's addresses, postal codes and points of interest, from open data: "
            "a free API, or files you download and search offline.")
 DESC_JA = "世界の地名と、日本の住所・郵便番号・施設を、オープンデータから。無料の API でも、ダウンロードしてオフラインでも検索できます。"
@@ -35,8 +35,8 @@ JA = [
     (f"<title>{TITLE_EN}</title>", f"<title>{TITLE_JA}</title>", 1),
     (f'content="{TITLE_EN}"', f'content="{TITLE_JA}"', 1),
     (f'content="{DESC_EN}"', f'content="{DESC_JA}"', 2),
-    ('<link rel="canonical" href="https://places.reearth.land/" />', '<link rel="canonical" href="https://places.reearth.land/ja/" />', 1),
-    ('<meta property="og:url" content="https://places.reearth.land/" />', '<meta property="og:url" content="https://places.reearth.land/ja/" />', 1),
+    ('<link rel="canonical" href="https://whereabouts.reearth.land/" />', '<link rel="canonical" href="https://whereabouts.reearth.land/ja/" />', 1),
+    ('<meta property="og:url" content="https://whereabouts.reearth.land/" />', '<meta property="og:url" content="https://whereabouts.reearth.land/ja/" />', 1),
     ('<meta property="og:locale" content="en_US" />', '<meta property="og:locale" content="ja_JP" />', 1),
 ]
 

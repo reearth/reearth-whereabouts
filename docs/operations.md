@@ -35,7 +35,7 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 (`@cloudflare/vitest-pool-workers`) against two small shards in
 `test/fixtures`, which `test/fixtures/build.sh` rebuilds with the mokuji CLI.
 
-The Worker, `packages/places` and the scripts are TypeScript, run as they
+The Worker, `packages/whereabouts` and the scripts are TypeScript, run as they
 are: wrangler and vitest bundle them, and Node 24 or later strips the types
 of `node scripts/<name>.ts`. Imports name the `.ts` files and only syntax
 that erases is used (`tsconfig.base.json`). `pnpm typecheck` checks them
@@ -182,7 +182,7 @@ areas again with every registry, so it fetches the census boundaries too
 The registry's CloudFront distribution refuses every request from outside
 Japan (403, "configured to block access from your country"), the HEAD that
 asks its Last-Modified too, and GitHub's runners are in the United States.
-The address job asks it, and e-Stat, through `places-fetch-jp`
+The address job asks it, and e-Stat, through `whereabouts-fetch-jp`
 (`relay/`), a Worker placed near AWS Tokyo
 (`placement.region = "aws:ap-northeast-1"`) that fetches what it is asked
 for from three hosts (redirects too, to those hosts alone) and answers
@@ -192,7 +192,7 @@ its status, body and the headers the fetch scripts read. The fetch scripts and
 themselves.
 
 - `JP_RELAY`: the production environment's variable,
-  `https://places-fetch-jp.reearth.workers.dev`.
+  `https://whereabouts-fetch-jp.reearth.workers.dev`.
 - `JP_RELAY_TOKEN`: the production environment's secret, the same as the
   relay's `RELAY_TOKEN` (`wrangler secret put RELAY_TOKEN -c relay/wrangler.jsonc`).
   A new token goes to both.
@@ -281,6 +281,6 @@ the push then deploys.
 
 The Worker needs the R2 bucket `reearth-places` (binding `reearth_places`), the
 Analytics Engine dataset `places_query_demand_1` (binding `query_demand`,
-created on the first write), and the custom domain `places.reearth.land`. The
+created on the first write), and the custom domain `whereabouts.reearth.land`. The
 Cache API does not work on workers.dev, so the custom domain is the only
 route.

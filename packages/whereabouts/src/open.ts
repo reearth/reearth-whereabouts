@@ -1,15 +1,15 @@
-// Opening Re:Earth Places' collections from their files: over HTTP range
-// requests from places.reearth.land (or any copy of the bucket), or from
+// Opening Re:Earth Whereabouts' collections from their files: over HTTP range
+// requests from whereabouts.reearth.land (or any copy of the bucket), or from
 // files on disk or picked by the reader, for use with no server at all.
 //
-//   import { connect } from "@reearth/places";
-//   const places = await connect("https://places.reearth.land");
-//   await places.autocomplete("places", "東京タワ");
-//   await places.address("東京都千代田区丸の内1-9-1");
-//   await places.area({ address: "東京都渋谷区宇田川町" }, { geometry: "geojson" });
+//   import { connect } from "@reearth/whereabouts";
+//   const whereabouts = await connect("https://whereabouts.reearth.land");
+//   await whereabouts.autocomplete("places", "東京タワ");
+//   await whereabouts.address("東京都千代田区丸の内1-9-1");
+//   await whereabouts.area({ address: "東京都渋谷区宇田川町" }, { geometry: "geojson" });
 //
 //   // offline: a copy download.sh made, read from disk
-//   const local = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
+//   const local = await connect("whereabouts-data", { read: (p) => openAsBlob(`whereabouts-data/${p}`) });
 //   await local.postal("100-0005");
 //
 // A collection is what the API's /v1/datasets lists: a manifest (MANIFEST.md)
@@ -24,10 +24,10 @@ import type { CodeFile, CompleteOptions, Dataset, ListedFile, NearEntry, NearFil
 import { address, postal, reverse, reverseArea } from "./jp.ts";
 import type { AddressOrder, GeometryOption } from "./jp.ts";
 
-/** A collection's manifest as Re:Earth Places writes it: mokuji's, with the
+/** A collection's manifest as Re:Earth Whereabouts writes it: mokuji's, with the
  * files it lists beside its segments (pipeline/build.py, pipeline/pois.py,
  * pipeline/jp.py), which other readers ignore (MANIFEST.md §2). */
-export interface PlacesManifest extends Manifest {
+export interface WhereaboutsManifest extends Manifest {
   places_codes?: Record<string, ListedFile>;
   places_planet?: ListedFile;
   places_countries?: Record<string, ListedFile>;
@@ -39,7 +39,7 @@ export interface PlacesManifest extends Manifest {
 
 /** A collection as openManifest opens it. */
 export interface OpenedDataset extends Dataset {
-  manifest: PlacesManifest;
+  manifest: WhereaboutsManifest;
   version: string;
   codes: Record<string, CodeFile>;
   planet: SoloFile | null;
@@ -99,9 +99,9 @@ function asCatalog(value: unknown): Catalog {
 
 /** A manifest read as JSON, checked as far as it lists segments; the rest is
  * as the pipeline writes it. */
-function asManifest(value: unknown): PlacesManifest {
+function asManifest(value: unknown): WhereaboutsManifest {
   if (!isObject(value) || !Array.isArray(value.segments)) throw new Error("the manifest lists no segments");
-  return value as unknown as PlacesManifest;
+  return value as unknown as WhereaboutsManifest;
 }
 
 /** A near file as complete() reads it: the precisions its terms are keyed
@@ -171,7 +171,7 @@ export function poiCredits(dataset: Pick<Dataset, "collection">, places: { codes
  * planet, a country's file, a near file, the fuzzy address file, the
  * municipality file) are opened when first asked.
  */
-export async function openManifest(manifest: PlacesManifest, open: (path: string) => Promise<MokujiIndex>): Promise<OpenedDataset> {
+export async function openManifest(manifest: WhereaboutsManifest, open: (path: string) => Promise<MokujiIndex>): Promise<OpenedDataset> {
   const once = new Map<string, Promise<MokujiIndex>>();
   const file = (path: string) => {
     let opened = once.get(path);
@@ -211,7 +211,7 @@ export async function openManifest(manifest: PlacesManifest, open: (path: string
 }
 
 /**
- * Re:Earth Places at `base` (https://places.reearth.land, or any server of
+ * Re:Earth Whereabouts at `base` (https://whereabouts.reearth.land, or any server of
  * the same files): its catalog (/v1/datasets) read once, and each collection
  * opened from the files the catalog lists, read with HTTP range requests.
  * Every answer is computed here, as the API computes it; the API itself is
@@ -295,4 +295,4 @@ export async function connect(base: string, { catalog, fetch: fetcher = globalTh
 export { spreadStations };
 
 /** What connect() gives. */
-export type Places = Awaited<ReturnType<typeof connect>>;
+export type Whereabouts = Awaited<ReturnType<typeof connect>>;

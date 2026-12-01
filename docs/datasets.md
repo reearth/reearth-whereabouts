@@ -14,13 +14,13 @@ addresses are rebuilt weekly when their sources change (operations.md, "Monthly
 POIs, postal codes and addresses"). The other sources in [First sources](#first-sources)
 are still proposals.
 
-Re:Earth Places builds its search indexes from open data. This document fixes
+Re:Earth Whereabouts builds its search indexes from open data. This document fixes
 how the repository records which data went in, so that anyone can rebuild an
 index from the same inputs and send a pull request that adds a source.
 
 The layout follows [Mapterhorn](https://github.com/mapterhorn/mapterhorn),
 which does the same for terrain: one folder per source, scripts and metadata in
-git, data never in git. Where Places differs from Mapterhorn, the reason is
+git, data never in git. Where Whereabouts differs from Mapterhorn, the reason is
 given in place.
 
 ## Principles
@@ -221,7 +221,7 @@ An index definition names the sources it reads and how the output is built:
 `license_family` is `permissive` (CC0, CC-BY-4.0, Apache-2.0,
 CDLA-Permissive-2.0 and similar) or `odbl`; `schema/license-families.json`
 lists the identifiers in each. CI rejects an index whose sources do not all
-fall in its family. Mapterhorn refuses share-alike data; Places needs
+fall in its family. Mapterhorn refuses share-alike data; Whereabouts needs
 OpenStreetMap and Overture Divisions, so it keeps them in separate files
 instead and publishes those files under ODbL.
 
@@ -1067,7 +1067,7 @@ their prefix: `上野` was 上野駅, 京成上野駅, 上野御徒町駅, 上�
 it: a station's comes from ridership and a landmark's from Overture's
 confidence, which is near 0.99 for most of them, and lowering stations to
 let landmarks through put 札幌駅 below fifteen (above, "lines"). So the
-Worker spreads them out (`packages/places/src/complete.ts`, `spreadStations`): after the
+Worker spreads them out (`packages/whereabouts/src/complete.ts`, `spreadStations`): after the
 leading exact matches and the first result, 国土数値情報's stations take
 every other place, each kind in its own order, and when one runs out the
 other follows. Overture's station records are not spread (渋谷駅地下 and
@@ -1179,7 +1179,7 @@ A record of another source of a natural feature's name more than 5 km from
 every feature of that name, and that is no natural feature itself, is a
 misplaced copy and lowered (`Facilities.natural`): Meta's 華厳の滝, a
 historic site in 日光市's town 10 km from the falls, came first, since its
-name is the query and the falls are shown as 華厳滝 (packages/places/src/complete.ts puts the
+name is the query and the falls are shown as 華厳滝 (packages/whereabouts/src/complete.ts puts the
 places shown under the very name typed first). One that is a natural
 feature is left alone, since GeoNames lacks namesakes (高尾山 in 徳島県).
 
@@ -1271,7 +1271,7 @@ cells terms:
   of `near.cover_precision` characters (3 unless set; no finer than the
   coarsest of the precisions) that its documents are in. Before looking a
   point up, the Worker checks whether any cell it would look in, at any
-  precision, lies within a listed cell (`nearCovers` in `packages/places/src/complete.ts`),
+  precision, lies within a listed cell (`nearCovers` in `packages/whereabouts/src/complete.ts`),
   and skips the file, without opening it, when none does. Every document is
   in a listed cell, so a skip never loses a result: it is not a bounding box,
   which for Japan (24.0° to 45.5° N, 122.9° to 154.0° E, 与那国 to 南鳥島)
@@ -1301,7 +1301,7 @@ name before putting the cell in front of it, with the same three steps
 full-width space would otherwise keep a space after the colon, where the
 query has none. The separator is not a space for the same reason. The cell
 is computed the same way on both sides, by halving intervals
-(`pipeline/geohash.py`, `packages/places/src/geohash.ts`; checked equal on 100,000 points).
+(`pipeline/geohash.py`, `packages/whereabouts/src/geohash.ts`; checked equal on 100,000 points).
 No change to mokuji or its reader is needed: a key is a prefix like any
 other, looked up with `MokujiCollection.liveIn`.
 
@@ -1357,7 +1357,7 @@ text split on tabs, with names split on U+001F, so the id has to be text
 without either; base64url is ASCII letters, digits, `-` and `_`, and has no
 colon. The file's metadata names what was left out, `id_prefix` in `attrs`
 (`mokuji build --meta id_prefix=overture-places:`), and the Worker writes the
-id out again (`packages/places/src/complete.ts`, `expandId`), so the API's `source` is what
+id out again (`packages/whereabouts/src/complete.ts`, `expandId`), so the API's `source` is what
 it was. The version is told by the id itself, not by a column count: an id
 with a colon is written out (pois-v1, every place file), one of 22 base64url
 characters in a file with `id_prefix` is compact. A file without `id_prefix`
@@ -1569,7 +1569,7 @@ upstream outage is not the pull request's fault.
 ## License policy
 
 A source is accepted when using its data does not get in the way of the
-people who use Places: they should be able to put results in any application,
+people who use Whereabouts: they should be able to put results in any application,
 commercial or not, with a credit line as the only obligation.
 
 | Accepted | Accepted in a separate `odbl` index | Not accepted |

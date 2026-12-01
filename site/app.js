@@ -3,7 +3,7 @@
 // the catalog (/v1/datasets) so the page lists what is served, not a copy.
 
 // The API is this site's; a page opened from a local server asks production.
-const API = ["localhost", "127.0.0.1"].includes(location.hostname) ? "https://places.reearth.land" : "";
+const API = ["localhost", "127.0.0.1"].includes(location.hostname) ? "https://whereabouts.reearth.land" : "";
 const html = document.documentElement;
 const lang = () => html.dataset.lang;
 const t = (en, ja) => (lang() === "ja" ? ja : en);
@@ -15,7 +15,7 @@ const escape = (s) =>
 for (const a of document.querySelectorAll("[data-set-lang]")) {
   a.addEventListener("click", () => {
     try {
-      localStorage.setItem("places-lang", a.dataset.setLang);
+      localStorage.setItem("whereabouts-lang", a.dataset.setLang);
     } catch {}
   });
 }

@@ -10,7 +10,7 @@
 // first bytes of every segment, so a manifest that names a missing file fails
 // here rather than on a user's query.
 //
-// Usage: node scripts/smoke.ts [--base=https://places.reearth.land]
+// Usage: node scripts/smoke.ts [--base=https://whereabouts.reearth.land]
 
 // A module, for its top-level awaits: TypeScript reads a file that imports
 // and exports nothing as a script.
@@ -23,7 +23,7 @@ const args = Object.fromEntries(
   })
 );
 // A bare --base is `true`, and asks for "true…", as it always has.
-const BASE = String(args.base ?? "https://places.reearth.land");
+const BASE = String(args.base ?? "https://whereabouts.reearth.land");
 // A new version can take a few seconds to reach every data center.
 const ATTEMPTS = 5;
 const RETRY_MS = 3000;

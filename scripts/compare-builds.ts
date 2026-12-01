@@ -13,9 +13,9 @@ import type { FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { complete, nearFile } from "../src/dataset.ts";
-import { parsePlace, segmentsByCountry, soloFrom } from "@reearth/places/complete";
-import type { CodeFile, CompleteOptions, Dataset, NearFile, Place, SoloFile } from "@reearth/places/complete";
-import type { PlacesManifest } from "@reearth/places/open";
+import { parsePlace, segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
+import type { CodeFile, CompleteOptions, Dataset, NearFile, Place, SoloFile } from "@reearth/whereabouts/complete";
+import type { WhereaboutsManifest } from "@reearth/whereabouts/open";
 import { MokujiCollection, MokujiIndex } from "mokuji";
 
 /** Opens one file of a build, by its path on disk. */
@@ -36,7 +36,7 @@ const { values, positionals } = parseArgs({
     "exact-ascii-min": { type: "string" },
     "no-codes": { type: "boolean", default: false },
     // The new build answered with stations spread out, as the Worker
-    // answers POIs (packages/places/src/complete.ts, spreadStations).
+    // answers POIs (packages/whereabouts/src/complete.ts, spreadStations).
     "spread-stations": { type: "boolean", default: false },
   },
 });
@@ -61,11 +61,11 @@ async function openFile(path: string): Promise<MokujiIndex> {
 
 /** A manifest read from disk, checked as far as it lists segments; the rest
  * is as the pipeline writes it. */
-function asManifest(value: unknown): PlacesManifest {
+function asManifest(value: unknown): WhereaboutsManifest {
   if (typeof value !== "object" || value === null || !("segments" in value) || !Array.isArray(value.segments)) {
     throw new Error("the manifest lists no segments");
   }
-  return value as PlacesManifest;
+  return value as WhereaboutsManifest;
 }
 
 /** A dataset as src/dataset.ts builds one, from files on disk. */

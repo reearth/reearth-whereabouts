@@ -191,7 +191,7 @@ def main():
         for s in sources.values():
             for url in s.get("fetch", []):
                 try:
-                    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "reearth-places-ci"})
+                    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "reearth-whereabouts-ci"})
                     with urllib.request.urlopen(req, timeout=30) as res:
                         if res.status >= 400:
                             problems.append(f"{s['id']}: {url} answered {res.status}")

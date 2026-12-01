@@ -65,7 +65,7 @@ def main():
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    opener.addheaders = [("User-Agent", "reearth-places fetch")]
+    opener.addheaders = [("User-Agent", "reearth-whereabouts fetch")]
 
     entries = [download(opener, LIST, out / "list.html")]
     page = (out / "list.html").read_text(encoding="utf-8", errors="replace")

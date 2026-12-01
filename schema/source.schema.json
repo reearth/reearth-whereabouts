@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/reearth/reearth-places/schema/source.schema.json",
+  "$id": "https://github.com/reearth/reearth-whereabouts/schema/source.schema.json",
   "title": "Source",
   "description": "One upstream dataset: where it comes from, under what license, and the credit line indexes built from it carry (docs/datasets.md).",
   "type": "object",

@@ -1,4 +1,4 @@
-// Re:Earth Places API.
+// Re:Earth Whereabouts API.
 //
 // Both reading paths go through the same chunk cache (read.ts):
 //
@@ -41,11 +41,11 @@ import {
   poiCredits,
 } from "./dataset.ts";
 import type { ServedDataset } from "./dataset.ts";
-import { POI_EXACT_RATIO } from "@reearth/places/complete";
-import type { Completed, Line, Match, Point, Result } from "@reearth/places/complete";
-import type { Refused } from "@reearth/places/jp";
+import { POI_EXACT_RATIO } from "@reearth/whereabouts/complete";
+import type { Completed, Line, Match, Point, Result } from "@reearth/whereabouts/complete";
+import type { Refused } from "@reearth/whereabouts/jp";
 import { recordDemand } from "./demand.ts";
-import { cellSize, metres } from "@reearth/places/geohash";
+import { cellSize, metres } from "@reearth/whereabouts/geohash";
 import { als, current, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.ts";
 import type { IncomingRequest, Stats } from "./read.ts";
 import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog.ts";
@@ -74,7 +74,7 @@ const ANSWER_TTL_S = 7 * 86400;
 // answer without asking: the bound on how stale an answer can be once the
 // manifest changes.
 const CLIENT_MAX_AGE_S = 300;
-const ANSWER_ORIGIN = "https://places.reearth.land/__answer/";
+const ANSWER_ORIGIN = "https://whereabouts.reearth.land/__answer/";
 // How long a reader of /files may keep a file's bytes without asking again.
 const FILES_MAX_AGE_S = 300;
 
@@ -446,9 +446,9 @@ async function autocomplete(request: IncomingRequest, url: URL, env: Env): Promi
   const [r, poi]: (Completed | null)[] = await Promise.all([
     dataset ? complete(dataset, q, limit, { countries: file ? null : countries, prefer: file ? null : prefer }) : null,
     // Near a point, POIs rank by rank and distance, from the near index
-    // around it and the nationwide candidates (packages/places/src/complete.ts). Place names
+    // around it and the nationwide candidates (packages/whereabouts/src/complete.ts). Place names
     // only say how far they are.
-    // Stations are spread out among the rest (packages/places/src/complete.ts, spreadStations).
+    // Stations are spread out among the rest (packages/whereabouts/src/complete.ts, spreadStations).
     poiDataset ? complete(poiDataset, q, limit, { countries, exactRatio: POI_EXACT_RATIO, near, spreadStations: true }) : null,
   ]);
   // A file= request has its dataset, and types= is never empty, so one of

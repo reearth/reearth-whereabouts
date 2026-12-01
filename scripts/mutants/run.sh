@@ -12,7 +12,7 @@ tail -n +2 "$dir/mutants.tsv" | while IFS="$(printf '\t')" read -r patch name; d
   mkdir -p "$copy"
   (cd "$root" && git ls-files -z | xargs -0 tar -cf - | tar -xf - -C "$copy")
   ln -s "$root/node_modules" "$copy/node_modules"
-  [ -d "$root/packages/places/node_modules" ] && ln -s "$root/packages/places/node_modules" "$copy/packages/places/node_modules"
+  [ -d "$root/packages/whereabouts/node_modules" ] && ln -s "$root/packages/whereabouts/node_modules" "$copy/packages/whereabouts/node_modules"
   (cd "$copy" && git apply "$dir/$patch")
   if (cd "$copy" && python3 scripts/build-site.py >/dev/null && npx vitest run --passWithNoTests -t "$name" >"$copy.log" 2>&1); then
     echo "SURVIVED $patch: \"$name\" passes"

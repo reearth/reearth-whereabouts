@@ -3,25 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Re:Earth Places — open search for places and addresses</title>
+    <title>Re:Earth Whereabouts — open search for places and addresses</title>
     <meta
       name="description"
       content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
     />
     <meta name="color-scheme" content="light dark" />
-    <link rel="canonical" href="https://places.reearth.land/" />
-    <link rel="alternate" hreflang="en" href="https://places.reearth.land/" />
-    <link rel="alternate" hreflang="ja" href="https://places.reearth.land/ja/" />
-    <link rel="alternate" hreflang="x-default" href="https://places.reearth.land/" />
+    <link rel="canonical" href="https://whereabouts.reearth.land/" />
+    <link rel="alternate" hreflang="en" href="https://whereabouts.reearth.land/" />
+    <link rel="alternate" hreflang="ja" href="https://whereabouts.reearth.land/ja/" />
+    <link rel="alternate" hreflang="x-default" href="https://whereabouts.reearth.land/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Re:Earth Places" />
-    <meta property="og:title" content="Re:Earth Places — open search for places and addresses" />
+    <meta property="og:site_name" content="Re:Earth Whereabouts" />
+    <meta property="og:title" content="Re:Earth Whereabouts — open search for places and addresses" />
     <meta
       property="og:description"
       content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
     />
-    <meta property="og:url" content="https://places.reearth.land/" />
+    <meta property="og:url" content="https://whereabouts.reearth.land/" />
     <meta property="og:locale" content="en_US" />
     <!-- Shared Re:Earth nav bar (reearth-nav.js); sets --reearth-nav-h. -->
     <script src="/reearth-nav.js"></script>
@@ -43,7 +43,7 @@
         if (document.documentElement.lang !== "en") return;
         let chosen = null;
         try {
-          chosen = localStorage.getItem("places-lang");
+          chosen = localStorage.getItem("whereabouts-lang");
         } catch {}
         if (chosen === "en") return;
         const prefers = (navigator.languages?.length ? navigator.languages : [navigator.language || ""])
@@ -56,7 +56,7 @@
     </script>
   </head>
   <body>
-    <reearth-nav current="places" tone="light" solid>
+    <reearth-nav current="whereabouts" tone="light" solid>
       <div slot="end" class="lang-switch">
         <a href="/" hreflang="en" data-set-lang="en">EN</a>
         <a href="/ja/" hreflang="ja" data-set-lang="ja">日本語</a>
@@ -66,7 +66,7 @@
     <main>
       <section class="hero">
         <div class="hero-text">
-          <p class="eyebrow">Re:Earth Places</p>
+          <p class="eyebrow">Re:Earth Whereabouts</p>
           <h1>
             <span lang="en">Open search for places and addresses.</span>
             <span lang="ja"><span class="line">場所と住所を、</span><span class="line">オープンに検索。</span></span>
@@ -96,7 +96,7 @@
           <article class="card">
             <h3><span lang="en">Call the API</span><span lang="ja">API を呼ぶ</span></h3>
             <p><span lang="en">Free, with no key or sign-up. One endpoint for each dataset, and one to ask several at once.</span><span lang="ja">無料で、キーも登録も要りません。データセットごとのエンドポイントと、まとめて引ける <code>/v1/search</code>。</span></p>
-            <pre><code>curl -G https://places.reearth.land/v1/search \
+            <pre><code>curl -G https://whereabouts.reearth.land/v1/search \
   --data-urlencode "q=東京タワー"</code></pre>
           </article>
           <article class="card">
@@ -110,7 +110,7 @@ await lookupPrefix(town, key, 5, [key]);</code></pre>
           <article class="card">
             <h3><span lang="en">Download and search offline</span><span lang="ja">ダウンロードしてオフラインで</span></h3>
             <p><span lang="en">One command, with only curl, keeps a copy on disk, checked by SHA-256, and updates it. Search it with no network, with <a href="https://reearth.github.io/mokuji/">Mokuji</a>'s libraries.</span><span lang="ja">curl だけで、コマンド1つで手元にコピーを置けます。SHA-256 で確かめ、更新もできます。<a href="https://reearth.github.io/mokuji/ja/">Mokuji</a> のライブラリから、ネットワークなしで検索できます。</span></p>
-            <pre><code>curl -fsSL https://places.reearth.land/download.sh \
+            <pre><code>curl -fsSL https://whereabouts.reearth.land/download.sh \
   | sh -s -- jp-address jp-postal</code></pre>
           </article>
         </div>
@@ -154,10 +154,10 @@ await lookupPrefix(town, key, 5, [key]);</code></pre>
       <section class="start" id="start">
         <h2><span lang="en">Start</span><span lang="ja">はじめる</span></h2>
         <ul class="links">
-          <li><a href="https://github.com/reearth/reearth-places#endpoints"><span lang="en">API reference</span><span lang="ja">API リファレンス</span></a></li>
+          <li><a href="https://github.com/reearth/reearth-whereabouts#endpoints"><span lang="en">API reference</span><span lang="ja">API リファレンス</span></a></li>
           <li><a href="/v1/datasets"><span lang="en">Catalog</span><span lang="ja">カタログ</span></a></li>
-          <li><a href="https://github.com/reearth/reearth-places#offline"><span lang="en">Download for offline</span><span lang="ja">オフライン用のダウンロード</span></a></li>
-          <li><a href="https://github.com/reearth/reearth-places">GitHub</a></li>
+          <li><a href="https://github.com/reearth/reearth-whereabouts#offline"><span lang="en">Download for offline</span><span lang="ja">オフライン用のダウンロード</span></a></li>
+          <li><a href="https://github.com/reearth/reearth-whereabouts">GitHub</a></li>
           <li><a href="https://reearth.github.io/mokuji/"><span lang="en">The file format: Mokuji</span><span lang="ja">ファイル形式：Mokuji</span></a></li>
         </ul>
       </section>

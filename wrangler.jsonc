@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "reearth-places",
+  "name": "reearth-whereabouts",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-01",
   // AsyncLocalStorage carries per-request stats into the shared MokujiIndex.
@@ -8,7 +8,7 @@
   "account_id": "6bec0134af3a47eff814c2581f42993f",
   // The Cache API does not work on workers.dev, so the custom domain is the only route.
   "workers_dev": false,
-  "routes": [{ "pattern": "places.reearth.land", "custom_domain": true }],
+  "routes": [{ "pattern": "whereabouts.reearth.land", "custom_domain": true }],
   "r2_buckets": [{ "binding": "reearth_places", "bucket_name": "reearth-places" }],
   // The site (site/, built into dist-site/ by scripts/build-site.py): / in
   // English, /ja/ in Japanese, and their files. Asked for first; what is not
@@ -28,7 +28,7 @@
     // uploaded.
     "JP_POSTAL_MANIFEST": "jp-postal/manifest.json",
     "JP_ADDRESS_MANIFEST": "jp-address/manifest.json",
-    // The 町丁目 boundaries /v1/jp-reverse answers from (packages/places/src/jp.ts).
+    // The 町丁目 boundaries /v1/jp-reverse answers from (packages/whereabouts/src/jp.ts).
     "JP_REVERSE_MANIFEST": "jp-reverse/manifest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset

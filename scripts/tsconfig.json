@@ -5,5 +5,5 @@
   "compilerOptions": {
     "types": ["node", "../worker-configuration.d.ts"]
   },
-  "include": ["*.ts", "../packages/places/src"]
+  "include": ["*.ts", "../packages/whereabouts/src"]
 }

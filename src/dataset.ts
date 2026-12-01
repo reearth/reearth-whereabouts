@@ -18,10 +18,10 @@ import { MokujiCollection, MokujiIndex } from "mokuji";
 import type { Manifest } from "mokuji";
 import { current, forgetHeads, head, keep, readRange, remember } from "./read.ts";
 import type { FileMeta, Remembered } from "./read.ts";
-import { segmentsByCountry, soloFrom } from "@reearth/places/complete";
-import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/places/complete";
-import { credits, nearFile as nearFileOf, poiCredits } from "@reearth/places/open";
-import type { PlacesManifest } from "@reearth/places/open";
+import { segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
+import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/whereabouts/complete";
+import { credits, nearFile as nearFileOf, poiCredits } from "@reearth/whereabouts/open";
+import type { WhereaboutsManifest } from "@reearth/whereabouts/open";
 
 export { credits, poiCredits };
 
@@ -47,7 +47,7 @@ export function isPublicKey(key: string): boolean {
 
 /** A manifest as the bucket holds it, checked as far as it lists segments;
  * the rest is as the pipeline writes it. */
-export function isManifest(value: unknown): value is PlacesManifest {
+export function isManifest(value: unknown): value is WhereaboutsManifest {
   return isRecord(value) && Array.isArray(value.segments);
 }
 
@@ -79,12 +79,12 @@ export interface ManifestDataset extends ServedDataset {
 /** A manifest as this isolate holds it (loadManifest). */
 export interface ManifestEntry {
   etag: string;
-  manifest: PlacesManifest;
+  manifest: WhereaboutsManifest;
   checked: number;
   refreshing?: boolean;
 }
 
-/** A near file as complete() reads it (@reearth/places nearFile), its
+/** A near file as complete() reads it (@reearth/whereabouts nearFile), its
  * metadata's faults an error of the dataset's. */
 export function nearFile<F extends SoloFile>(file: F, country: string): F & NearFile {
   try {
@@ -94,7 +94,7 @@ export function nearFile<F extends SoloFile>(file: F, country: string): F & Near
   }
 }
 
-export { complete, displayName, parsePlace, POI_COLUMNS } from "@reearth/places/complete";
+export { complete, displayName, parsePlace, POI_COLUMNS } from "@reearth/whereabouts/complete";
 
 const MANIFEST_TTL_MS = 60_000;
 
@@ -171,7 +171,7 @@ export async function loadManifest(env: Env, key: string): Promise<ManifestEntry
     const cached = await caches.default.match(manifestCacheKey(key));
     if (cached) {
       // What fetchManifest put there: a manifest it checked, and its ETag.
-      const entry: ManifestEntry = { etag: cached.headers.get("X-Etag") ?? "", manifest: await cached.json<PlacesManifest>(), checked: Date.now() };
+      const entry: ManifestEntry = { etag: cached.headers.get("X-Etag") ?? "", manifest: await cached.json<WhereaboutsManifest>(), checked: Date.now() };
       manifests.set(key, entry);
       return entry;
     }
@@ -179,7 +179,7 @@ export async function loadManifest(env: Env, key: string): Promise<ManifestEntry
   }).finally(() => firstLoads.delete(key));
 }
 
-const manifestCacheKey = (key: string) => `https://places.reearth.land/__manifest/${encodeURIComponent(key)}`;
+const manifestCacheKey = (key: string) => `https://whereabouts.reearth.land/__manifest/${encodeURIComponent(key)}`;
 
 /** The manifest from R2, conditionally on its ETag when one is `known`, kept
  * in isolate memory and in the edge cache when it is new. */
@@ -285,7 +285,7 @@ export async function manifestDataset(env: Env, key: string, countries: string[]
       // A POI near file is opened when a query first asks near a point.
       near: manifest.pois_near ? nearFiles(env, key, manifest.pois_near, tokenizer) : null,
       // Their manifest entries, whose `cover` says where a near file has
-      // nothing, so that it is not read there (packages/places/src/complete.ts, nearCovers).
+      // nothing, so that it is not read there (packages/whereabouts/src/complete.ts, nearCovers).
       nearListed: manifest.pois_near ?? null,
       // The source whose records are a country's stations (pipeline/pois.py
       // "stations", from pois-v6), which POI answers spread out.
@@ -308,7 +308,7 @@ export async function manifestDataset(env: Env, key: string, countries: string[]
 /** The code files the manifest lists under places_codes (pipeline/build.py),
  * checked as segments are, but kept out of the collection: they are looked up
  * by exact code, never completed. */
-async function openCodes(env: Env, manifestKey: string, manifest: PlacesManifest): Promise<Record<string, CodeFile>> {
+async function openCodes(env: Env, manifestKey: string, manifest: WhereaboutsManifest): Promise<Record<string, CodeFile>> {
   const listed = Object.entries(manifest.places_codes ?? {});
   const opened = await Promise.all(
     listed.map(async ([scheme, c]) => {
