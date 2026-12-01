@@ -60,16 +60,90 @@ if (window.maplibregl) {
 
 function pinAt(lat, lon) {
   if (!map) return;
-  marker ??= new maplibregl.Marker({ color: getComputedStyle(html).getPropertyValue("--pin").trim() || "#0d7a68" });
+  if (!marker) {
+    marker = new maplibregl.Marker({ color: getComputedStyle(html).getPropertyValue("--pin").trim() || "#0d7a68" });
+    // The pin stands on what was chosen, often a dot: a click on it is not a
+    // click on the map, which would ask for the block there and drop the dots.
+    for (const type of ["click", "dblclick"]) marker.getElement().addEventListener(type, (e) => e.stopPropagation());
+  }
   marker.setLngLat([lon, lat]).addTo(map);
 }
 
-function showArea(geometry) {
+// The map as a search box left empty has it: no pin, no block, no dots.
+function clearMap() {
+  marker?.remove();
+  showArea(null);
+  showCandidates([]);
+}
+
+// A town block is a few hundred metres across, a speck under the pin at the
+// zoom the page opens at; the map comes in until it is SMALLEST_PX across,
+// and stays where it is when it is that already. It is measured where the
+// map comes to rest (the catalog's "try" flies there as it asks), and not at
+// all once something else was asked (`mine`, as `asked`).
+const SMALLEST_PX = 120;
+function showArea(geometry, bbox, mine) {
   const source = map?.getSource("area");
   if (!source) return;
   // geometry=geojson: outlines and holes told apart (docs/api.md, "/v1/jp-reverse").
   const features = geometry ? [{ type: "Feature", geometry, properties: {} }] : [];
   source.setData({ type: "FeatureCollection", features });
+  if (!bbox) return;
+  const [w, s, e, n] = bbox;
+  const fit = () => {
+    if (mine !== asked) return;
+    const sw = map.project([w, s]);
+    const ne = map.project([e, n]);
+    if (Math.max(Math.abs(ne.x - sw.x), Math.abs(ne.y - sw.y)) < SMALLEST_PX) {
+      map.fitBounds([[w, s], [e, n]], { padding: 80, maxZoom: 17, duration: 600 });
+    }
+  };
+  if (map.isMoving()) map.once("moveend", fit);
+  else fit();
+}
+
+// What a search found, a dot on the map for each, the map moved to show
+// them all; a dot clicked is its result clicked, and a result hovered or
+// focused marks its dot. The map moves only when the dots are others than
+// those shown, so that a word typed on that finds the same leaves it be.
+let candidates = [];
+let shownPoints = "";
+function showCandidates(list) {
+  for (const c of candidates) c.remove();
+  candidates = [];
+  if (!map) return;
+  const points = list.map((r, i) => [r, i]).filter(([r]) => r.lat != null);
+  for (const [r, i] of points) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "candidate";
+    el.dataset.i = i;
+    el.title = r.name;
+    el.setAttribute("aria-label", [r.name, r.where].filter(Boolean).join(", "));
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      choose(i);
+    });
+    el.addEventListener("dblclick", (e) => e.stopPropagation());
+    candidates.push(new maplibregl.Marker({ element: el }).setLngLat([r.lon, r.lat]).addTo(map));
+  }
+  const key = points.map(([r]) => `${r.lat},${r.lon}`).join(";");
+  if (key === shownPoints) return;
+  shownPoints = key;
+  if (!points.length) return;
+  const lons = points.map(([r]) => r.lon);
+  const lats = points.map(([r]) => r.lat);
+  map.fitBounds(
+    [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
+    { padding: 60, maxZoom: 14, duration: 600 },
+  );
+}
+
+function mark(i, on) {
+  for (const c of candidates) {
+    const el = c.getElement();
+    if (el.dataset.i === String(i)) el.classList.toggle("hot", on);
+  }
 }
 
 // ---- the search --------------------------------------------------------
@@ -195,6 +269,7 @@ async function search(q) {
   const mine = ++asked;
   if (!q.trim()) {
     render([]);
+    clearMap();
     $("credits").textContent = "";
     return;
   }
@@ -207,23 +282,33 @@ async function search(q) {
     const sections = body.sections ?? {};
     const found = items(sections);
     render(found, t("Nothing found.", "見つかりませんでした。"));
+    clearMap();
+    showCandidates(found);
     // The credits of what is shown, as CC BY asks, not of every dataset asked.
     credits([...new Set(found.map((r) => r.kind))].map((id) => sections[id]));
     placeAreas(found, mine, sections);
   } catch {
-    if (mine === asked) render([], t("The search could not be reached.", "検索に接続できませんでした。"));
+    if (mine !== asked) return;
+    render([], t("The search could not be reached.", "検索に接続できませんでした。"));
+    clearMap();
   }
 }
 
+// The `asked` of the block asked for last, which a result chosen before its
+// answer outdates (choose).
+let reversing = 0;
 async function reverse(lat, lon) {
   const mine = ++asked;
+  reversing = mine;
   pinAt(lat, lon);
+  showArea(null);
+  showCandidates([]);
   try {
     const res = await fetch(`${API}/v1/jp-reverse?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&geometry=geojson`);
     const body = await res.json();
     if (mine !== asked) return;
     const found = body.results ?? [];
-    showArea(found[0]?.geometry);
+    showArea(found[0]?.geometry, found[0]?.bbox, mine);
     render(
       found.map((r) => ({ kind: "jp-reverse", name: r.address, where: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, lat, lon })),
       t("No town block here: try a point in Japan.", "ここには町丁目がありません。"),
@@ -264,20 +349,41 @@ $("search").addEventListener("submit", (e) => {
   e.preventDefault();
   search(input.value);
 });
-$("results").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-i]");
-  if (!button) return;
-  const r = shown[Number(button.dataset.i)];
+// A result chosen, from the list or its dot: a postal code is searched for
+// its address; anything with a point is pinned and flown to.
+function choose(i) {
+  const r = shown[i];
+  if (!r) return;
   if (r.q) {
     input.value = r.q;
     search(r.q);
     return;
   }
+  for (const li of $("results").children) {
+    const on = li.querySelector(`[data-i="${i}"]`) != null;
+    li.classList.toggle("selected", on);
+    const button = li.querySelector("button");
+    if (on) button?.setAttribute("aria-current", "true");
+    else button?.removeAttribute("aria-current");
+  }
   if (r.lat != null && map) {
+    // A block clicked and not yet answered is not drawn over what was
+    // chosen; a search's own follow-ups (placeAreas) carry on.
+    if (reversing === asked) ++asked;
     pinAt(r.lat, r.lon);
     map.flyTo({ center: [r.lon, r.lat], zoom: Math.max(map.getZoom(), 14), duration: 600 });
   }
+}
+$("results").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-i]");
+  if (button) choose(Number(button.dataset.i));
 });
+for (const [type, on] of [["mouseover", true], ["mouseout", false], ["focusin", true], ["focusout", false]]) {
+  $("results").addEventListener(type, (e) => {
+    const button = e.target.closest("button[data-i]");
+    if (button) mark(button.dataset.i, on);
+  });
+}
 
 // ---- the catalog -------------------------------------------------------
 

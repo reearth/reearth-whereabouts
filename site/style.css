@@ -271,6 +271,36 @@ html[data-lang="ja"] .hero h1 {
   border: 1px solid var(--line);
   background: var(--surface);
 }
+/* What a search found, a dot each (app.js, showCandidates); the dot of a
+   result hovered or focused in the list grows. The button is 24px, a target
+   a finger can hit, around a dot that does not hide the map. */
+.map .candidate {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.map .candidate::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  background: var(--pin);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+  transition: width 0.2s ease, height 0.2s ease;
+}
+.map .candidate:hover::before,
+.map .candidate:focus-visible::before,
+.map .candidate.hot::before {
+  width: 20px;
+  height: 20px;
+}
 
 /* ---- three ways: the same size, none set apart; each its words, then
    its code, the code with its own line breaks ---- */
