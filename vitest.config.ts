@@ -32,6 +32,9 @@ export default defineConfig({
           FIXTURE_JP_REVERSE_MANIFEST: `${fixtures}jp/reverse.manifest.json`,
           FIXTURE_JP_REVERSE: `${fixtures}jp/reverse.mokuji`,
           FIXTURE_JP_MUNICIPALITY: `${fixtures}jp/municipality.mokuji`,
+          // east.mokuji as the mokuji CLI wrote it before 0.1.0 (MOKUJIv0),
+          // as files in production were until they are rebuilt.
+          FIXTURE_LEGACY_EAST: `${fixtures}legacy/east.mokuji`,
         },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",

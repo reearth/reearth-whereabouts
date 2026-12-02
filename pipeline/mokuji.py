@@ -9,7 +9,9 @@ a local clone (MOKUJI_REPO, by default ../mokuji next to this repository)
 with `git archive`, so the clone's working tree and branch do not matter, or
 cloned from GitHub when there is none. MOKUJI=/path/to/mokuji skips all
 that and uses that binary; the build then records what it was built from as
-unknown.
+unknown. What a build records says which of the three it was (`from`).
+
+    python3 pipeline/mokuji.py   # prints the path to the pinned CLI
 """
 
 import hashlib
@@ -17,9 +19,11 @@ import io
 import json
 import os
 import pathlib
+import platform as pf
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -34,11 +38,12 @@ def ensure(work):
     pin = pinned()
     if os.environ.get("MOKUJI"):
         # Someone else's binary: what it was built from is not known.
-        return os.environ["MOKUJI"], {"repo": pin["repo"], "commit": None, "binary": os.environ["MOKUJI"]}
+        return os.environ["MOKUJI"], {"repo": pin["repo"], "version": None, "commit": None, "from": "MOKUJI", "binary": os.environ["MOKUJI"]}
     info = {"repo": pin["repo"], "version": pin["version"], "commit": pin["commit"]}
-    platform = PLATFORMS.get((os.uname().sysname, os.uname().machine))
+    platform = PLATFORMS.get((pf.system(), pf.machine()))
     if platform in pin["release"]:
-        return downloaded(pathlib.Path(work).resolve() / "tools", pin, platform), info
+        return downloaded(pathlib.Path(work).resolve() / "tools", pin, platform), {**info, "from": "release"}
+    info["from"] = "source"
 
     commit = pin["commit"]
     src = pathlib.Path(work).resolve() / "tools" / f"mokuji-{commit[:12]}"
@@ -53,11 +58,12 @@ def ensure(work):
             subprocess.run(["git", "clone", "--quiet", pin["repo"], str(src)], check=True)
             subprocess.run(["git", "-C", str(src), "checkout", "--quiet", commit], check=True)
         print(f"building mokuji {commit[:12]}", file=sys.stderr)
-        subprocess.run(["cargo", "build", "--release", "--quiet", "--features", "cli", "--bin", "mokuji"], cwd=src, check=True)
+        subprocess.run(["cargo", "build", "--release", "--locked", "--quiet", "--features", "cli", "--bin", "mokuji"], cwd=src, check=True)
     return str(binary), info
 
 
-# (uname's system, machine) to the release's name for the platform.
+# (platform.system(), platform.machine()) to the release's name for it; a
+# platform not here (Windows, say) builds from source.
 PLATFORMS = {
     ("Darwin", "arm64"): "darwin_arm64",
     ("Darwin", "x86_64"): "darwin_amd64",
@@ -67,16 +73,29 @@ PLATFORMS = {
 
 
 def downloaded(tools, pin, platform):
-    """The release's binary for `platform`, downloaded once and checked."""
+    """The release's binary for `platform`, downloaded once and checked.
+
+    The binary is kept with the tarball's hash beside it, and used again only
+    while tools.json pins that hash."""
     version = pin["version"]
+    want = pin["release"][platform]
     binary = tools / f"mokuji-{version}-{platform}" / "mokuji"
-    if binary.exists():
+    stamp = binary.with_name("tarball.sha256")
+    if binary.exists() and stamp.exists() and stamp.read_text().strip() == want:
         return str(binary)
     name = f"mokuji_{version}_{platform}.tar.gz"
     url = f"{pin['repo']}/releases/download/v{version}/{name}"
-    print(f"downloading {url}", file=sys.stderr)
-    with urllib.request.urlopen(url) as r:
-        data = r.read()
+    data = None
+    for attempt in range(4):
+        print(f"downloading {url}", file=sys.stderr)
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                data = r.read()
+            break
+        except OSError as e:  # URLError, a timeout, a dropped connection
+            if attempt == 3:
+                raise SystemExit(f"{name}: {e}")
+            time.sleep(5 * 2 ** attempt)
     digest = hashlib.sha256(data).hexdigest()
     if digest != pin["release"][platform]:
         raise SystemExit(f"{name}: sha256 {digest}, not tools.json's {pin['release'][platform]}")
@@ -89,4 +108,9 @@ def downloaded(tools, pin, platform):
         tmp.write_bytes(tar.extractfile(member).read())
     tmp.chmod(0o755)
     tmp.replace(binary)
+    stamp.write_text(want + "\n")
     return str(binary)
+
+
+if __name__ == "__main__":
+    print(ensure(ROOT / "work")[0])

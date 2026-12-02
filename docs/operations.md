@@ -33,7 +33,9 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 
 `pnpm test` runs the tests in the Workers runtime
 (`@cloudflare/vitest-pool-workers`) against two small shards in
-`test/fixtures`, which `test/fixtures/build.sh` rebuilds with the mokuji CLI.
+`test/fixtures`, which `test/fixtures/build.sh` rebuilds with the mokuji CLI
+`pipeline/tools.json` pins (`python3 pipeline/mokuji.py` prints its path); CI
+checks that they are what it makes.
 
 The Worker, `packages/whereabouts` and the scripts are TypeScript, run as they
 are: wrangler and vitest bundle them, and Node 24 or later strips the types
@@ -160,7 +162,11 @@ gh api repos/reearth/mokuji/commits/v$V -q .sha                              # i
 
 A changed `tools.json` is a change to the POI, postal and address builds'
 code (`scripts/publish.py`), so the next Monday's updates rebuild and publish
-those with the new CLI. The places collection is rebuilt by hand.
+those with the new CLI. The places collection and jp-reverse are rebuilt by
+hand, and serve files from the CLI before until they are; the Worker reads
+both (a test reads `test/fixtures/legacy/east.mokuji`, from before 0.1.0).
+Before the first Monday after a new pin, a `force` run of the POI update shows
+whether its build still fits the runner's memory.
 
 The same publish runs from a working copy:
 
