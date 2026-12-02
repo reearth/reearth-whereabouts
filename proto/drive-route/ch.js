@@ -1,0 +1,561 @@
+// Driving routes with the contraction hierarchy ch.ts writes over level 0,
+// or over levels 0 and 1. Runs in Node and in the page.
+//
+// Below, "level 0" is the hierarchy's levels, and a level-0 vertex is a
+// vertex in the hierarchy (by its level-0 key, or over two levels its
+// level-1 key where it has none). Over two levels, the main roads' radius is
+// the streets', 3 km.
+//
+// Near the two ends the search is route.js's: streets within radius[2] of an
+// end, main roads within radius[1]; level 0's edges there are the
+// hierarchy's, taken up or down whatever the phase (down near the start into
+// its vertices within radius[1] of it). Beyond them it keeps to the
+// hierarchy: from any level-0 vertex up (to a higher-ranked vertex, by an
+// edge or a shortcut), across the core, and down, but only down towards the
+// destination: into the vertices from which the level-0 vertices within
+// radius[1] of it can be reached going up, found before the search starts.
+// That is one search forwards, so the turn rules are kept to as route.js
+// keeps them, at every vertex and at both ends of every shortcut (which
+// passes through no vertex a rule is about), with the segment a shortcut
+// leaves by and the one it arrives by.
+//
+// What is read: in the first round, the cells near the ends (route.js's, but
+// not level 0's) with the hierarchy's cells under them and its core, whole;
+// then the hierarchy's cells the climb from the destination reaches, a round
+// each step; then the cells the search reaches; then the unpack documents of
+// the path's edges' cells, and of the cells its shortcuts unpack through, a
+// round each depth; last, in one round, the line file's documents of the
+// path's pieces, for its line along the roads, their names and the
+// junctions' (route.js's `detail`). The line file, like the hierarchy, has
+// to be bound to the drive file, so the three are read together only if
+// they were built together.
+
+import { MokujiIndex, geohash } from "mokuji";
+import { DriveGraph } from "./route.js";
+
+const rad = Math.PI / 180;
+function metres(lon1, lat1, lon2, lat2) {
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+}
+
+class Heap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(item) {
+    const a = this.a;
+    a.push(item);
+    for (let i = a.length - 1; i > 0;) {
+      const p = (i - 1) >> 1;
+      if (a[p][0] <= a[i][0]) break;
+      [a[p], a[i]] = [a[i], a[p]];
+      i = p;
+    }
+  }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) {
+      a[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < a.length && a[l][0] < a[m][0]) m = l;
+        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i], a[m]];
+        i = m;
+      }
+    }
+    return top;
+  }
+}
+
+// Numbers an edge in the hierarchy: vertex, kind, other, cost, first, last,
+// fnext, lprev, id, other's document. What unpacking needs is in the unpack
+// documents (the owner's is its cell's w plus its flags >> 3): a shortcut's
+// id, c1, c2 and the children's unpack document; an
+// original's id, dm, level, its ends' keys at that level, its end's point,
+// its segment, and its owner's place in the drive file's run of vertices
+// (route.js's geoPosOf), which says its document in the line file.
+const W = 10;
+
+export class DriveCH {
+  /** `options.lines`: the line file's source, as DriveGraph.open takes it. */
+  static async open(driveSource, chSource, options = {}) {
+    const { lines, ...rest } = options;
+    const [graph, ch] = await Promise.all([
+      DriveGraph.open(driveSource, options),
+      MokujiIndex.open(chSource, { residentDictionary: true, ...rest }),
+    ]);
+    return new DriveCH(graph, ch);
+  }
+
+  constructor(graph, ch) {
+    if (!ch.attrs?.["drive-ch"]) throw new Error("not a drive-ch file");
+    if (Number(ch.attrs["drive-ch"]) !== 4) throw new Error("a drive-ch file of another version: build it again");
+    // The hierarchy names drive.mokuji's keys: read with another drive.mokuji,
+    // it would name other vertices and give wrong drives without an error.
+    if (!graph.index.digest) throw new Error("drive.mokuji has no digest: build it with mokuji 0.4.0 or later, and the hierarchy against it");
+    if (!ch.boundTo(graph.index)) throw new Error("this hierarchy was not built against this drive.mokuji (or before mokuji 0.4.0): build it again");
+    this.graph = graph;
+    this.ch = ch;
+    this.topDoc = Number(ch.attrs["top-doc"]);
+    this.unpackCells = new Map(); // unpack document → Map(id → { shortcut } or { original })
+    this.unit = graph.unit;
+    this.chCells = new Map(); // doc → { k, p, u, e, t, m, doc, local, out, into, up, ban, multi }
+    this.keyDoc = new Map(); // level-0 key → its document here, as far as known
+    this.precision = Number(ch.attrs["geohash-precision"]);
+    // The levels the hierarchy is over: level 0, or levels 0 and 1. A vertex
+    // is in it by its level-0 key, or its level-1 key where it has none.
+    this.levels = Number(ch.attrs.levels ?? 1);
+    this.rounds = 0;
+  }
+
+  get stats() {
+    const a = this.graph.stats, b = this.ch.stats;
+    return { requests: a.requests + b.requests, bytes: a.bytes + b.bytes, chBytes: b.bytes, linesBytes: a.linesBytes };
+  }
+
+  async loadCH(docs) {
+    const want = [...new Set(docs)].filter((d) => d !== null && !this.chCells.has(d));
+    if (!want.length) return;
+    const texts = await this.ch.payloadSpan(want);
+    want.forEach((d, i) => {
+      const c = JSON.parse(texts[i]);
+      c.local = new Map(c.k.map((k, j) => [k, j]));
+      for (const k of c.k) this.keyDoc.set(k, d);
+      c.doc = d;
+      c.out = new Map(); // vertex → offsets of its edges up and across the core
+      c.into = new Map(); // vertex → offsets of the edges down into it
+      for (let o = 0; o < c.e.length; o += W) {
+        const m = c.e[o + 1] === 1 ? c.into : c.out;
+        if (!m.has(c.e[o])) m.set(c.e[o], []);
+        m.get(c.e[o]).push(o);
+        this.keyDoc.set(c.e[o + 2], c.e[o + 9]);
+      }
+      c.up = new Map(); // vertex → its keys at the drive file's other levels
+      for (let j = 0; j < c.u.length; j += 2) {
+        if (!c.up.has(c.u[j])) c.up.set(c.u[j], []);
+        c.up.get(c.u[j]).push(c.u[j + 1]);
+      }
+      c.ban = new Map();
+      for (let j = 0; j < c.t.length; j += 3) {
+        if (!c.ban.has(c.t[j])) c.ban.set(c.t[j], new Set());
+        c.ban.get(c.t[j]).add(`${c.t[j + 1]},${c.t[j + 2]}`);
+      }
+      c.multi = new Map();
+      for (let j = 0; j < c.m.length; j += 6) {
+        if (!c.multi.has(c.m[j])) c.multi.set(c.m[j], []);
+        c.multi.get(c.m[j]).push(c.m.slice(j + 1, j + 6));
+      }
+      this.chCells.set(d, c);
+    });
+  }
+
+  /** These unpack documents, read at once: one round. */
+  async loadUnpack(docs) {
+    const want = [...new Set(docs)].filter((d) => !this.unpackCells.has(d));
+    if (!want.length) return;
+    this.rounds++;
+    const texts = await this.ch.payloadSpan(want);
+    want.forEach((d, i) => {
+      const { s, o } = JSON.parse(texts[i]);
+      const byId = new Map();
+      for (let j = 0; j < s.length; j += 4) byId.set(s[j], { shortcut: s.slice(j + 1, j + 4) });
+      for (let j = 0; j < o.length; j += 9) byId.set(o[j], { original: o.slice(j + 1, j + 9) });
+      this.unpackCells.set(d, byId);
+    });
+  }
+
+  /** Drive cells and hierarchy cells, read at once: one round. */
+  async load(driveDocs, chDocs) {
+    const g = this.graph;
+    const needDrive = driveDocs.some((d) => d !== null && !g.cells.has(d));
+    const needCH = chDocs.some((d) => d !== null && !this.chCells.has(d));
+    if (!needDrive && !needCH) return;
+    this.rounds++;
+    await Promise.all([needDrive ? g.load(driveDocs) : null, needCH ? this.loadCH(chDocs) : null]);
+  }
+
+  /** The hierarchy's document of a level-0 key, if an edge or a document read has named it. */
+  chDocOf(key) {
+    return this.keyDoc.get(key) ?? null;
+  }
+
+  /** The documents of level-0 keys no edge has named yet, by their cells (their drive cells are read). */
+  async resolve(keys) {
+    const unknown = keys.filter((k) => !this.keyDoc.has(k));
+    if (!unknown.length) return;
+    const terms = unknown.map((k) => {
+      const p = this.info(k).p;
+      return `c${geohash(p[1], p[0], this.precision)}`;
+    });
+    const entries = await this.ch.exactMany(terms);
+    unknown.forEach((k, i) => {
+      const e = entries[i];
+      if (e) this.keyDoc.set(k, (e.inline ?? this.ch.implied(e)).docs[0]);
+    });
+  }
+
+  /** The hierarchy's documents within `r` metres of a point. */
+  async coverCH([lon, lat], r) {
+    const bits = this.precision * 5;
+    const s = { lon: 360 / 2 ** Math.ceil(bits / 2), lat: 180 / 2 ** Math.floor(bits / 2) };
+    const dLat = r / 111320, dLon = r / (111320 * Math.cos(lat * rad));
+    const terms = [];
+    for (let y = lat - dLat - s.lat; y <= lat + dLat + s.lat; y += s.lat)
+      for (let x = lon - dLon - s.lon; x <= lon + dLon + s.lon; x += s.lon) terms.push(`c${geohash(y, x, this.precision)}`);
+    const entries = await this.ch.exactMany([...new Set(terms)]);
+    return entries.filter(Boolean).map((e) => (e.inline ?? this.ch.implied(e)).docs[0]);
+  }
+
+  chVertex(key) {
+    const c = this.chCells.get(this.chDocOf(key));
+    if (!c) return null;
+    const i = c.local.get(key);
+    return i === undefined ? null : { c, i };
+  }
+
+  /** Whether a key is a vertex's key in the hierarchy (as far as its drive cell or an edge here says). */
+  isCH(key) {
+    const g = this.graph;
+    const level = g.levelOfDoc(Math.floor(key / this.unit));
+    if (level === 0) return true;
+    if (level >= this.levels) return false;
+    const cell = g.cells.get(Math.floor(key / this.unit));
+    if (cell) return !(cell.up.get(key % this.unit) ?? []).some((k) => g.levelOfDoc(Math.floor(k / this.unit)) === 0);
+    // Every key an edge here names is a vertex's key in the hierarchy.
+    return this.keyDoc.has(key);
+  }
+
+  /** What a search needs of a vertex: from its drive cell if read, else from the hierarchy. */
+  info(key) {
+    const g = this.graph;
+    const doc = Math.floor(key / this.unit);
+    const cell = g.cells.get(doc);
+    if (cell) {
+      const i = key % this.unit;
+      return { p: [cell.n[i * 3] / 1e6, cell.n[i * 3 + 1] / 1e6], dead: cell.n[i * 3 + 2] & 2, ban: cell.ban.get(i), multi: cell.multi.get(i), level: cell.level, cell, i };
+    }
+    const v = this.chVertex(key);
+    if (!v) return null;
+    return { p: [v.c.p[v.i * 3] / 1e6, v.c.p[v.i * 3 + 1] / 1e6], dead: v.c.p[v.i * 3 + 2] & 2, ban: v.c.ban.get(v.i), multi: v.c.multi.get(v.i), level: g.levelOfDoc(doc) };
+  }
+
+  async route(from, to, options = {}) {
+    // Over two levels, the hierarchy has the main roads: the drive file's are
+    // needed only as near the ends as the streets.
+    const radius = options.radius ?? (this.levels === 2 ? [Infinity, 3000, 3000] : [Infinity, 10000, 3000]);
+    // A hierarchy is of level 0 with or without its motorways, and drives only one way.
+    const motorways = options.motorways ?? true;
+    if (Boolean(this.ch.attrs.motorways ?? true) !== motorways) throw new Error(`this hierarchy is for drives ${motorways ? "off" : "on"} motorways`);
+    const r = await this.routeWithin(from, to, { ...options, radius });
+    // As route.js: a drive not found is searched again with the radii tripled.
+    // Over two levels the main roads' radius is the streets' (3 km), and an end
+    // snapped to a main road further off than that is reached only by the
+    // drive file's main roads: the retry gives them 30 km at least, as far as
+    // a retry over level 0 alone does.
+    if (!r.found && r.reason === "not connected") {
+      const wider = radius.map((x) => x * 3);
+      if (this.levels === 2) wider[1] = Math.max(wider[1], 30000);
+      return { ...(await this.routeWithin(from, to, { ...options, radius: wider })), retried: true };
+    }
+    return r;
+  }
+
+  async routeWithin(from, to, { radius, turns = true, maxCells = 3000, motorways = true, detail = true }) {
+    const g = this.graph;
+    const reach = radius[1];
+    if (detail && g.hasDetail) g.openLines().catch(() => {});
+    const [da, db] = await Promise.all([g.snap(from[0], from[1]), g.snap(to[0], to[1])]);
+    if (!Number.isFinite(radius[1]) || !Number.isFinite(radius[2])) throw new Error("ch.js needs finite radii for levels 1 and 2");
+    const allowed = await g.allowedNear([from, to], radius);
+    const nearCH = [...new Set([...(await this.coverCH(from, reach)), ...(await this.coverCH(to, reach))])];
+    // The first round: the ends' cells, the main roads and streets near them,
+    // the hierarchy's cells near them, and the core. The drive file's level-0
+    // cells are not read: the hierarchy has level 0's edges, and its cells
+    // its vertices' keys at the other levels.
+    await this.load([...da, ...db, ...allowed], [...nearCH, this.topDoc]);
+    const a = g.nearest(from[0], from[1], da, motorways);
+    const b = g.nearest(to[0], to[1], db, motorways);
+    if (!a || !b) return { found: false, reason: "no road near a point", rounds: this.rounds, stats: this.stats };
+
+    // The way down: from the level-0 vertices near the destination, up, and
+    // the edges down that climb used.
+    const down = new Map(); // higher key → [{ c, o }] edges down from it
+    const entries = [];
+    for (const d of [...nearCH, this.topDoc]) {
+      const c = this.chCells.get(d);
+      for (let i = 0; i < c.k.length; i++) if (metres(c.p[i * 3] / 1e6, c.p[i * 3 + 1] / 1e6, to[0], to[1]) <= reach) entries.push(c.k[i]);
+    }
+    const seen = new Set(entries);
+    let frontier = entries;
+    let climbRounds = 0;
+    while (frontier.length) {
+      const before = this.rounds;
+      await this.load([], frontier.map((k) => this.chDocOf(k)));
+      climbRounds += this.rounds - before;
+      const next = [];
+      for (const k of frontier) {
+        const v = this.chVertex(k);
+        for (const o of v?.c.into.get(v.i) ?? []) {
+          const higher = v.c.e[o + 2];
+          if (!down.has(higher)) down.set(higher, []);
+          down.get(higher).push({ c: v.c, o });
+          if (!seen.has(higher)) {
+            seen.add(higher);
+            next.push(higher);
+          }
+        }
+      }
+      frontier = next;
+    }
+
+    // Near the start, the edges down into the vertices there, as near the
+    // destination: with the drive file's level-0 cells left unread, these
+    // stand for its level-0 (and over two levels level-1) edges near the ends.
+    const downNear = new Map(); // higher key → [{ c, o }]
+    for (const d of [...nearCH, this.topDoc]) {
+      const c = this.chCells.get(d);
+      for (let i = 0; i < c.k.length; i++) {
+        if (metres(c.p[i * 3] / 1e6, c.p[i * 3 + 1] / 1e6, from[0], from[1]) > reach) continue;
+        for (const o of c.into.get(i) ?? []) {
+          const higher = c.e[o + 2];
+          if (!downNear.has(higher)) downNear.set(higher, []);
+          downNear.get(higher).push({ c, o });
+        }
+      }
+    }
+
+    const r = await this.search(a, b, { from, to, radius, allowed: new Set(allowed), down, downNear, turns, maxCells, motorways, detail });
+    return { ...r, snapped: [a.m, b.m], climbRounds, downVertices: seen.size, rounds: this.rounds, stats: this.stats, ...g.credit };
+  }
+
+  async search(a, b, { from, to, radius, allowed, down, downNear, turns, maxCells, motorways, detail }) {
+    const g = this.graph;
+    const unit = this.unit;
+    const goalInfo = this.info(b.key);
+    const goal = goalInfo.p;
+    const perMetre = (10 / (motorways ? g.maxSpeed : g.maxSpeedOff)) * 0.99;
+    const bound = (p) => metres(p[0], p[1], goal[0], goal[1]) * perMetre;
+    const goalKeys = new Set([b.key, ...(goalInfo.cell.up.get(goalInfo.i) ?? [])]);
+    const near = (p, level) => Math.min(metres(p[0], p[1], from[0], from[1]), metres(p[0], p[1], to[0], to[1])) <= radius[level];
+    const stateOf = (key, seg, back, along, phase) => {
+      if (!turns) return `${key}:${phase}`;
+      const f = this.info(key);
+      return `${key}:${f.ban || f.multi ? seg : 0}:${back[0] ?? -1}:${along.map((x) => x.join(".")).join(",")}:${phase}`;
+    };
+    // As route.js: where the rules a car is along go, from `seg` onto `out`.
+    const onward = (along, steps, seg, out) => {
+      const next = [];
+      for (const [rule, k] of along) {
+        const step = steps?.find((x) => x[0] === rule && x[1] === k && x[2] === seg && x[3] === out);
+        if (step) {
+          if (step[4]) return null;
+          next.push([rule, k + 1]);
+        } else if (out === seg && seg !== 0 && !steps?.some((x) => x[0] === rule && x[1] === k)) next.push([rule, k]);
+      }
+      for (const x of steps ?? []) {
+        if (x[1] !== 0 || x[2] !== seg || x[3] !== out) continue;
+        if (x[4]) return null;
+        next.push([x[0], 1]);
+      }
+      return next.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    };
+    // The keys of a vertex at every level, from its drive cell or its cell here, as far as either is read.
+    const allKeys = (key) => {
+      const f = this.info(key);
+      if (f?.cell) return [key, ...(f.cell.up.get(f.i) ?? [])];
+      const v = this.chVertex(key);
+      return v ? [key, ...(v.c.up.get(v.i) ?? [])] : [key];
+    };
+
+    const s0 = stateOf(a.key, 0, [], [], "u");
+    const best = new Map([[s0, 0]]);
+    const prev = new Map();
+    const heap = new Heap();
+    heap.push([bound(this.info(a.key).p), 0, a.key, 0, s0, [], [], "u"]);
+    let expanded = 0, banned = 0, uturns = 0, shortcutsUsed = 0;
+    let found = null;
+    let reason = "not connected";
+    const cellsBefore = g.cells.size + this.chCells.size;
+    while (heap.size) {
+      const [, gc, key, seg, state, back, along, phase] = heap.pop();
+      if (gc > best.get(state)) continue;
+      if (goalKeys.has(key)) { found = state; break; }
+      expanded++;
+      const f = this.info(key);
+      const ban = turns ? f.ban : undefined;
+      const moves = [];
+      const check = (out, fnext) => {
+        if (ban?.has(`${seg},${out}`)) { banned++; return null; }
+        const next = turns ? onward(along, f.multi, seg, out) : [];
+        if (!next) { banned++; return null; }
+        if (turns && !f.dead && back.includes(fnext)) { uturns++; return null; }
+        return next;
+      };
+      if (f.cell) {
+        // Other levels of this vertex, at no cost; down only near an end (checked below).
+        for (const k of f.cell.up.get(f.i) ?? []) moves.push({ next: k, cost: 0, seg, change: true, back, along, phase });
+        // The drive file's edges: level 0's within radius[1] of an end, as main roads'.
+        if (near(f.p, f.level === 0 ? 1 : f.level)) {
+          const here = allKeys(key);
+          for (const j of f.cell.out.get(f.i) ?? []) {
+            if (!motorways && f.cell.motor.has(j)) continue;
+            const out = f.cell.e[j + 4];
+            const next = f.cell.e[j + 1];
+            const ok = check(out, next);
+            if (ok) moves.push({ next, cost: f.cell.e[j + 2], dm: f.cell.e[j + 3], seg: out, back: here, along: ok, phase });
+          }
+        }
+      }
+      if (this.isCH(key)) {
+        const v = this.chVertex(key);
+        // Other levels of this vertex, as its drive cell would give them.
+        if (!f.cell) for (const k of v?.c.up.get(v.i) ?? []) moves.push({ next: k, cost: 0, seg, change: true, back, along, phase });
+        const edges = [];
+        // Up only before going down, but either way within radius[1] of an
+        // end, as the drive file's edges there are: down near the start
+        // keeps the phase, as a drive edge does.
+        const nearEnd = near(f.p, 1);
+        if (phase === "u" || nearEnd) for (const o of v?.c.out.get(v.i) ?? []) edges.push({ c: v.c, o, to: v.c.e[o + 2] });
+        for (const ref of down.get(key) ?? []) edges.push({ ...ref, to: ref.c.k[ref.c.e[ref.o]], down: true });
+        if (nearEnd) for (const ref of downNear.get(key) ?? []) edges.push({ ...ref, to: ref.c.k[ref.c.e[ref.o]] });
+        for (const { c, o, to: next, down: isDown } of edges) {
+          const e = c.e;
+          const ok = check(e[o + 4], e[o + 6]);
+          if (!ok) continue;
+          moves.push({ next, cost: e[o + 3], dm: 0, seg: e[o + 5], back: allKeys(e[o + 7]), along: ok, phase: isDown ? "d" : phase, ch: { doc: c.w + (c.p[e[o] * 3 + 2] >> 3), id: e[o + 8] }, first: e[o + 4] });
+        }
+      }
+      const isZero = (k) => this.isCH(k);
+      // Off the hierarchy, a drive may go up it again when it comes back to it.
+      const phaseOf = (m) => (isZero(m.next) ? m.phase : "u");
+      const better = moves.filter((m) => {
+        const d = Math.floor(m.next / unit);
+        if (!isZero(m.next) && !allowed.has(d)) return false;
+        const known = this.info(m.next) ? best.get(stateOf(m.next, m.seg, m.back, m.along, phaseOf(m))) : undefined;
+        return gc + m.cost < (known ?? Infinity);
+      });
+      if (!better.length) continue;
+      // A level-0 vertex reached by a drive edge may be named by no edge here:
+      // its document is then found by its point, from its drive cell.
+      const zero = better.filter((m) => isZero(m.next));
+      const unnamed = zero.filter((m) => this.chDocOf(m.next) === null);
+      await this.load(
+        [...better.filter((m) => !isZero(m.next)), ...unnamed.filter((m) => !this.info(m.next))].map((m) => Math.floor(m.next / unit)),
+        zero.map((m) => this.chDocOf(m.next)),
+      );
+      if (unnamed.length) {
+        await this.resolve(unnamed.map((m) => m.next));
+        await this.load([], unnamed.map((m) => this.chDocOf(m.next)));
+      }
+      if (g.cells.size + this.chCells.size - cellsBefore > maxCells) { reason = `gave up after ${maxCells} cells`; break; }
+      for (const m of better) {
+        const nf = this.info(m.next);
+        if (!nf) continue;
+        // Descending is allowed only where the lower level may be used.
+        if (m.change && nf.level > f.level && !near(nf.p, nf.level)) continue;
+        const ng = gc + m.cost;
+        const ns = stateOf(m.next, m.seg, m.back, m.along, phaseOf(m));
+        if (ng >= (best.get(ns) ?? Infinity)) continue;
+        best.set(ns, ng);
+        prev.set(ns, { state, key, dm: m.dm ?? 0, seg: m.change ? 0 : m.seg, ch: m.ch, level: nf.level, change: Boolean(m.change) });
+        heap.push([ng + bound(nf.p), ng, m.next, m.seg, ns, m.back, m.along, phaseOf(m)]);
+      }
+    }
+    const result = { found: found !== null, motorways, expanded, banned, uturns, cellsRead: g.cells.size + this.chCells.size, ends: [a.key, b.key] };
+    if (found === null) return { ...result, reason };
+
+    // The steps, each an edge of the drive file or of the hierarchy.
+    const steps = [];
+    for (let st = found; prev.has(st); st = prev.get(st).state) {
+      const p = prev.get(st);
+      steps.push({ from: p.key, to: Number(st.split(":")[0]), ...p });
+    }
+    steps.reverse();
+    // Unpack the shortcuts, reading their owners' unpack documents, then
+    // their middle vertices', a round each depth.
+    let unpackRounds = 0;
+    let todo = steps;
+    let first = true;
+    for (;;) {
+      const need = todo.filter((s) => s.ch && !s.rec).map((s) => s.ch.doc);
+      if (!need.length) break;
+      const before = this.rounds;
+      await this.loadUnpack(need);
+      unpackRounds += this.rounds - before;
+      const next = [];
+      for (const s of todo) {
+        if (!s.ch || s.rec) { next.push(s); continue; }
+        const rec = this.unpackCells.get(s.ch.doc).get(s.ch.id);
+        if (first && rec.shortcut) shortcutsUsed++;
+        if (rec.original) next.push({ ...s, rec: rec.original });
+        else next.push({ ch: { doc: rec.shortcut[2], id: rec.shortcut[0] } }, { ch: { doc: rec.shortcut[2], id: rec.shortcut[1] } });
+      }
+      first = false;
+      todo = next;
+    }
+    // An original edge is named by the keys of the level it is on, its
+    // segment and points from its record; the drive file's steps as found.
+    const flat = [];
+    const points = new Map(); // a key → its point, where the drive file's cell of it may not be read
+    for (const s of todo) {
+      if (!s.rec) { flat.push(s); continue; }
+      const [dm, level, fromKey, toKey, x2, y2, seg, geo] = s.rec;
+      points.set(toKey, [x2 / 1e6, y2 / 1e6]);
+      flat.push({ from: fromKey, to: toKey, seg, dm, level, geo });
+    }
+    // Where one step ends at a vertex by one level's key and the next starts
+    // by another's, the change of level is a step of its own, with no segment.
+    const keys = [flat[0]?.from ?? a.key];
+    const segs = [];
+    for (const s of flat) {
+      if (s.from !== keys[keys.length - 1]) {
+        keys.push(s.from);
+        segs.push(0);
+      }
+      keys.push(s.to);
+      segs.push(s.seg);
+    }
+    const levels = [0, 0, 0];
+    for (const s of flat) if (s.dm) levels[s.level] += s.dm / 10000;
+    const line = [];
+    for (const k of keys) {
+      const pt = this.info(k)?.p ?? points.get(k) ?? this.pointCH(k);
+      if (!pt) continue;
+      const last = line[line.length - 1];
+      if (!last || last[0] !== pt[0] || last[1] !== pt[1]) line.push(pt);
+    }
+    const km = levels[0] + levels[1] + levels[2];
+    const out = { ...result, seconds: Math.round(best.get(found) / 10), costExact: best.get(found), km: +km.toFixed(2), kmByLevel: levels.map((x) => +x.toFixed(1)), line, keys, segs, shortcutsUsed, unpackRounds };
+    if (detail && g.hasDetail) {
+      // The pieces driven, with their ends' points: an original's end is in
+      // its record, and its start is the step before's end (the first, the
+      // start's, whose drive cell is read). A drive edge's document is from
+      // its owner's drive cell; an original's from its record.
+      const pieces = [];
+      let here = this.info(flat[0]?.from ?? a.key)?.p ?? null;
+      for (const s of flat) {
+        const pa = this.info(s.from)?.p ?? points.get(s.from) ?? this.pointCH(s.from) ?? here;
+        const pb = this.info(s.to)?.p ?? points.get(s.to) ?? this.pointCH(s.to);
+        here = pb;
+        if (s.change) continue;
+        const pos = s.geo !== undefined ? s.geo : g.geoPosOf(Math.min(s.from, s.to));
+        if (!pa || !pb) throw new Error(`no point for a step of the path (${s.from} → ${s.to})`);
+        pieces.push({ from: s.from, to: s.to, dm: s.dm, a: pa, b: pb, pos });
+      }
+      Object.assign(out, await g.detail(pieces, this));
+    }
+    return out;
+  }
+
+  pointCH(key) {
+    if (key === undefined) return null;
+    const v = this.chVertex(key);
+    if (!v) return null;
+    return [v.c.p[v.i * 3] / 1e6, v.c.p[v.i * 3 + 1] / 1e6];
+  }
+}
