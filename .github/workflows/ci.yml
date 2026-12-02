@@ -43,6 +43,16 @@ jobs:
       # with a class.
       - run: node scripts/check-operations.ts
 
+      # test/fixtures are what test/fixtures/build.sh makes with the mokuji
+      # CLI pipeline/tools.json pins (its release binary, downloaded and
+      # checked by pipeline/mokuji.py), byte for byte.
+      - name: Fixtures
+        run: |
+          set -eu
+          MOKUJI=$(python3 -c 'import sys; sys.path.insert(0, "pipeline"); import mokuji; print(mokuji.ensure("work")[0])')
+          (cd test/fixtures && MOKUJI="$MOKUJI" sh build.sh > /dev/null)
+          git diff --exit-code --stat test/fixtures
+
       # The Worker in the Workers runtime, against test/fixtures.
       - run: pnpm test
 

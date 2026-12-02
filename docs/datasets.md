@@ -64,7 +64,7 @@ pipeline/
   pois.py                the same for a POI index, with its own prior
   policy.py              which names are indexed, and the ranking prior
   shard.py               the continent rule
-  mokuji.py, tools.json  the mokuji CLI, built at a pinned commit
+  mokuji.py, tools.json  the mokuji CLI, a pinned release
 schema/
   source.schema.json
   index.schema.json
@@ -353,9 +353,10 @@ python3 pipeline/build.py indexes/places-world.json --out build/v1
 
 `pipeline/build.py` does, in order:
 
-1. Checks the license family, and builds the mokuji CLI at the commit
-   `pipeline/tools.json` pins (a `git archive` of a local clone, or a clone
-   from GitHub).
+1. Checks the license family, and gets the mokuji CLI at the release
+   `pipeline/tools.json` pins: the release's binary, checked against its
+   hash, or where there is none for the platform, a build of the release's
+   commit (a `git archive` of a local clone, or a clone from GitHub).
 2. Reads every record, keeps the categories asked for, and writes one corpus
    line per record into its shard: the continent of its country by
    `countryInfo.txt`. A record with no country is in no shard. With
@@ -1521,7 +1522,7 @@ counted:
   "index": "places-world",
   "built_at": "2026-10-01T00:40:00Z",
   "pipeline": { "commit": "…", "dirty": true },
-  "mokuji": { "repo": "https://github.com/reearth/mokuji", "commit": "6dfeed4…" },
+  "mokuji": { "repo": "https://github.com/reearth/mokuji", "version": "0.4.0", "commit": "b2101be…" },
   "files": [
     {
       "source": "geonames",

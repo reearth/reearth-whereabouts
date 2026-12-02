@@ -146,18 +146,21 @@ prefixed by the folder, to `jp-pois/manifest.json`; no deploy is needed.
 The workflow runs in the `production` environment and needs its secrets
 `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 token with Object Read &
 Write on reearth-places alone, which rclone reads as
-`RCLONE_CONFIG_R2_*`). The mokuji CLI is not compiled there: a build of
-`pipeline/tools.json`'s commit for x86_64 Linux is kept in the bucket under
-`_private/tools/`, which `/files` never serves, and the job checks it
-against the hash in `tools.json`. A new pin is built and uploaded by hand:
+`RCLONE_CONFIG_R2_*`). The mokuji CLI is not compiled there:
+`pipeline/mokuji.py` downloads the binary of the release `pipeline/tools.json`
+pins from reearth/mokuji's GitHub releases, and checks it against the hash in
+`tools.json`. A new pin is the release's version, the commit its tag names,
+and the hashes from its checksums file:
 
 ```sh
-C=$(python3 -c 'import json;print(json.load(open("pipeline/tools.json"))["mokuji"]["commit"])')
-mkdir -p /tmp/mokuji-src && git -C ../mokuji archive $C | tar -x -C /tmp/mokuji-src
-docker run --rm --platform linux/amd64 -v /tmp/mokuji-src:/src -w /src rust:1-bookworm cargo build --release -p mokuji-cli
-op run --env-file=.env.rclone -- rclone --config rclone.conf.example copyto /tmp/mokuji-src/target/release/mokuji r2:reearth-places/_private/tools/mokuji-${C:0:12}-linux-x86_64
-shasum -a 256 /tmp/mokuji-src/target/release/mokuji   # into tools.json
+V=0.4.0
+gh release download v$V -R reearth/mokuji -p "mokuji_${V}_checksums.txt" -O -   # the tarballs' sha256, into tools.json
+gh api repos/reearth/mokuji/commits/v$V -q .sha                              # into tools.json
 ```
+
+A changed `tools.json` is a change to the POI, postal and address builds'
+code (`scripts/publish.py`), so the next Monday's updates rebuild and publish
+those with the new CLI. The places collection is rebuilt by hand.
 
 The same publish runs from a working copy:
 

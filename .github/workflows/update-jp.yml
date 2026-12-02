@@ -105,20 +105,6 @@ jobs:
             exit "$rc"
           fi
 
-      # The mokuji CLI at pipeline/tools.json's commit, prebuilt (see
-      # update-jp-pois.yml).
-      - name: mokuji
-        if: steps.changed.outputs.build == 'true'
-        run: |
-          set -eu
-          read -r key sum commit < <(python3 -c 'import json;m=json.load(open("pipeline/tools.json"))["mokuji"];b=m["linux-x86_64"];print(b["key"],b["sha256"],m["commit"])')
-          mkdir -p work/tools
-          rclone --config rclone.conf.example copyto "r2:reearth-places/$key" work/tools/mokuji
-          echo "$sum  work/tools/mokuji" | sha256sum -c -
-          chmod +x work/tools/mokuji
-          echo "MOKUJI=$GITHUB_WORKSPACE/work/tools/mokuji" >> "$GITHUB_ENV"
-          echo "MOKUJI_COMMIT=$commit" >> "$GITHUB_ENV"
-
       - name: Fetch and build
         if: steps.changed.outputs.build == 'true'
         env:
