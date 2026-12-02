@@ -9,11 +9,11 @@ timetables), and so are trips on foot and by train, which need it. As of
 
 | | Built and checked | Not yet |
 |---|---|---|
-| Drive file | All of Japan from Overture: 313 MB, 10.64 M vertices; one-way streets, turn bans of one to three steps. In 関東, the lines along the roads, road names and numbers, and junction names, in a line file beside it (46 MB) | Rebuilt from the seven boxes: this build's four cut off 福江島 and took in 鬱陵島 and 国後島. Overture's monthly release is taken by hand (fetch.py, 3 h 13 min) |
+| Drive file | All of Japan from Overture: 313 MB, 10.64 M vertices; one-way streets, turn bans of one to three steps. In 関東, the lines along the roads, road names and numbers, and junction names, in a line file beside it (46 MB) | Rebuilt from the seven boxes: this build's four cut off 福江島 and took in 鬱陵島 and 国後島. Overture's monthly release is taken by update-drive.yml, run by hand until its schedule is merged |
 | Drive hierarchy | Over levels 0 and 1, 193 MB (and 189 MB off motorways). 17 drives across Japan within 0.67% of kenro's quickest, every path a real one; 7 to 13 rounds, 7.7 to 12.3 MB a drive | Times and memory of the build re-measured after the last change |
 | Walk file | All of Japan from OSM: 319 MB, 14.79 M vertices. 26 walks equal kenro's to the centimetre; a walk across a city under a second | Walks of 7 to 20 km take more rounds: 28 and 2.0 s for 13 km, at 50 ms a round. Walks over 20 km are not offered |
 | Readers | route.js and walk-route/route.js run in Node and in a page; ch.js, the hierarchy's, in Node only (cli-ch.ts) | No package, no tests, no API; the drive page does not use the hierarchy |
-| Checks | check.py against kenro for each, by hand | Not in CI; samples picked by hand |
+| Checks | check.py against kenro for each, by hand; a gate of fixed samples before every upload (pipeline/routing.py) | kenro's check not in CI; samples picked by hand |
 
 ## Decided (2026-12-03)
 
@@ -153,11 +153,16 @@ timetables), and so are trips on foot and by train, which need it. As of
   - Overture's roads: monthly, 3 hours on this connection, 1.7 GB of
     parquet.
   - OSM's Japan extract: 2.3 GB, from Geofabrik, daily or weekly.
-  - Both go through `sources/` as [docs/datasets.md](../docs/datasets.md)
-    lays out (source.json, sources.lock, provenance). Its intermediate
-    records and its copies of each source were made for place records.
-    They do not fit gigabytes of road network: what a routing build
-    publishes besides its files is to be decided.
+  - Both are sources now, `sources/overture-transportation` and
+    `sources/osm-japan` (source.json, LICENSE.pdf, fetch.py writing
+    fetch.lock.json), of a new kind, `network`, with no records or sample.
+    A build publishes its files with manifest.json, sources.lock.json and
+    attribution.json, not the sources' data
+    ([docs/operations.md](../docs/operations.md), Routing files).
+  - `.github/workflows/update-drive.yml` and `update-walk.yml` build and
+    upload when Overture's release, Geofabrik's extract or the code has
+    changed since the last upload. They run by hand until their schedule
+    is merged (weekly checks; the drives then build once a release).
 - **Overture's data.** Two heuristics fix it today: turn bans that trap a
   car are dropped, and pieces of 100 m or less between main roads are
   lifted to their level. New releases may need others. The drive checks
@@ -186,14 +191,18 @@ timetables), and so are trips on foot and by train, which need it. As of
 
 ### Building
 
-- **Into the pipeline.**
-  - The proto scripts (fetch, prepare, build, ch) become steps in
-    `pipeline/`, with each file's sources recorded.
+- **Into the pipeline.** Done, around the proto scripts, which stay here
+  unchanged while they change faster than the pipeline:
+  - `pipeline/routing.py` checks the licenses, gates the build (below) and
+    writes each build's manifest, sources.lock.json (every file fetched,
+    and the commit) and attribution.json; `pipeline/routing.json` says
+    what each kind is made of.
   - The drive file and its hierarchy are already bound by digest, so a
     reader refuses a mismatched pair.
-  - The license check covers index definitions (`indexes/*.json`). The
-    routing files need it too, or a rule of their own, so that ODbL data
-    stays out of the permissive files.
+  - The license check covers `pipeline/routing.json` too: its sources must
+    be in the `odbl` family, so ODbL data stays out of the permissive
+    files (`scripts/validate.py` in CI, and `routing.py licenses` before
+    each build).
 - **Machine size.** GitHub's standard runner does it.
   - `.github/workflows/routing-build.yml` built everything for Japan on
     2026-12-02 (run 46939889793). The runner was a public repository's: 4
@@ -217,9 +226,17 @@ timetables), and so are trips on foot and by train, which need it. As of
     which does not give the same bytes on x86 Linux as on ARM macOS.
   - check.py peaked at 13 GB on a Mac (SQLite's), and was not run there.
 - **Checks as a gate.**
+  - Each update runs the CLIs over `pipeline/routing.json`'s samples and
+    stops before the upload unless every drive (ten, 関東 to 沖縄 and
+    福江島, by motorway and off them, with the levels and with each
+    hierarchy) and every walk (cli.ts's thirteen) is found, credited, of a
+    sane length and speed, within 15% of the figures measured here where
+    there are some, and no slower with a hierarchy than with the levels
+    (over level 0, exactly as quick).
   - Run check.py against kenro on a fixed set of drives and walks, every
-    build, and fail the build on a mismatch. CI needs kenro's loadable
-    extension built.
+    build, and fail the build on a mismatch: not yet. CI needs kenro's
+    loadable extension built (prebuilt and kept in the bucket, as the
+    mokuji CLI is, would do), and check.py peaked at 13 GB.
   - Today's samples were picked by hand: 36 drives, 13 walks, and the turn
     cases in 関東. A few hundred random pairs across Japan would cover
     more.
@@ -285,7 +302,10 @@ timetables), and so are trips on foot and by train, which need it. As of
     files here.
   - A custom domain also makes everything in the bucket public.
 - **Upload** the files beside the others, versioned by date as the bucket
-  already is.
+  already is: `scripts/publish.py routing-drive` and `routing-walk`, to
+  `routing/<date>/drive/` and `routing/<date>/walk/`, with
+  `routing/<kind>-latest.json` naming the last. Not listed in
+  `/v1/datasets`, though `/files` serves them to anyone who knows the key.
 - **The endpoint** (with B): a route a request, with:
   - limits on distance and on rounds;
   - the files' attribution in the answer, as `/attribution` gives for the
@@ -309,12 +329,16 @@ timetables), and so are trips on foot and by train, which need it. As of
    drives in 関東, Japan's to be measured with the rebuild below.
 2. Rebuild the drive file from the seven boxes. Move the build into the
    pipeline, with kenro's check as a gate and a larger random sample of
-   pairs.
+   pairs: in the pipeline, with a gate of fixed samples (福江島 among them,
+   which the four boxes cut off); kenro's check and the random pairs are
+   still to do. The rebuild is the update's first run.
 3. Make the routers a package with tests.
    - Close the rounds on short drives.
    - Instructions and points on the way.
-4. Upload to R2. Measure the cache, and the Worker if it searches.
+4. Upload to R2 (update-drive.yml, update-walk.yml). Measure the cache, and
+   the Worker if it searches.
 5. The endpoint or the client library, then the documentation.
-6. Refresh on a schedule.
+6. Refresh on a schedule: the workflows are written; their schedule is
+   held for review.
 7. Later: a hierarchy over the walking graph, walks for a wheelchair, and
    true alternative routes.

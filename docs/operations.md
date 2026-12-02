@@ -68,6 +68,7 @@ jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 
 jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24), the municipalities under jp_reverse_municipalities
 jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB; 95.3 MB keyed by their codes too, with their counts
 jp-reverse/<date>/municipality.mokuji  the municipalities and prefectures, each the union of its areas, 10.2 MB
+routing/<date>/drive/, routing/<date>/walk/  the routing files, uploaded but not served (Routing files, below)
 ```
 
 Builds are no longer numbered: each collection's manifest points into a
@@ -250,6 +251,65 @@ published by hand with `--resized`, which skips that check.
 
 The place names are published the same way (`scripts/publish.py places`)
 after `pipeline/build.py indexes/places-world.json`.
+
+### Routing files
+
+The drive and walk files of proto/drive-route and proto/walk-route are
+built for all of Japan and uploaded, and nothing serves them yet: no
+manifest the Worker reads names them, `/v1/datasets` does not list them,
+and there is no `/v1/route` (proto/TOWARD-RELEASE.md). `/files` serves
+every key outside `_private/`, so anyone who knows a file's key can read it.
+
+| Kind | Files | From | Built by | Rebuilt |
+|---|---|---|---|---|
+| drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names from `sources/osm-japan` | `.github/workflows/update-drive.yml` | by hand, when Overture has released or the code changed |
+| walk | walk.mokuji, walk-lines.mokuji | `sources/osm-japan` (Geofabrik's extract) | `.github/workflows/update-walk.yml` | by hand, when the extract or the code changed |
+
+The bucket:
+
+```
+routing/<date>/drive/*.mokuji      the files, with manifest.json (each file's size and sha256, and the sources' credits),
+routing/<date>/walk/*.mokuji       sources.lock.json (what was read, and the commit) and attribution.json
+routing/drive-latest.json          the manifest of the last upload, its paths under <date>/,
+routing/walk-latest.json           and build_inputs: what the next run compares with
+```
+
+The scripts stay in proto/, unchanged, while the routers are prototypes;
+`pipeline/routing.py` is what the pipeline adds around them, with
+`pipeline/routing.json` for what each kind is made of:
+
+1. `licenses`: every source under ODbL (the `odbl` family), as the files
+   say they are, apart from the `permissive` ones; `scripts/validate.py`
+   checks `pipeline/routing.json` in CI the same way.
+2. The sources' `fetch.py` (each writes `fetch.lock.json`), then the
+   proto steps in the order the trial on GitHub's runner proved
+   (proto/TOWARD-RELEASE.md, Building): for the drives fetch, junctions,
+   prepare, build, and `ch.ts` four times, a job each; for the walks
+   prepare and build. One heavy step runs at a time on each runner, with
+   12 GB of swap made first.
+3. `gate`: the drives of `pipeline/routing.json` (関東, 名古屋, 仙台,
+   新潟 to 金沢, 札幌 to 函館, 四国, 九州, 福江島, 沖縄), by motorway and off
+   them, with the levels and with each hierarchy, and the walks of
+   proto/walk-route/cli.ts. Each must be found and credited to every source
+   under ODbL. A drive must snap within 1 km of its ends, be no shorter than
+   the straight line less that, at most 2.5 times it, and average 8 to
+   100 km/h; where routing.json gives km and minutes (four drives by
+   motorway) or km (the walks), within 15% of them. A hierarchy's drive is
+   no slower than the levels', and over level 0 exactly as quick. kenro's exact check (proto/*/check.py) is not run: it needs
+   kenro's loadable extension built, and peaked at 13 GB.
+4. `assemble`: manifest.json, sources.lock.json and attribution.json beside
+   the files.
+5. `scripts/publish.py routing-drive` (or `routing-walk`): the files to
+   `routing/<date>/<kind>/`, their sizes checked in the bucket and held to
+   within 15% of the last upload's (`--resized` skips that), then
+   `routing/<kind>-latest.json`; the kind's folders beyond the three newest
+   are deleted.
+
+Each workflow first asks `scripts/publish.py routing-<kind> --changed`
+whether Overture's latest release (drives) or Geofabrik's extract (walks),
+or the code that builds the files, differs from the last upload's, and runs
+by hand with `force` to build anyway. Both use the `production`
+environment's R2 keys, as the other updates do. A failure opens an issue.
 
 ## Deploying
 
