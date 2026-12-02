@@ -2,7 +2,7 @@
   "name": "@reearth/whereabouts",
   "version": "0.0.0",
   "private": true,
-  "description": "Query Re:Earth Whereabouts' mokuji files — place names, Japan's POIs, postal codes, addresses and 町丁目 — over HTTP range requests or from local files, in a browser, a worker or Node",
+  "description": "Query Re:Earth Whereabouts' mokuji files — place names, Japan's POIs, postal codes, addresses and 町丁目, and walking and driving routes — over HTTP range requests or from local files, in a browser, a worker or Node",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -10,7 +10,8 @@
     "./jp": "./src/jp.ts",
     "./complete": "./src/complete.ts",
     "./geohash": "./src/geohash.ts",
-    "./open": "./src/open.ts"
+    "./open": "./src/open.ts",
+    "./route": "./src/route.ts"
   },
   "dependencies": {
     "mokuji": "0.4.0"

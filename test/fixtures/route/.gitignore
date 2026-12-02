@@ -1,0 +1,2 @@
+# The build scripts write it beside their inputs (ch.ts reads the drive's)
+*/keys.tsv

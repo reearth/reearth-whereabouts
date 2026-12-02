@@ -1,0 +1,285 @@
+// @reearth/whereabouts/route over the routing fixtures (test/fixtures/route,
+// rebuilt by its build.sh from make.py's made-up town): a grid of streets
+// with main roads, a one-way street, a motorway and a turn a car may not
+// make, and a grid of paths with named ways and steps.
+
+import { env as workerEnv } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { DriveGraph, directionOf, instructions, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
+import type { LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
+import type { Source } from "mokuji";
+
+// The bindings vitest.config.ts adds: the fixtures' bytes.
+interface Fixtures {
+  FIXTURE_DRIVE: ArrayBuffer;
+  FIXTURE_DRIVE_LINES: ArrayBuffer;
+  FIXTURE_DRIVE_CH: ArrayBuffer;
+  FIXTURE_DRIVE_CH_LOCAL: ArrayBuffer;
+  FIXTURE_DRIVE_CH2: ArrayBuffer;
+  FIXTURE_DRIVE_CH2_LOCAL: ArrayBuffer;
+  FIXTURE_WALK: ArrayBuffer;
+  FIXTURE_WALK_LINES: ArrayBuffer;
+  FIXTURE_OTHER_DRIVE: ArrayBuffer;
+  FIXTURE_OTHER_DRIVE_LINES: ArrayBuffer;
+  FIXTURE_OTHER_WALK_LINES: ArrayBuffer;
+}
+const env = workerEnv as unknown as Fixtures;
+
+/** A file's bytes as a mokuji Source, counting its reads. */
+function source(buffer: ArrayBuffer): Source & { reads: number } {
+  const s = {
+    reads: 0,
+    read(offset: number, length: number) {
+      s.reads++;
+      return new Uint8Array(buffer.slice(offset, offset + length));
+    },
+  };
+  return s;
+}
+
+// The town's grid, as make.py lays it out: street r (north) by c (east).
+const street = (r: number, c: number): LonLat => [139.6 + c * 0.001105, 35.6 + r * 0.000898];
+const path = (r: number, c: number): LonLat => [139.7 + c * 0.000276, 35.66 + r * 0.000225];
+
+const drive = () =>
+  openDrive(source(env.FIXTURE_DRIVE), {
+    lines: source(env.FIXTURE_DRIVE_LINES),
+    hierarchies: [source(env.FIXTURE_DRIVE_CH2), source(env.FIXTURE_DRIVE_CH2_LOCAL)],
+  });
+const walk = () => openWalk(source(env.FIXTURE_WALK), { lines: source(env.FIXTURE_WALK_LINES) });
+
+function found(r: Route | NoRoute): Route {
+  if (!r.found) throw new Error(`no route: ${r.message}`);
+  return r;
+}
+const roadNames = (r: Route) => r.roads.map((x) => x.name ?? x.routes.map((t) => t.name ?? t.ref).join("/"));
+
+describe("drive", () => {
+  it("takes the motorway across town, along its line, naming its roads and interchanges", async () => {
+    const r = found(await (await drive()).route([street(16, 0), street(16, 33)]));
+    expect(r.mode).toBe("drive");
+    expect(r.seconds).toBe(333);
+    expect(r.metres).toBe(3398);
+    expect(r.detail).toBe(true);
+    expect(roadNames(r)).toContain("テスト高速道路");
+    expect(r.junctions.map((j) => j.name)).toEqual(["西IC", "東IC"]);
+    expect(r.junctions.map((j) => j.kind)).toEqual(["motorway_junction", "motorway_junction"]);
+    // The motorway's line bends between its vertices: more points than vertices.
+    expect(r.geometry.length).toBeGreaterThan(r.steps.length + 1);
+    expect(r.legs).toHaveLength(1);
+    expect(r.legs[0].line).toEqual([0, r.geometry.length - 1]);
+    // The credit and license to show with it: OSM's ODbL and Overture's citation.
+    expect(r.license).toBe("ODbL-1.0");
+    expect(r.attribution).toContain("© OpenStreetMap contributors");
+    expect(r.attribution).toContain("Overture Maps Foundation");
+    const onto = r.instructions.find((i) => i.name === "テスト高速道路")!;
+    expect(onto).toMatchObject({ type: "turn", junction: "西IC" });
+    expect(r.instructions[0].type).toBe("depart");
+    expect(r.instructions[r.instructions.length - 1].type).toBe("arrive");
+    expect(r.instructions.reduce((t, i) => t + i.metres, 0)).toBeCloseTo(r.metres, -1);
+  });
+
+  it("keeps off motorways when asked, by the off-motorway hierarchy, as the levels do", async () => {
+    const d = await drive();
+    const r = found(await d.route([street(16, 0), street(16, 33)], { motorways: false }));
+    expect(r.seconds).toBe(792);
+    expect(roadNames(r)).not.toContain("テスト高速道路");
+    const levels = found(await d.route([street(16, 0), street(16, 33)], { motorways: false, hierarchy: false }));
+    expect(levels.seconds).toBe(r.seconds);
+  });
+
+  it("finds the same drives with the hierarchies as with the levels", async () => {
+    const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)]];
+    for (const ch of [[env.FIXTURE_DRIVE_CH, env.FIXTURE_DRIVE_CH_LOCAL], [env.FIXTURE_DRIVE_CH2, env.FIXTURE_DRIVE_CH2_LOCAL]]) {
+      const d = await openDrive(source(env.FIXTURE_DRIVE), { lines: source(env.FIXTURE_DRIVE_LINES), hierarchies: ch.map(source) });
+      for (const [a, b] of pairs) {
+        for (const motorways of [true, false]) {
+          const withCH = found(await d.route([a, b], { motorways }));
+          const levels = found(await d.route([a, b], { motorways, hierarchy: false }));
+          expect(withCH.seconds).toBe(levels.seconds);
+          expect(withCH.geometry).toEqual(levels.geometry);
+        }
+      }
+    }
+  });
+
+  it("does not make the turn the file bans, nor drive a one-way street the wrong way", async () => {
+    // Left from 桜通り onto けやき通り at 桜通り交差点 is banned: the drive goes round.
+    const d = await drive();
+    const r = found(await d.route([street(5, 2), street(12, 10)]));
+    expect(r.seconds).toBe(182);
+    // Nowhere does the line come from the west into 桜通り交差点 and leave it north.
+    const [x, y] = street(5, 10);
+    const at = (p: LonLat) => Math.abs(p[0] - x) < 1e-6 && Math.abs(p[1] - y) < 1e-6;
+    const turned = r.geometry.some((p, i) => at(p) && i > 0 && i + 1 < r.geometry.length && r.geometry[i - 1][0] < x && r.geometry[i + 1][1] > y);
+    expect(turned).toBe(false);
+    const ignoring = await (await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null })).route(street(5, 2), street(12, 10), { turns: false });
+    expect(ignoring.seconds).toBe(155);
+    // Row 20 is one-way, eastbound: westward, the drive leaves it (off the
+    // motorway, which would be quicker either way).
+    const west = found(await d.route([street(20, 30), street(20, 2)], { hierarchy: false, motorways: false }));
+    expect(west.geometry.some(([, lat]) => Math.abs(lat - street(20, 0)[1]) > 1e-6)).toBe(true);
+    const east = found(await d.route([street(20, 2), street(20, 30)], { hierarchy: false, motorways: false }));
+    expect(east.geometry.every(([, lat]) => Math.abs(lat - street(20, 0)[1]) < 1e-6)).toBe(true);
+  });
+
+  it("goes through points on the way, a leg each, and says where each is reached", async () => {
+    const d = await drive();
+    const points = [street(5, 2), street(12, 10), street(12, 20)];
+    const r = found(await d.route(points));
+    expect(r.legs).toHaveLength(2);
+    const [one, two] = await Promise.all([d.route(points.slice(0, 2)), d.route(points.slice(1))]).then((x) => x.map(found));
+    expect(r.legs.map((l) => l.seconds)).toEqual([one.seconds, two.seconds]);
+    expect(r.seconds).toBe(one.seconds! + two.seconds!);
+    expect(r.metres).toBe(one.metres + two.metres);
+    expect(r.legs[0].line[1]).toBe(r.legs[1].line[0]);
+    expect(r.legs[0].to).toEqual(points[1]);
+    const waypoint = r.instructions.find((i) => i.type === "waypoint")!;
+    expect(waypoint.at).toBe(r.legs[1].line[0]);
+    expect(r.instructions.filter((i) => i.type === "waypoint")).toHaveLength(1);
+  });
+
+  it("reads nothing of the line file without detail, and then the vertices joined straight", async () => {
+    const lines = source(env.FIXTURE_DRIVE_LINES);
+    const d = await openDrive(source(env.FIXTURE_DRIVE), { lines, hierarchies: [source(env.FIXTURE_DRIVE_CH2)] });
+    const plain = found(await d.route([street(3, 3), street(30, 30)], { detail: false }));
+    expect(lines.reads).toBe(0);
+    expect(plain.detail).toBe(false);
+    expect(plain.junctions).toEqual([]);
+    expect(plain.steps.every((s) => s.name === null)).toBe(true);
+    const full = found(await d.route([street(3, 3), street(30, 30)]));
+    expect(lines.reads).toBeGreaterThan(0);
+    expect(full.seconds).toBe(plain.seconds);
+    expect(full.geometry.length).toBeGreaterThan(plain.geometry.length);
+    expect(roadNames(full)).toEqual(expect.arrayContaining(["桜通り", "けやき通り", "国道1号"]));
+  });
+
+  it("refuses a line file or a hierarchy built with another drive file", async () => {
+    const d = await openDrive(source(env.FIXTURE_DRIVE), { lines: source(env.FIXTURE_OTHER_DRIVE_LINES) });
+    await expect(d.route([street(3, 3), street(30, 30)])).rejects.toThrow(/not built with this drive\.mokuji/);
+    // Without its detail, the line file is not opened, and the drive is found.
+    expect(found(await d.route([street(3, 3), street(30, 30)], { detail: false })).seconds).toBe(638);
+    await expect(openDrive(source(env.FIXTURE_OTHER_DRIVE), { hierarchies: [source(env.FIXTURE_DRIVE_CH2)] })).rejects.toThrow(/not built against this drive\.mokuji/);
+    await expect(openDrive(source(env.FIXTURE_DRIVE), { hierarchies: [source(env.FIXTURE_DRIVE_CH), source(env.FIXTURE_DRIVE_CH2)] })).rejects.toThrow(/two hierarchies/);
+  });
+
+  it("takes [lon, lat, height], gives a drive between two points at one vertex its point, and lists a junction at a point on the way once", async () => {
+    const d = await drive();
+    const r = found(await d.route([[...street(5, 2), 40] as unknown as LonLat, street(12, 10)]));
+    expect(r.seconds).toBe(182);
+    const still = found(await d.route([street(5, 5), street(5, 5)]));
+    expect(still).toMatchObject({ seconds: 0, metres: 0 });
+    expect(still.geometry).toHaveLength(1);
+    expect(still.legs[0].line).toEqual([0, 0]);
+    const through = found(await d.route([street(5, 2), street(5, 10), street(28, 10)], { hierarchy: false }));
+    expect(through.junctions.filter((j) => j.name === "桜通り交差点")).toHaveLength(1);
+  });
+
+  it("says why there is no drive", async () => {
+    const r = await (await drive()).route([street(3, 3), [135.5, 34.7]]);
+    expect(r).toMatchObject({ found: false, reason: "no-road-near", leg: 0, license: "ODbL-1.0" });
+    await expect((await drive()).route([street(3, 3)])).rejects.toThrow(/two points or more/);
+  });
+});
+
+describe("walk", () => {
+  it("follows a named way, with its line and the credit", async () => {
+    const r = found(await (await walk()).route([path(25, 2), path(25, 47)]));
+    expect(r.mode).toBe("walk");
+    expect(r.seconds).toBeUndefined();
+    expect(r.metres).toBe(1130);
+    expect(r.roads).toEqual([{ name: "表参道", routes: [], metres: 1129.5, line: [0, r.geometry.length - 1] }]);
+    // Each piece of 表参道 bends half way.
+    expect(r.geometry.length).toBe(2 * r.steps.length + 1);
+    expect(r.attribution).toBe("© OpenStreetMap contributors");
+    expect(r.license).toBe("ODbL-1.0");
+    expect(r.instructions.map((i) => i.type)).toEqual(["depart", "arrive"]);
+    expect(r.instructions[0]).toMatchObject({ name: "表参道", metres: 1130 });
+  });
+
+  it("takes the steps, unless for a wheelchair", async () => {
+    const w = await walk();
+    const on = found(await w.route([path(8, 40), path(16, 40)]));
+    expect(on.metres).toBe(201);
+    expect(on.steps.filter((s) => s.stairs)).toHaveLength(2);
+    const wheelchair = found(await w.route([path(8, 40), path(16, 40)], { wheelchair: true }));
+    expect(wheelchair.metres).toBe(251);
+    expect(wheelchair.steps.some((s) => s.stairs)).toBe(false);
+    expect(wheelchair.instructions.filter((i) => i.type === "turn").map((i) => i.direction)).toEqual(["left", "right", "right", "left"]);
+  });
+
+  it("names a way's ref as a route, and goes through points on the way", async () => {
+    const r = found(await (await walk()).route([path(2, 2), path(30, 25), path(40, 10)]));
+    expect(r.legs).toHaveLength(2);
+    const slope = r.roads.find((x) => x.name === "けやき坂")!;
+    expect(slope.routes).toEqual([{ name: null, network: null, ref: "都道413" }]);
+    expect(r.instructions.filter((i) => i.type === "waypoint")).toHaveLength(1);
+    expect(r.metres).toBe(r.legs[0].metres + r.legs[1].metres);
+  });
+
+  it("refuses walks over 20 km before reading anything", async () => {
+    const file = source(env.FIXTURE_WALK);
+    const lines = source(env.FIXTURE_WALK_LINES);
+    const w = await openWalk(file, { lines });
+    const opened = file.reads;
+    const r = await w.route([path(2, 2), path(3, 3), [139.95, 35.66]]);
+    expect(r).toMatchObject({ found: false, reason: "too-far", leg: 1, stats: { rounds: 0, requests: 0, bytes: 0 } });
+    expect(file.reads).toBe(opened);
+    expect(lines.reads).toBe(0);
+    // A lower maxKm refuses shorter walks; a higher one is taken as 20.
+    expect(await w.route([path(2, 2), path(40, 40)], { maxKm: 1 })).toMatchObject({ found: false, reason: "too-far" });
+    expect(await w.route([path(2, 2), [139.95, 35.66]], { maxKm: 50 })).toMatchObject({ found: false, reason: "too-far" });
+  });
+
+  it("reads nothing of the line file without detail, and refuses one built with another walk file", async () => {
+    const lines = source(env.FIXTURE_WALK_LINES);
+    const w = await openWalk(source(env.FIXTURE_WALK), { lines });
+    const plain = found(await w.route([path(25, 2), path(25, 47)], { detail: false }));
+    expect(lines.reads).toBe(0);
+    expect(plain.detail).toBe(false);
+    expect(plain.geometry).toHaveLength(plain.steps.length + 1);
+    const other = await openWalk(source(env.FIXTURE_WALK), { lines: source(env.FIXTURE_OTHER_WALK_LINES) });
+    await expect(other.route([path(25, 2), path(25, 47)])).rejects.toThrow(/not built against this walk file/);
+  });
+
+  it("counts the cells each walk reads, not every cell the reader holds", async () => {
+    const g = (await walk()).graph;
+    expect((await g.route(path(0, 0), path(49, 49))).found).toBe(true);
+    expect(g.cells.size).toBeGreaterThan(2);
+    expect(await g.route(path(10, 10), path(12, 12), { maxCells: 2 })).toMatchObject({ found: true });
+  });
+
+  it("says there is no walk from a point far from any path", async () => {
+    const r = await (await walk()).route([path(2, 2), [139.8, 35.7]]);
+    expect(r).toMatchObject({ found: false, reason: "no-road-near", leg: 0 });
+  });
+});
+
+describe("instructions", () => {
+  // A line east, then north: a left turn at the corner (bearings clockwise).
+  const east = 0.001, north = 0.001;
+  const geometry: LonLat[] = [[139, 35], [139 + east, 35], [139 + 2 * east, 35], [139 + 2 * east, 35 + north], [139 + 2 * east, 35 + 2 * north]];
+
+  it("tells the way from the bearings either side", () => {
+    expect(turnAngle(geometry, 2)).toBeCloseTo(-90, 0);
+    expect(turnAngle(geometry, 1)).toBeCloseTo(0, 0);
+    expect(turnAngle(geometry, 0)).toBeNull();
+    expect([directionOf(0), directionOf(30), directionOf(-90), directionOf(150), directionOf(179)]).toEqual(["straight", "slight right", "left", "sharp right", "uturn"]);
+  });
+
+  it("gives one where the road changes or the line turns, with the metres to the next", () => {
+    const steps = [
+      { line: [0, 1] as [number, number], metres: 90, name: "一番通り", routes: [] },
+      { line: [1, 2] as [number, number], metres: 90, name: "二番通り", routes: [] },
+      { line: [2, 3] as [number, number], metres: 110, name: null, routes: [] },
+      { line: [3, 4] as [number, number], metres: 110, name: null, routes: [] },
+    ];
+    const out = instructions(geometry, [steps], [{ name: "角", at: 2 }]);
+    expect(out.map((i) => [i.type, i.direction ?? null, i.name, i.junction, i.metres])).toEqual([
+      ["depart", null, "一番通り", null, 90],
+      ["continue", "straight", "二番通り", null, 90],
+      ["turn", "left", null, "角", 220],
+      ["arrive", null, null, null, 0],
+    ]);
+  });
+});
