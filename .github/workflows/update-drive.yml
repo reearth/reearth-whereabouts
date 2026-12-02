@@ -4,7 +4,8 @@ name: Update the drive files
 # (sources/overture-transportation) and OSM's junction names
 # (sources/osm-japan), and uploads them to routing/<date>/drive/ in the
 # bucket, when Overture has released since the last upload or the code that
-# builds them has changed (scripts/publish.py routing-drive --changed). By
+# builds them has changed (scripts/publish.py routing-drive --changed).
+# Asked every Tuesday, so a monthly release is built within a week of it; by
 # hand with `force` to build anyway. Nothing serves the files yet: no
 # manifest the Worker reads names them, and /v1/datasets does not list them
 # (docs/operations.md, "Routing files").
@@ -19,6 +20,8 @@ name: Update the drive files
 # failure opens an issue.
 
 on:
+  schedule:
+    - cron: "0 4 * * 2"
   workflow_dispatch:
     inputs:
       force:
