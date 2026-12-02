@@ -13,6 +13,6 @@
     "./open": "./src/open.ts"
   },
   "dependencies": {
-    "mokuji": "0.3.0"
+    "mokuji": "0.4.0"
   }
 }
