@@ -1,6 +1,6 @@
-// The route Worker: GET /v1/route, in isolates of its own (route/wrangler.jsonc).
+// The route Worker: GET /v1/jp-route, in isolates of its own (route/wrangler.jsonc).
 //
-// The Worker (index.ts) forwards /v1/route here through its ROUTE service
+// The Worker (index.ts) forwards /v1/jp-route here through its ROUTE service
 // binding. A search holds tens of MB while it runs (docs/api.md, "What a
 // route costs"), and an isolate that goes over its 128 MB is killed with
 // every request in it: here, that is only route requests, never the
@@ -24,7 +24,7 @@ export default {
     return als.run({ stats: newStats(), ctx }, async () => {
       try {
         const url = new URL(request.url);
-        if (url.pathname !== "/v1/route") return json({ error: "not found" }, 404);
+        if (url.pathname !== "/v1/jp-route") return json({ error: "not found" }, 404);
         return await findRoute(url, env, json, admit);
       } catch (e) {
         if (e instanceof DatasetError) return json({ error: e.message }, e.status);

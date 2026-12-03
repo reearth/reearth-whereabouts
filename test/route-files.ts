@@ -72,19 +72,19 @@ export async function uploadRouting(
         "drive-ch2-local.mokuji": env.FIXTURE_DRIVE_CH2_LOCAL,
       }
     : { "walk.mokuji": env.FIXTURE_WALK, "walk-lines.mokuji": env.FIXTURE_WALK_LINES },
-  manifestKey = `fixtures/route/${kind}-latest.json`,
+  manifestKey = `fixtures/route/jp-${kind}-latest.json`,
   version = "",
 ): Promise<Record<string, unknown>> {
   const listed = await Promise.all(
     Object.entries(files).map(async ([name, bytes]) => {
-      const path = `${LABEL}/${kind}/${name}`;
+      const path = `${LABEL}/jp-${kind}/${name}`;
       await env.reearth_places.put(`fixtures/route/${path}`, bytes);
       // A version after the hash lists the same bytes under chunk keys no
       // earlier read has cached (src/read.ts).
       return { path, length: bytes.byteLength, sha256: `${await sha256(bytes)}${version && `-${version}`}` };
     }),
   );
-  const manifest = { routing: kind, license: "ODbL-1.0", attribution: ATTRIBUTION, files: listed, build_inputs: { label: LABEL } };
+  const manifest = { routing: `jp-${kind}`, license: "ODbL-1.0", attribution: ATTRIBUTION, files: listed, build_inputs: { label: LABEL } };
   await env.reearth_places.put(manifestKey, JSON.stringify(manifest));
   return manifest;
 }

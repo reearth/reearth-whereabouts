@@ -19,7 +19,7 @@ timetables), and so are trips on foot and by train, which need it. As of
 
 1. **A search runs in both places.**
    - In the page, the client library reads the files over range requests.
-   - In the Worker, `GET /v1/route` answers with the route alone.
+   - In the Worker, `GET /v1/jp-route` answers with the route alone.
    - Both read the same files with the same code. The costs of each are
      worked out in [README.md](README.md#hosting-a-month).
      - The page costs R2's reads only, but the phone downloads 7.7 to
@@ -42,7 +42,7 @@ timetables), and so are trips on foot and by train, which need it. As of
      under ODbL, with the build scripts, does both. That was planned
      anyway (docs/datasets.md, License policy).
    - What is left is how users are told:
-     - the credit in every answer of `/v1/route`;
+     - the credit in every answer of `/v1/jp-route`;
      - in the client library's result;
      - in `/attribution`;
      - in the files' own metadata (mokuji's `attribution` and `license`).

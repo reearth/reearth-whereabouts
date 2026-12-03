@@ -74,7 +74,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/reverse.mokuji", env.FIXTURE_JP_REVERSE);
   await env.reearth_places.put("fixtures/jp/municipality.mokuji", env.FIXTURE_JP_MUNICIPALITY);
   await env.reearth_places.put("fixtures/blob.bin", blob);
-  // /v1/route's probe below walks over them.
+  // /v1/jp-route's probe below walks over them.
   await uploadRouting("walk");
 });
 

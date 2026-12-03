@@ -6,10 +6,10 @@
 // the files' own (SPEC.md §6), the licenses' names and terms src/licenses.ts.
 // It uses the landing page's stylesheet and the shared nav bar (site/).
 //
-// The routing files /v1/route reads are not in the catalog, and are credited
+// The routing files /v1/jp-route reads are not in the catalog, and are credited
 // below it, in words written here (ROUTING): their credit is the sources'
 // (sources/overture-transportation, sources/osm-japan), which every answer
-// of /v1/route carries as the files give it.
+// of /v1/jp-route carries as the files give it.
 //
 // GET /attribution/<id>.txt is a dataset's credits as text, to keep with a
 // copy of its files: scripts/download.sh saves it as ATTRIBUTION.txt.
@@ -63,7 +63,7 @@ const TEXT: Record<Lang, Words> = {
     json: `The same, for a program: <a href="/v1/datasets"><code>/v1/datasets</code></a> (<code>attribution</code>, <code>licenses</code>).`,
     about: "about",
     routing: "Routes",
-    routingAbout: `Walking and driving routes in Japan (<code>/v1/route</code>) are made from OpenStreetMap and Overture Maps, under the Open Database License. A route is a Produced Work of that database: wherever one is shown, show its credit (the answer's <code>attribution</code>) where its users see it, near the map or the directions, without a click, with a link to <a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a>. A link to this page alone is not enough for routes.`,
+    routingAbout: `Walking and driving routes in Japan (<code>/v1/jp-route</code>) are made from OpenStreetMap and Overture Maps, under the Open Database License. A route is a Produced Work of that database: wherever one is shown, show its credit (the answer's <code>attribution</code>) where its users see it, near the map or the directions, without a click, with a link to <a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a>. A link to this page alone is not enough for routes.`,
     drives: "Drives",
     walks: "Walks",
   },
@@ -79,7 +79,7 @@ const TEXT: Record<Lang, Words> = {
     json: `プログラムから読むなら同じものが <a href="/v1/datasets"><code>/v1/datasets</code></a> にあります（<code>attribution</code>、<code>licenses</code>）。`,
     about: "about_ja",
     routing: "経路",
-    routingAbout: `日本の徒歩と車の経路（<code>/v1/route</code>）は、OpenStreetMap と Overture Maps から Open Database License のもとで作っています。経路はそのデータベースの「生成物」（Produced Work）にあたります。経路を表示するときは、その出典（答えの <code>attribution</code>）を、地図や道順の近くの、クリックしなくても見える場所に表示し、<a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a> へのリンクを付けてください。経路については、このページへのリンクだけでは足りません。`,
+    routingAbout: `日本の徒歩と車の経路（<code>/v1/jp-route</code>）は、OpenStreetMap と Overture Maps から Open Database License のもとで作っています。経路はそのデータベースの「生成物」（Produced Work）にあたります。経路を表示するときは、その出典（答えの <code>attribution</code>）を、地図や道順の近くの、クリックしなくても見える場所に表示し、<a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a> へのリンクを付けてください。経路については、このページへのリンクだけでは足りません。`,
     drives: "車",
     walks: "徒歩",
   },

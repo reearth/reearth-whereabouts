@@ -41,7 +41,7 @@ curl -G https://whereabouts.reearth.land/v1/search --data-urlencode "q=東京タ
 curl -G https://whereabouts.reearth.land/v1/jp-address --data-urlencode "q=東京都千代田区丸の内1-9-1"
 curl "https://whereabouts.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
 curl -G https://whereabouts.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区" -d geometry=geojson
-curl "https://whereabouts.reearth.land/v1/route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
+curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
 ```
 
 | Endpoint | What it answers |
@@ -52,7 +52,7 @@ curl "https://whereabouts.reearth.land/v1/route?mode=drive&points=139.7671,35.68
 | `/v1/jp-address?q=` | an address to its town, as typed or written loosely |
 | `/v1/jp-reverse?lat=&lon=` | the 町丁目 a point is in |
 | `/v1/jp-reverse?address=`, `?area_code=` | the polygons of an address, a census area, a municipality or a prefecture |
-| `/v1/route?mode=&points=` | a drive or a walk in Japan through two points or more, with its line, roads and turn-by-turn instructions |
+| `/v1/jp-route?mode=&points=` | a drive or a walk in Japan through two points or more, with its line, roads and turn-by-turn instructions |
 | `/v1/datasets` | the catalog: each dataset's files, licenses and credits |
 | `/files/<key>` | the files themselves, with range requests |
 
@@ -82,7 +82,7 @@ Each dataset's `query` in the catalog says how its files are asked.
 [`packages/whereabouts`](packages/whereabouts) (`@reearth/whereabouts`, in this repository)
 asks them as the API does, and is what the Worker runs. Its
 [`@reearth/whereabouts/route`](packages/whereabouts/README.md#routes) finds walks
-and drives in Japan from the routing files, which `/v1/route` reads too;
+and drives in Japan from the routing files, which `/v1/jp-route` reads too;
 a route carries their credit (ODbL), to be shown with it.
 
 ## Offline

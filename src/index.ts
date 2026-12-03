@@ -23,7 +23,7 @@
 //                             a section of answers each (special uses)
 //   GET /v1/autocomplete      place names, and with types=poi Japan's POIs,
 //                             ranked together, as before /v1/<dataset>
-//   GET /v1/route             a drive or a walk through two points or more,
+//   GET /v1/jp-route          a drive or a walk through two points or more,
 //                             over the routing files, which are not a
 //                             collection: answered by the route Worker
 //                             (route-worker.ts), reached by the ROUTE
@@ -580,14 +580,14 @@ async function route(request: IncomingRequest, env: Env): Promise<Response> {
   const credit = /^\/attribution\/([a-z0-9-]+)\.txt$/.exec(url.pathname);
   if (credit) return attributionFile(request, env, credit[1]);
   if (url.pathname === "/v1/search") return search(request, url, env);
-  if (url.pathname === "/v1/route") return forwardRoute(request, env);
+  if (url.pathname === "/v1/jp-route") return forwardRoute(request, env);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
   return json({ error: "not found" }, 404);
 }
 
 /**
- * GET /v1/route, answered by the route Worker (route-worker.ts) through the
+ * GET /v1/jp-route, answered by the route Worker (route-worker.ts) through the
  * ROUTE service binding: a search holds tens of MB while it runs, and an
  * isolate that goes over its 128 MB takes every request in it down, so
  * routes are searched in isolates of their own. Its answer is passed on as

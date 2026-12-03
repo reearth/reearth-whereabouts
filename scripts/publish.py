@@ -7,7 +7,7 @@ manifest: its files under a dated folder, then that manifest pointed at them.
     python3 scripts/publish.py jp-address --build build/jp-address --label 2026-11-21
     python3 scripts/publish.py jp-pois --inputs    # what the next build would be made from, as JSON
     python3 scripts/publish.py jp-pois --changed   # exit 0 if that differs from what is served, 3 if not
-    python3 scripts/publish.py routing-jp-drive --build work/drive --label 2026-12-07   # read by /v1/route
+    python3 scripts/publish.py routing-jp-drive --build work/drive --label 2026-12-07   # read by /v1/jp-route
 
 The layout, for each collection's prefix (jp-pois, jp-postal, jp-address;
 README.md, "Data"):
@@ -38,7 +38,7 @@ Steps, each stopping the publish when it fails:
 5. Dated folders beyond the KEEP newest are deleted.
 
 The routing files (routing-jp-drive, routing-jp-walk; pipeline/routing.py) are
-uploaded the same way, and /v1/route reads the last upload of each kind
+uploaded the same way, and /v1/jp-route reads the last upload of each kind
 through routing/<kind>-latest.json (src/route.ts), within the Worker's
 manifest check; /v1/datasets does not list them, and there is no smoke test
 or switch. Their layout:
@@ -288,7 +288,7 @@ DATASETS = {
                "inputs_key": "build_inputs", "inputs": not_watched, "inputs_of": manual_of("geonames")},
     "jp-reverse": {"prefix": "jp-reverse", "listed": ["jp_reverse_municipalities"], "inputs_key": "build_inputs",
                    "inputs": not_watched, "inputs_of": manual_of("jp-estat-boundaries")},
-    # Not a collection (above): `served` is the last upload's manifest, which /v1/route reads.
+    # Not a collection (above): `served` is the last upload's manifest, which /v1/jp-route reads.
     "routing-jp-drive": {"prefix": ROUTING_PREFIX, "routing": "jp-drive", "inputs_key": "build_inputs",
                          "served": f"{ROUTING_PREFIX}/jp-drive-latest.json", "inputs": _drive[0], "inputs_of": _drive[1]},
     "routing-jp-walk": {"prefix": ROUTING_PREFIX, "routing": "jp-walk", "inputs_key": "build_inputs",

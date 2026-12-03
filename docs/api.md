@@ -922,7 +922,7 @@ their cells. Once the files are open, a town is 3 range reads, a
 municipality 3, an area by its code 3, and an address typed past its key
 more (6 for `静岡県浜松市中央区元城町100-1`).
 
-## `GET /v1/route?mode=&points=&avoid=&detail=`
+## `GET /v1/jp-route?mode=&points=&avoid=&detail=`
 
 A drive or a walk in Japan through two points or more: the quickest drive
 by the roads' speeds, or the shortest walk. It reads the routing files
@@ -944,7 +944,7 @@ them.
 | `detail` | Optional. `1` (the default) gives the line along the roads, their names and numbers, the named junctions, and instructions that name them; `0` reads none of that: the line is the graph's vertices joined straight, nameless |
 
 ```sh
-curl "https://whereabouts.reearth.land/v1/route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
+curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
 ```
 
 ```json
@@ -968,7 +968,7 @@ curl "https://whereabouts.reearth.land/v1/route?mode=drive&points=139.7671,35.68
   "detail": true,
   "attribution": "© OpenStreetMap contributors. Available under the Open Database License. Data from TomTom. Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.",
   "license": "ODbL-1.0",
-  "dataset": { "name": "routing/drive-latest.json", "version": "2026-12-07" },
+  "dataset": { "name": "routing/jp-drive-latest.json", "version": "2026-12-07" },
   "cost": { "range_reads": 99, "rounds": 6 }
 }
 ```
@@ -1011,7 +1011,7 @@ package's `message`, and `leg`, the leg (from `points[leg]` to
 ```json
 { "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 20 km in a straight line", "leg": 0,
   "attribution": "© OpenStreetMap contributors", "license": "ODbL-1.0",
-  "dataset": { "name": "routing/walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "rounds": 0 } }
+  "dataset": { "name": "routing/jp-walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "rounds": 0 } }
 ```
 
 A request that is not a route (no `mode`, fewer than 2 points or more than

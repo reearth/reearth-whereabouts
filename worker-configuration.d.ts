@@ -9,7 +9,7 @@ interface __BaseEnv_Env {
 	JP_POSTAL_MANIFEST: "jp-postal/manifest.json";
 	JP_ADDRESS_MANIFEST: "jp-address/manifest.json";
 	JP_REVERSE_MANIFEST: "jp-reverse/manifest.json";
-	ROUTE: Fetcher /* whereabouts-route */;
+	ROUTE: Fetcher /* whereabouts-jp-route */;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

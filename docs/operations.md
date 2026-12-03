@@ -33,7 +33,7 @@ pnpm dev --var PLACES_MANIFEST:v1/manifest.json
 
 `pnpm dev` runs both Workers, the Worker and the route Worker
 (`route/wrangler.jsonc`, below), the second reached by the first's `ROUTE`
-binding as in production. `/v1/route` reads `routing/<kind>-latest.json`
+binding as in production. `/v1/jp-route` reads `routing/<kind>-latest.json`
 in the local bucket: put a build's files under `routing/<label>/<kind>/`
 and its manifest with its paths under `<label>/<kind>/`, as
 `scripts/publish.py` uploads them (`pnpm exec wrangler r2 object put
@@ -81,7 +81,7 @@ jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 
 jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24), the municipalities under jp_reverse_municipalities
 jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB; 95.3 MB keyed by their codes too, with their counts
 jp-reverse/<date>/municipality.mokuji  the municipalities and prefectures, each the union of its areas, 10.2 MB
-routing/<date>/jp-drive/, routing/<date>/jp-walk/  the routing files /v1/route reads, by routing/<kind>-latest.json (Routing files, below)
+routing/<date>/jp-drive/, routing/<date>/jp-walk/  the routing files /v1/jp-route reads, by routing/<kind>-latest.json (Routing files, below)
 ```
 
 Builds are no longer numbered: each collection's manifest points into a
@@ -275,10 +275,10 @@ after `pipeline/build.py indexes/places-world.json`.
 ### Routing files
 
 The drive and walk files of proto/drive-route and proto/walk-route are
-built for all of Japan and uploaded. `/v1/route` (docs/api.md) reads
+built for all of Japan and uploaded. `/v1/jp-route` (docs/api.md) reads
 the last upload of each kind, by the manifest `ROUTE_DRIVE_MANIFEST` and
-`ROUTE_WALK_MANIFEST` name (`routing/drive-latest.json`,
-`routing/walk-latest.json`; src/route.ts), re-checked every minute as the
+`ROUTE_WALK_MANIFEST` name (`routing/jp-drive-latest.json`,
+`routing/jp-walk-latest.json`; src/route.ts), re-checked every minute as the
 collections' manifests are. They are not a collection: `/v1/datasets` does
 not list them. `/files` serves every key outside `_private/`, so anyone who
 knows a file's key can read them.
@@ -377,8 +377,8 @@ and `places.reearth.land`, the former name, kept for the links and scripts
 already out with it. The Cache API does not work on workers.dev, so the
 custom domains are the only routes.
 
-The route Worker, `whereabouts-route` (`route/wrangler.jsonc`,
-`src/route-worker.ts`), answers `/v1/route`: the Worker forwards it there
+The route Worker, `whereabouts-jp-route` (`route/wrangler.jsonc`,
+`src/route-worker.ts`), answers `/v1/jp-route`: the Worker forwards it there
 through its `ROUTE` service binding, and passes its answer on. A route
 search holds tens of MB, and an isolate that goes over 128 MB is killed
 with every request in it, so routes are searched in isolates of their own,
@@ -395,4 +395,4 @@ it is reached only through a service binding is not documented: after its
 first deploy, ask the same route twice and check the second answer's
 `Server-Timing` for `chunk_miss;desc="0"`. If it is not 0, every read is
 an R2 read, and the route Worker needs a route of its own on the custom
-domain (or `/v1/route` back in the Worker).
+domain (or `/v1/jp-route` back in the Worker).

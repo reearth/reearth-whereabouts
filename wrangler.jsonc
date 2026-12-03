@@ -36,10 +36,10 @@
     // The 町丁目 boundaries /v1/jp-reverse answers from (packages/whereabouts/src/jp.ts).
     "JP_REVERSE_MANIFEST": "jp-reverse/manifest.json"
   },
-  // /v1/route is searched by the route Worker (route/wrangler.jsonc,
+  // /v1/jp-route is searched by the route Worker (route/wrangler.jsonc,
   // src/route-worker.ts), in isolates of its own: a search holds tens of MB.
   // Deployed before this one (deploy.yml), which names it.
-  "services": [{ "binding": "ROUTE", "service": "whereabouts-route" }],
+  "services": [{ "binding": "ROUTE", "service": "whereabouts-jp-route" }],
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset
   // on the first write; the trailing number is the schema version.
   "analytics_engine_datasets": [{ "binding": "query_demand", "dataset": "places_query_demand_1" }],

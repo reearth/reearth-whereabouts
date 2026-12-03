@@ -1,9 +1,9 @@
-// Walking and driving routes: /v1/route, answered by the route Worker
+// Walking and driving routes: /v1/jp-route, answered by the route Worker
 // (route-worker.ts), to which the Worker forwards it (index.ts).
 //
 // The routing files are not a collection and are not in /v1/datasets: each
 // kind's last upload is named by its manifest, routing/<kind>-latest.json
-// (scripts/publish.py routing-drive and routing-walk, pipeline/routing.py),
+// (scripts/publish.py routing-jp-drive and routing-jp-walk, pipeline/routing.py),
 // which ROUTE_DRIVE_MANIFEST and ROUTE_WALK_MANIFEST name. It is read as the
 // collections' manifests are (dataset.ts loadManifest: kept in the isolate,
 // re-checked every minute after the response), and the files it lists are
@@ -39,7 +39,7 @@ export type Admit = (mode: Mode) => Promise<(() => void) | null>;
 /** How a route is travelled, and the kind of routing files it reads. */
 export type Mode = "drive" | "walk";
 
-/** What /v1/route takes, checked (parseRoute). */
+/** What /v1/jp-route takes, checked (parseRoute). */
 export interface RouteInput {
   mode: Mode;
   points: LonLat[];
@@ -59,7 +59,7 @@ interface RoutingFile {
  * manifest with its paths under `<label>/<kind>/`, and what it was built
  * from, with the label. */
 export interface RoutingManifest {
-  routing: Mode;
+  routing: `jp-${Mode}`;
   license: string;
   attribution: string;
   files: RoutingFile[];
@@ -73,7 +73,7 @@ interface Described {
   cost: { range_reads: number; rounds: number };
 }
 
-/** What /v1/route answers: a route found or not, with the files' credit,
+/** What /v1/jp-route answers: a route found or not, with the files' credit,
  * which is never null here. */
 export type RouteBody = (Omit<Route, "stats" | "attribution" | "license"> | Omit<NoRoute, "stats" | "attribution" | "license">) &
   Described & { attribution: string; license: string };
@@ -126,13 +126,13 @@ function routingManifest(mode: Mode) {
   return (value: unknown, key: string): RoutingManifest => {
     const ok =
       isRecord(value) &&
-      value.routing === mode &&
+      value.routing === `jp-${mode}` &&
       typeof value.license === "string" &&
       typeof value.attribution === "string" &&
       (value.build_inputs === undefined || (isRecord(value.build_inputs) && ["string", "undefined"].includes(typeof value.build_inputs.label))) &&
       Array.isArray(value.files) &&
       value.files.every((f) => isRecord(f) && typeof f.path === "string" && Number.isInteger(f.length) && typeof f.sha256 === "string");
-    if (!ok) throw new DatasetError(503, `${key} is not a manifest of ${mode} routing files`);
+    if (!ok) throw new DatasetError(503, `${key} is not a manifest of jp-${mode} routing files`);
     return value as unknown as RoutingManifest;
   };
 }
@@ -190,7 +190,7 @@ async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode:
   }
 }
 
-/** GET /v1/route?mode=&points=&avoid=&detail=: the quickest drive or the
+/** GET /v1/jp-route?mode=&points=&avoid=&detail=: the quickest drive or the
  * shortest walk through two points or more (@reearth/whereabouts/route).
  * The search waits for `admit`, and one there is no room for in time is a
  * 503 to try again. */

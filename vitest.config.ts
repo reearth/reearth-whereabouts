@@ -63,8 +63,8 @@ export default defineConfig({
           JP_ADDRESS_MANIFEST: "fixtures/jp/address.manifest.json",
           JP_REVERSE_MANIFEST: "fixtures/jp/reverse.manifest.json",
           // The routing manifests test/route-files.ts writes over route/'s files.
-          ROUTE_DRIVE_MANIFEST: "fixtures/route/drive-latest.json",
-          ROUTE_WALK_MANIFEST: "fixtures/route/walk-latest.json",
+          ROUTE_DRIVE_MANIFEST: "fixtures/route/jp-drive-latest.json",
+          ROUTE_WALK_MANIFEST: "fixtures/route/jp-walk-latest.json",
           WARM_SECRET: "test-secret",
         },
       },

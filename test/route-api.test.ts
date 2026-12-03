@@ -1,4 +1,4 @@
-// /v1/route over the routing fixtures, uploaded as scripts/publish.py
+// /v1/jp-route over the routing fixtures, uploaded as scripts/publish.py
 // uploads routing files (route-files.ts): asked of the Worker, which
 // forwards it to the route Worker (src/route-worker.ts, src/route.ts), run
 // here as its ROUTE binding. The searches themselves are
@@ -38,7 +38,7 @@ beforeAll(async () => {
 async function callWith(query: string, routeEnv: unknown, mainEnv: Partial<Env> = {}) {
   const ctx = createExecutionContext();
   const e = { ...env, ROUTE: routeService(routeEnv as RouteEnv), ...mainEnv } as Env;
-  const res = await worker.fetch(new Request<unknown, IncomingRequestCfProperties>(`https://whereabouts.test/v1/route?${query}`), e, ctx);
+  const res = await worker.fetch(new Request<unknown, IncomingRequestCfProperties>(`https://whereabouts.test/v1/jp-route?${query}`), e, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
   await settleRoutes();
@@ -52,7 +52,7 @@ function timing(res: Response, name: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-describe("GET /v1/route", () => {
+describe("GET /v1/jp-route", () => {
   it("drives across town by the motorway, with its line, roads, instructions and credit", async () => {
     const res = await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}`);
     expect(res.status).toBe(200);
@@ -72,7 +72,7 @@ describe("GET /v1/route", () => {
     expect(body.license).toBe("ODbL-1.0");
     expect(body.attribution).toContain("© OpenStreetMap contributors");
     expect(body.attribution).toContain("Overture Maps Foundation");
-    expect(body.dataset).toEqual({ name: "fixtures/route/drive-latest.json", version: LABEL });
+    expect(body.dataset).toEqual({ name: "fixtures/route/jp-drive-latest.json", version: LABEL });
     expect(body.cost.rounds).toBeGreaterThan(0);
     expect(body.cost.range_reads).toBeGreaterThan(0);
     expect(body.stats).toBeUndefined();
@@ -105,7 +105,7 @@ describe("GET /v1/route", () => {
     expect(body.seconds).toBeUndefined();
     expect(body.metres).toBeGreaterThan(0);
     expect(body.attribution).toContain("OpenStreetMap");
-    expect(body.dataset).toEqual({ name: "fixtures/route/walk-latest.json", version: LABEL });
+    expect(body.dataset).toEqual({ name: "fixtures/route/jp-walk-latest.json", version: LABEL });
   });
 
   it("says why there is no route, with the credit still", async () => {
@@ -185,7 +185,7 @@ describe("GET /v1/route", () => {
     await uploadRouting("walk", undefined, "fixtures/route/walk-as-drive.json");
     const wrong = await call(`mode=drive&points=${points(street(1, 1), street(2, 2))}`, { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/walk-as-drive.json" } as unknown as Env);
     expect(wrong.status).toBe(503);
-    expect((await wrong.json<Answer>()).error).toContain("not a manifest of drive routing files");
+    expect((await wrong.json<Answer>()).error).toContain("not a manifest of jp-drive routing files");
   });
 
   it("refuses a line file not built with the drive file, as a fault of the upload", async () => {

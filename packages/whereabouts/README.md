@@ -22,7 +22,7 @@ to the files is in the [README](../../README.md#the-files-from-a-browser).
 
 `@reearth/whereabouts/route` finds walks and drives in Japan from the
 routing files, read cell by cell as the search reaches them. The Worker's
-`/v1/route` is this, over the files uploaded under `routing/`
+`/v1/jp-route` is this, over the files uploaded under `routing/`
 (docs/operations.md, "Routing files"). The files are built by the routing
 prototypes' scripts
 (`proto/drive-route` and `proto/walk-route` on the branch `proto/rail-route`,
