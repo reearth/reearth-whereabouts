@@ -6,6 +6,7 @@
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { DriveGraph, directionOf, instructions, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
+import { Groups, packed } from "../packages/whereabouts/src/route/shared.ts";
 import type { LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
 import type { Source } from "mokuji";
 
@@ -281,5 +282,27 @@ describe("instructions", () => {
       ["turn", "left", null, "角", 220],
       ["arrive", null, null, null, 0],
     ]);
+  });
+});
+
+describe("how cells are kept", () => {
+  it("packs numbers as int32 when they all fit, else as float64, the same numbers", () => {
+    expect(packed([1, -2, 2147483647])).toBeInstanceOf(Int32Array);
+    const big = packed([1, 2147483648, -3]);
+    expect(big).toBeInstanceOf(Float64Array);
+    expect([...big]).toEqual([1, 2147483648, -3]);
+    expect([...packed([0.5, 2])]).toEqual([0.5, 2]);
+    expect(packed([])).toHaveLength(0);
+  });
+
+  it("groups values by vertex in the order given, and has none for a vertex without", () => {
+    const keys = [2, 0, 2, 5, 0];
+    const g = new Groups(keys.length, (i) => keys[i], (i) => i * 10);
+    expect(g.get(0)).toEqual([10, 40]);
+    expect(g.get(2)).toEqual([0, 20]);
+    expect(g.get(5)).toEqual([30]);
+    for (const none of [1, 3, 6, -1, 1.5, NaN]) expect(g.get(none)).toBeUndefined();
+    expect(new Groups(0, () => 0, () => 0).get(0)).toBeUndefined();
+    expect(() => new Groups(1, () => -1, () => 0)).toThrow();
   });
 });

@@ -16,8 +16,11 @@
 
 import type { Mode } from "./route.ts";
 
-/** What an isolate may hold at once, in walks: a drive held 55 to 85 MB
- * across Tokyo and a walk up to about 22 MB. */
+/** What an isolate may hold at once, in walks. A drive held 15 to 34 MB
+ * across 関東 and a walk up to 6 MB, measured in Node, which lays out
+ * memory unlike workerd; and both hold more for a moment as they parse what
+ * they read. Room for one drive at a time is kept on purpose, until the
+ * route Worker's memory is seen in production. */
 export const ADMIT_ROOM = 3;
 export const ADMIT_COST: Record<Mode, number> = { drive: 3, walk: 1 };
 export const ADMIT_WAIT_MS = 5000;

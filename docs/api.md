@@ -1043,27 +1043,30 @@ Each request searches with readers of its own over files the route
 Worker's isolate keeps open, and everything a search reads is freed when it
 ends. Measured over a
 build of 関東 (drive.mokuji 81 MB, its hierarchies over levels 0 and 1)
-and of the 23 wards (walk.mokuji 14 MB), in Node, which runs the same V8:
+and of the 23 wards (walk.mokuji 14 MB), in Node, which runs the same V8
+(the memory is its heap and the typed arrays' buffers, which the cells
+are kept in):
 
-| Route | Rounds | Read | 64 KiB chunks | CPU | Heap while searching |
+| Route | Rounds | Read | 64 KiB chunks | CPU | Memory while searching |
 |---|---|---|---|---|---|
-| 渋谷駅 → 六本木駅, drive, 3 km | 4 | 4.5 MB | 101 | 0.4 to 0.6 s | about 55 MB |
-| 東京駅 → 横浜駅, drive, 34 km | 6 | 5.8 to 7.0 MB | 129 | 0.7 to 1.2 s | 60 to 85 MB |
-| 東京駅 → 宇都宮駅, drive, 132 km | 7 | 5.5 to 5.9 MB | 146 | 0.8 to 1.5 s | about 60 MB |
-| 日光駅 → 館山駅, drive, 260 km | 7 | 2.7 to 3.7 MB | 100 | 0.3 to 0.8 s | 12 to 26 MB |
-| 日光 → 宇都宮 → 東京 → 館山, 3 legs | 20 | 9 to 15 MB | 148 to 176 | 1.6 to 2.2 s | 65 to 80 MB |
-| 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 7 MB |
-| 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.19 s | about 22 MB |
+| 渋谷駅 → 六本木駅, drive, 3 km | 4 | 4.5 MB | 101 | 0.3 to 0.6 s | 15 to 22 MB |
+| 東京駅 → 横浜駅, drive, 34 km | 6 | 5.8 to 7.0 MB | 129 | 0.5 to 1.1 s | 26 to 27 MB |
+| 東京駅 → 宇都宮駅, drive, 132 km | 7 | 5.5 to 5.9 MB | 146 | 0.6 to 1.3 s | 25 to 27 MB |
+| 日光駅 → 館山駅, drive, 260 km | 7 | 2.7 to 3.7 MB | 100 | 0.4 to 0.6 s | 14 to 17 MB |
+| 日光 → 宇都宮 → 東京 → 館山, 3 legs | 20 | 9 to 15 MB | 148 to 176 | 1.1 to 1.4 s | 29 to 34 MB |
+| 高崎 → 宇都宮 → 水戸 → 東京 → 小田原, 4 legs | 28 | 20.6 MB | not measured | 1.9 s | 39 MB |
+| 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 1.5 MB |
+| 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.18 s | 5 to 6 MB |
 
 Each chunk is a lookup in the data center's cache, and one not there an
 R2 read, cached for every later request (internals.md). The same drive
 again, or a nearby one, makes no R2 read; a new isolate opens the drive
 files from the cache, 20 chunks. Opening them cold is 20 R2 reads, the
 walk's 8. Every number is within the Workers Paid limits (30 s of CPU, 1,000
-Cache API calls and 10,000 subrequests a request), but the heap is not far
-from an isolate's 128 MB: a drive across Tokyo holds most of it while it
-searches. That is why routes run in a Worker of their own, one drive at a
-time in an isolate.
+Cache API calls and 10,000 subrequests a request). A drive across Tokyo
+holds a quarter of an isolate's 128 MB while it searches, and more for a
+moment as it parses what it read: routes run in a Worker of their own, one
+drive at a time in an isolate.
 
 ## `GET /v1/<dataset>`
 

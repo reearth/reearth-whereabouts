@@ -10,9 +10,10 @@
 // opened once per isolate by their sha256, through the chunk cache.
 //
 // A route is searched by @reearth/whereabouts/route, as a page or an app can
-// do itself over the same files, once admit (admit.ts) lets it. Each request searches with a Drive or Walk
-// of its own over the opened files (driveOver, walkOver): what a search
-// reads, a few MB of cells inflated to tens of MB, is freed when it ends,
+// do itself over the same files, once admit (admit.ts) lets it. Each
+// request searches with a Drive or Walk of its own over the opened files
+// (driveOver, walkOver): what a search reads, a few MB of cells kept in
+// tens of MB, is freed when it ends,
 // and requests at once in an isolate share no search. What is here is the
 // HTTP: what was asked, checked; the files' credit, which every answer
 // carries (a route is a Produced Work of an ODbL database); and the headers.
@@ -78,8 +79,8 @@ export type RouteBody = (Omit<Route, "stats" | "attribution" | "license"> | Omit
   Described & { attribution: string; license: string };
 
 // Two points, and up to three on the way. Legs are searched at once and
-// share their reader's cells: drives of three and five legs across 関東
-// held 50 to 80 MB of the isolate's 128 (docs/api.md, "What a route costs").
+// share their reader's cells: a drive of four legs across 関東 held 39 MB
+// of the isolate's 128 (docs/api.md, "What a route costs").
 export const POINTS_MAX = 5;
 const CLIENT_MAX_AGE_S = 300;
 const COORDINATE = /^-?\d{1,3}(\.\d+)?$/;
