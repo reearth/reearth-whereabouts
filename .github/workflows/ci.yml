@@ -58,7 +58,8 @@ jobs:
       # Each guard in scripts/mutants/mutants.tsv, removed, fails its test.
       - run: sh scripts/mutants/run.sh
 
-      # Validates wrangler.jsonc and bundles the Worker. A dummy token keeps
+      # Validates wrangler.jsonc and route/wrangler.jsonc and bundles both
+      # Workers (package.json `deploy:dry-run`). A dummy token keeps
       # the CLI from failing authentication on pull requests.
       - name: Wrangler dry-run
         run: pnpm run deploy:dry-run

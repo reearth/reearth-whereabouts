@@ -49,6 +49,13 @@ export default defineConfig({
           FIXTURE_OTHER_DRIVE_LINES: `${fixtures}route/other/drive-lines.mokuji`,
           FIXTURE_OTHER_WALK_LINES: `${fixtures}route/other/walk-lines.mokuji`,
         },
+        // The route Worker is not run here: the tests run it in their own
+        // isolate as the ROUTE binding (test/route-files.ts routeService).
+        // This stands in for wrangler.jsonc's binding, which names a Worker
+        // the tests do not start.
+        serviceBindings: {
+          ROUTE: () => new Response(JSON.stringify({ error: "the route Worker does not run in the tests" }), { status: 503 }),
+        },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",
           JP_POIS_MANIFEST: "fixtures/pois/manifest.json",

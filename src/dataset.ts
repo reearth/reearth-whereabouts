@@ -17,7 +17,7 @@
 import { MokujiCollection, MokujiIndex } from "mokuji";
 import type { Manifest, OpenOptions } from "mokuji";
 import { current, forgetHeads, head, keep, readRange, remember } from "./read.ts";
-import type { FileMeta, Remembered } from "./read.ts";
+import type { BucketEnv, FileMeta, Remembered } from "./read.ts";
 import { segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
 import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/whereabouts/complete";
 import { credits, nearFile as nearFileOf, poiCredits } from "@reearth/whereabouts/open";
@@ -128,7 +128,7 @@ export class DatasetError extends Error {
  * chunks are the content's, else the object's size and ETag from a head (a
  * file= measurement, an older manifest). */
 async function openIndex(
-  env: Env,
+  env: BucketEnv,
   key: string,
   entry: { content_hash?: unknown; length?: unknown } | null = null,
   options: OpenOptions = {},
@@ -161,7 +161,7 @@ async function openIndex(
  * again: a key is read with one check.
  */
 export async function loadManifest<M = WhereaboutsManifest>(
-  env: Env,
+  env: BucketEnv,
   key: string,
   check: (value: unknown, key: string) => M = collectionManifest as (value: unknown, key: string) => M,
 ): Promise<ManifestEntry<M>> {
@@ -209,7 +209,7 @@ function collectionManifest(manifest: unknown, key: string): WhereaboutsManifest
 /** The manifest from R2, conditionally on its ETag when one is `known`, kept
  * in isolate memory and in the edge cache when it is new. */
 async function fetchManifest<M>(
-  env: Env,
+  env: BucketEnv,
   key: string,
   known: ManifestEntry<M> | null,
   check: (value: unknown, key: string) => M,
@@ -374,7 +374,7 @@ async function openSolo(
 /** A file a manifest lists beside its segments, by its entry ({ path,
  * length }), as a MokujiIndex: checked as a segment is, and opened once per
  * isolate, with `options` the first time. */
-export async function openListed(env: Env, manifestKey: string, entry: ListedFile, options: OpenOptions = {}): Promise<MokujiIndex> {
+export async function openListed(env: BucketEnv, manifestKey: string, entry: ListedFile, options: OpenOptions = {}): Promise<MokujiIndex> {
   const key = resolveKey(manifestKey, entry.path);
   const found = await openIndex(env, key, entry, options);
   if (!found) throw new DatasetError(503, `${key} is not in the bucket`);

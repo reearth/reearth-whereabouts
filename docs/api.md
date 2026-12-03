@@ -930,6 +930,9 @@ by the roads' speeds, or the shortest walk. It reads the routing files
 OSM's junction names; walks from OSM's footways, paths and streets. The
 search is `@reearth/whereabouts/route`'s, which a page or an app can run
 itself over the same files ([its README](../packages/whereabouts/README.md#routes)).
+It runs in a Worker of its own (operations.md, "Deploying"), which lets an
+isolate search one drive or up to three walks at a time: a request that
+finds no room within 5 seconds is answered 503 with `Retry-After: 1`.
 The routing files are not a collection, and `/v1/datasets` does not list
 them.
 
@@ -1036,8 +1039,9 @@ Work is made from in public.
 
 ### What a route costs
 
-Each request searches with readers of its own over files the isolate keeps
-open, and everything a search reads is freed when it ends. Measured over a
+Each request searches with readers of its own over files the route
+Worker's isolate keeps open, and everything a search reads is freed when it
+ends. Measured over a
 build of 関東 (drive.mokuji 81 MB, its hierarchies over levels 0 and 1)
 and of the 23 wards (walk.mokuji 14 MB), in Node, which runs the same V8:
 
@@ -1056,9 +1060,10 @@ R2 read, cached for every later request (internals.md). The same drive
 again, or a nearby one, makes no R2 read; a new isolate opens the drive
 files from the cache, 20 chunks. Opening them cold is 20 R2 reads, the
 walk's 8. Every number is within the Workers Paid limits (30 s of CPU, 1,000
-Cache API calls and 10,000 subrequests a request), but the heap is not
-far from an isolate's 128 MB, which the Worker's other requests share:
-a drive across Tokyo holds most of it while it searches.
+Cache API calls and 10,000 subrequests a request), but the heap is not far
+from an isolate's 128 MB: a drive across Tokyo holds most of it while it
+searches. That is why routes run in a Worker of their own, one drive at a
+time in an isolate.
 
 ## `GET /v1/<dataset>`
 

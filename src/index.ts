@@ -25,7 +25,9 @@
 //                             ranked together, as before /v1/<dataset>
 //   GET /v1/route             a drive or a walk through two points or more,
 //                             over the routing files, which are not a
-//                             collection (route.ts)
+//                             collection: answered by the route Worker
+//                             (route-worker.ts), reached by the ROUTE
+//                             service binding
 //   POST /v1/_warm            fills the chunk cache (warm.ts); off by default
 //
 // The reader is the mokuji package (npm, reearth/mokuji's js/), pinned in
@@ -55,7 +57,8 @@ import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog
 import type { DatasetDef } from "./catalog.ts";
 import { attribution, attributionFile } from "./attribution.ts";
 import { jpAddress, jpPostal, jpReverse } from "./jp.ts";
-import { findRoute } from "./route.ts";
+import { CORS, json } from "./http.ts";
+import type { Json } from "./http.ts";
 import { warm } from "./warm.ts";
 
 // Long enough for any name worth completing; longer is not a prefix anyone typed.
@@ -82,24 +85,8 @@ const ANSWER_ORIGIN = "https://whereabouts.reearth.land/__answer/";
 // How long a reader of /files may keep a file's bytes without asking again.
 const FILES_MAX_AGE_S = 300;
 
-export const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Range",
-  "Access-Control-Expose-Headers": "Content-Range, Content-Length, Server-Timing, ETag",
-  "Access-Control-Max-Age": "86400",
-};
-
-function json(body: unknown, status: number, extra: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, "Content-Type": "application/json; charset=utf-8", ...extra },
-  });
-}
-
-/** A JSON answer with the headers every answer of the API has; the handlers
- * in other files are given it. */
-export type Json = typeof json;
+export { CORS };
+export type { Json };
 
 /** What to complete: place names or POIs (parseAutocomplete). */
 export type Type = "place" | "poi";
@@ -593,10 +580,35 @@ async function route(request: IncomingRequest, env: Env): Promise<Response> {
   const credit = /^\/attribution\/([a-z0-9-]+)\.txt$/.exec(url.pathname);
   if (credit) return attributionFile(request, env, credit[1]);
   if (url.pathname === "/v1/search") return search(request, url, env);
-  if (url.pathname === "/v1/route") return findRoute(url, env, json);
+  if (url.pathname === "/v1/route") return forwardRoute(request, env);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
   return json({ error: "not found" }, 404);
+}
+
+/**
+ * GET /v1/route, answered by the route Worker (route-worker.ts) through the
+ * ROUTE service binding: a search holds tens of MB while it runs, and an
+ * isolate that goes over its 128 MB takes every request in it down, so
+ * routes are searched in isolates of their own. Its answer is passed on as
+ * it is; a route Worker that is not there, or fails, is a 503 here.
+ */
+async function forwardRoute(request: Request, env: Env): Promise<Response> {
+  if (!env.ROUTE) return json({ error: "no route service configured" }, 503);
+  const failed = () => json({ error: "route search failed; try again" }, 503, { "Retry-After": "1" });
+  try {
+    const res = await env.ROUTE.fetch(request);
+    // The route Worker answers every error itself, with CORS headers; a 5xx
+    // without them is the runtime's (an isolate killed, say), not an answer.
+    if (res.status >= 500 && !res.headers.has("Access-Control-Allow-Origin")) {
+      console.error("route Worker failed", res.status, await res.text());
+      return failed();
+    }
+    return res;
+  } catch (e) {
+    console.error("route Worker failed", e);
+    return failed();
+  }
 }
 
 /** The places and POI collections, by id: what types= names in

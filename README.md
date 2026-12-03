@@ -128,7 +128,7 @@ freely, commercially too, with its credits shown:
 pnpm install
 pnpm test        # the Worker in the Workers runtime, against test/fixtures
 pnpm typecheck   # the Worker, packages/whereabouts and the scripts
-pnpm dev         # the site and the Worker on localhost
+pnpm dev         # the site, the Worker and the route Worker on localhost
 ```
 
 A push to `main` deploys. Running with real data, the bucket's layout,

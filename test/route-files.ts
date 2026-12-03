@@ -4,7 +4,10 @@
 // (vitest.config.ts ROUTE_DRIVE_MANIFEST, ROUTE_WALK_MANIFEST), naming them
 // with their paths under that folder (pipeline/routing.py assemble).
 
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as workerEnv } from "cloudflare:workers";
+import routeWorker from "../src/route-worker.ts";
+import type { RouteEnv } from "../src/route.ts";
 
 /** The bindings vitest.config.ts adds: the routing fixtures' bytes. */
 export interface RouteFixtures {
@@ -19,6 +22,33 @@ export interface RouteFixtures {
   FIXTURE_OTHER_DRIVE_LINES: ArrayBuffer;
 }
 const env = workerEnv as unknown as Env & RouteFixtures;
+
+// The route Worker's requests, whose cache writes the tests wait for.
+const pending: ExecutionContext[] = [];
+
+/** The ROUTE service binding, as the tests give it to the Worker: the route
+ * Worker (src/route-worker.ts) run in the tests' isolate with `routeEnv`, by
+ * default the bindings route/wrangler.jsonc gives it (vitest.config.ts has
+ * the manifests'). Being the same isolate, it shares the Worker's module
+ * state and cache, which in production it does not. */
+export function routeService(routeEnv: RouteEnv = routeBindings(env as unknown as RouteEnv)): Fetcher {
+  const fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const ctx = createExecutionContext();
+    pending.push(ctx);
+    return routeWorker.fetch(new Request(input, init) as Request<unknown, IncomingRequestCfProperties>, routeEnv, ctx);
+  };
+  return { fetch } as unknown as Fetcher;
+}
+
+/** Of `e`, the bindings the route Worker has. */
+export function routeBindings(e: RouteEnv): RouteEnv {
+  return { reearth_places: e.reearth_places, ROUTE_DRIVE_MANIFEST: e.ROUTE_DRIVE_MANIFEST, ROUTE_WALK_MANIFEST: e.ROUTE_WALK_MANIFEST };
+}
+
+/** Waits for the cache writes of the route Worker's requests. */
+export async function settleRoutes(): Promise<void> {
+  while (pending.length) await waitOnExecutionContext(pending.shift()!);
+}
 
 export const LABEL = "2026-12-03";
 const ATTRIBUTION = "© OpenStreetMap contributors (the manifest's)";

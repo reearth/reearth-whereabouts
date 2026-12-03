@@ -1,8 +1,10 @@
-// /v1/route (src/route.ts) over the routing fixtures, uploaded as
-// scripts/publish.py uploads routing files (route-files.ts). The searches
-// themselves are test/route.test.ts's; here, what the Worker adds: the
-// files found by their manifest, the input checked, the credit in every
-// answer, and the reads cached.
+// /v1/route over the routing fixtures, uploaded as scripts/publish.py
+// uploads routing files (route-files.ts): asked of the Worker, which
+// forwards it to the route Worker (src/route-worker.ts, src/route.ts), run
+// here as its ROUTE binding. The searches themselves are
+// test/route.test.ts's; here, what the Workers add: the files found by
+// their manifest, the input checked, the credit in every answer, the reads
+// cached, and the searches an isolate lets through at once.
 
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as workerEnv } from "cloudflare:workers";
@@ -10,8 +12,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
 import { forgetIsolate } from "../src/dataset.ts";
 import { parseRoute, POINTS_MAX } from "../src/route.ts";
+import type { RouteEnv } from "../src/route.ts";
+import { admit, ADMIT_ROOM } from "../src/admit.ts";
 import type { LonLat } from "@reearth/whereabouts/route";
-import { LABEL, uploadRouting } from "./route-files.ts";
+import { LABEL, routeService, settleRoutes, uploadRouting } from "./route-files.ts";
 import type { RouteFixtures } from "./route-files.ts";
 
 // An answer as the tests read it, field by field, as a client would.
@@ -30,15 +34,18 @@ beforeAll(async () => {
   await uploadRouting("walk");
 });
 
-async function callWith(query: string, e: Env) {
+/** The Worker asked, with the route Worker given these bindings. */
+async function callWith(query: string, routeEnv: unknown, mainEnv: Partial<Env> = {}) {
   const ctx = createExecutionContext();
+  const e = { ...env, ROUTE: routeService(routeEnv as RouteEnv), ...mainEnv } as Env;
   const res = await worker.fetch(new Request<unknown, IncomingRequestCfProperties>(`https://whereabouts.test/v1/route?${query}`), e, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
+  await settleRoutes();
   return res;
 }
 
-const call = (query: string, e: Env = env) => callWith(query, e);
+const call = (query: string, e: unknown = env) => callWith(query, e);
 
 function timing(res: Response, name: string): number | null {
   const m = new RegExp(`${name};desc="(\\d+)"`).exec(res.headers.get("Server-Timing") ?? "");
@@ -197,6 +204,61 @@ describe("GET /v1/route", () => {
     await uploadRouting("drive", { "drive.mokuji": env.FIXTURE_DRIVE, "drive-lines.mokuji": env.FIXTURE_DRIVE_LINES }, "fixtures/route/levels-latest.json");
     const body: Answer = await (await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}`, { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/levels-latest.json" } as unknown as Env)).json();
     expect(body).toMatchObject({ found: true, seconds: 333 });
+  });
+
+  it("lets one drive or three walks search at once in an isolate, and turns the rest away in time", async () => {
+    expect(ADMIT_ROOM).toBe(3);
+    const drive = (await admit("drive", 0))!;
+    expect(drive).not.toBeNull();
+    expect(await admit("walk", 0)).toBeNull();
+    // Waited for: room is made by the drive ending while the walk waits.
+    const waiting = admit("walk", 1000);
+    drive();
+    drive(); // a second call gives back nothing more
+    const walks = [(await waiting)!, (await admit("walk", 0))!, (await admit("walk", 0))!];
+    expect(walks.every(Boolean)).toBe(true);
+    expect(await admit("walk", 0)).toBeNull();
+    expect(await admit("drive", 0)).toBeNull();
+    walks.forEach((w) => w());
+    const again = await admit("drive", 0);
+    expect(again).not.toBeNull();
+    again!();
+    // First come, first served: a walk does not go past a drive waiting for room.
+    const walk = (await admit("walk", 0))!;
+    const drive2 = admit("drive", 1000);
+    expect(await admit("walk", 0)).toBeNull();
+    walk();
+    const d2 = (await drive2)!;
+    expect(d2).not.toBeNull();
+    d2();
+    // A hold its request never gave back (cancelled) ends by itself.
+    expect(await admit("drive", 0, 0)).not.toBeNull();
+    const after = await admit("drive", 0);
+    expect(after).not.toBeNull();
+    after!();
+    const holding = (await admit("drive", 0))!;
+    // A request turned away is a 503 to try again.
+    const busy = await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}`);
+    holding();
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("Retry-After")).toBe("1");
+  }, 10000);
+
+  it("answers 503 when the route Worker is not bound, or fails", async () => {
+    const q = `mode=drive&points=${points(street(16, 0), street(16, 33))}`;
+    const unbound = await callWith(q, env, { ROUTE: undefined });
+    expect(unbound.status).toBe(503);
+    const failing = { fetch: () => Promise.reject(new Error("isolate exceeded its memory limit")) } as unknown as Fetcher;
+    const failed = await callWith(q, env, { ROUTE: failing });
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(Object.keys(await failed.json<Answer>())).toEqual(["error"]);
+    // A 5xx the runtime makes (no CORS headers) is answered as the Worker's own 503.
+    const killed = { fetch: async () => new Response("Worker exceeded memory limit.", { status: 503 }) } as unknown as Fetcher;
+    const answered = await callWith(q, env, { ROUTE: killed });
+    expect(answered.status).toBe(503);
+    expect(answered.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(answered.headers.get("Retry-After")).toBe("1");
   });
 
   it("is not a collection: /v1/datasets does not list the routing files", async () => {

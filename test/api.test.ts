@@ -12,7 +12,7 @@ import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
 import { MokujiIndex } from "mokuji";
-import { uploadRouting } from "./route-files.ts";
+import { routeService, settleRoutes, uploadRouting } from "./route-files.ts";
 
 // An answer as the tests read it: field by field, as a client would, each
 // endpoint's own shape (src/index.ts, src/jp.ts, src/catalog.ts). The
@@ -43,7 +43,8 @@ interface Fixtures {
   FIXTURE_LEGACY_EAST: ArrayBuffer;
   WARM_SECRET: string;
 }
-const env = workerEnv as Env & Fixtures;
+// ROUTE is the route Worker run here (route-files.ts), not vitest.config.ts's stand-in.
+const env = { ...workerEnv, ROUTE: routeService() } as Env & Fixtures;
 
 /** The Worker's bindings with other values, as the tests point it at other
  * manifests or a fake demand dataset (Env types each manifest variable as
@@ -85,6 +86,7 @@ async function call(path: string, init?: RequestInit<IncomingRequestCfProperties
   const res = await worker.fetch(request(`https://whereabouts.test${path}`, init), env, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
+  await settleRoutes();
   return res;
 }
 
@@ -384,9 +386,14 @@ describe("/attribution", () => {
     for (const id of ["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]) expect(page).toContain(`id="${id}"`);
     expect(page).toContain("GeoNames (geonames.org), CC BY 4.0");
     expect(page).toContain('<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>');
+    // The routes, which are not a dataset of the catalog, under their own heading.
+    expect(page).toContain('id="route"');
+    expect(page).toContain("Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.");
+    expect(page).toContain('<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>');
     const ja = await (await call("/ja/attribution")).text();
     expect(ja).toContain('<html lang="ja"');
     expect(ja).toContain("世界の地名");
+    expect(ja).toContain("徒歩: © OpenStreetMap contributors");
   });
 
   it("gives a dataset's credits as text, and 404 for none", async () => {

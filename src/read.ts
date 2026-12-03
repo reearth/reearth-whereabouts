@@ -53,6 +53,10 @@ export interface FileMeta {
 /** A request as the Worker is given it, with the `cf` the edge adds. */
 export type IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
+/** The bindings reading needs: the bucket. Both Workers have it (index.ts,
+ * route-worker.ts). */
+export type BucketEnv = Pick<Env, "reearth_places">;
+
 // Per-request stats and ctx, reachable from a MokujiIndex that is shared by
 // every request in the isolate. `pending`, when set, collects cache writes so
 // that a warm run can wait for them instead of leaving them to waitUntil.
@@ -142,7 +146,7 @@ export function keep(put: Promise<unknown>): void {
  * its content_hash needs none (dataset.ts); /files and file= do. Kept for
  * HEAD_TTL_S, in the isolate and at the edge, since a file can be rewritten.
  */
-export function head(env: Env, key: string): Promise<FileMeta | null> {
+export function head(env: BucketEnv, key: string): Promise<FileMeta | null> {
   const known = heads.get(key);
   if (known && Date.now() - known.at > HEAD_TTL_S * 1000) heads.delete(key);
   return remember(heads, key, async () => {
@@ -167,7 +171,7 @@ export function head(env: Env, key: string): Promise<FileMeta | null> {
   });
 }
 
-async function chunk(env: Env, key: string, meta: FileMeta, i: number): Promise<Uint8Array> {
+async function chunk(env: BucketEnv, key: string, meta: FileMeta, i: number): Promise<Uint8Array> {
   const { stats } = current();
   const cacheKey = `${CHUNK_ORIGIN}${encodeURIComponent(key)}/${meta.etag}/${i}`;
   const cache = caches.default;
@@ -220,7 +224,7 @@ async function chunk(env: Env, key: string, meta: FileMeta, i: number): Promise<
 /** Bytes [start, end] of the object, inclusive, assembled from cached chunks.
  * Cut at the end of the object, as a server cuts a range: mokuji.js asks for
  * 256 KiB when it opens a file, whatever the file's size. */
-export async function readRange(env: Env, key: string, meta: FileMeta, start: number, end: number): Promise<Uint8Array> {
+export async function readRange(env: BucketEnv, key: string, meta: FileMeta, start: number, end: number): Promise<Uint8Array> {
   end = Math.min(end, meta.size - 1);
   if (start > end) return new Uint8Array(0);
   // The same range twice in one request is read once: an exact lookup and a
@@ -238,7 +242,7 @@ export async function readRange(env: Env, key: string, meta: FileMeta, start: nu
   return p;
 }
 
-async function assemble(env: Env, key: string, meta: FileMeta, start: number, end: number): Promise<Uint8Array> {
+async function assemble(env: BucketEnv, key: string, meta: FileMeta, start: number, end: number): Promise<Uint8Array> {
   const first = Math.floor(start / CHUNK);
   const last = Math.floor(end / CHUNK);
   const parts = await Promise.all(

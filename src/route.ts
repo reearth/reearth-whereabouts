@@ -1,4 +1,5 @@
-// Walking and driving routes: /v1/route.
+// Walking and driving routes: /v1/route, answered by the route Worker
+// (route-worker.ts), to which the Worker forwards it (index.ts).
 //
 // The routing files are not a collection and are not in /v1/datasets: each
 // kind's last upload is named by its manifest, routing/<kind>-latest.json
@@ -9,7 +10,7 @@
 // opened once per isolate by their sha256, through the chunk cache.
 //
 // A route is searched by @reearth/whereabouts/route, as a page or an app can
-// do itself over the same files. Each request searches with a Drive or Walk
+// do itself over the same files, once admit (admit.ts) lets it. Each request searches with a Drive or Walk
 // of its own over the opened files (driveOver, walkOver): what a search
 // reads, a few MB of cells inflated to tens of MB, is freed when it ends,
 // and requests at once in an isolate share no search. What is here is the
@@ -23,7 +24,16 @@ import type { ListedFile } from "@reearth/whereabouts/complete";
 import type { Refused } from "@reearth/whereabouts/jp";
 import { DatasetError, isRecord, loadManifest, messageOf, openListed } from "./dataset.ts";
 import { current, serverTiming } from "./read.ts";
-import type { Json } from "./index.ts";
+import type { BucketEnv } from "./read.ts";
+import type { Json } from "./http.ts";
+
+/** The route Worker's bindings (route/wrangler.jsonc): the bucket, and the
+ * manifests of the routing files. */
+export type RouteEnv = BucketEnv & { ROUTE_DRIVE_MANIFEST?: string; ROUTE_WALK_MANIFEST?: string };
+
+/** Waits for room to search a route of this mode, and gives what to call
+ * when it is done; null when there was none in time (route-worker.ts). */
+export type Admit = (mode: Mode) => Promise<(() => void) | null>;
 
 /** How a route is travelled, and the kind of routing files it reads. */
 export type Mode = "drive" | "walk";
@@ -134,7 +144,7 @@ function listed(manifest: RoutingManifest, name: string): ListedFile | null {
 }
 
 /** The manifest of a mode's files, or a 503 when none is configured. */
-function manifestKey(env: Env, mode: Mode): string {
+function manifestKey(env: RouteEnv, mode: Mode): string {
   const key = mode === "drive" ? env.ROUTE_DRIVE_MANIFEST : env.ROUTE_WALK_MANIFEST;
   if (!key) throw new DatasetError(503, `no ${mode} routing manifest configured`);
   return key;
@@ -142,7 +152,7 @@ function manifestKey(env: Env, mode: Mode): string {
 
 /** A Drive or a Walk for this request, over the files the manifest lists,
  * which the isolate keeps open (openListed). */
-async function open(env: Env, key: string, manifest: RoutingManifest, mode: Mode): Promise<Drive | Walk> {
+async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode: Mode): Promise<Drive | Walk> {
   const need = (name: string) => {
     const f = listed(manifest, name);
     if (!f) throw new DatasetError(503, `${key} lists no ${name}`);
@@ -180,17 +190,26 @@ async function open(env: Env, key: string, manifest: RoutingManifest, mode: Mode
 }
 
 /** GET /v1/route?mode=&points=&avoid=&detail=: the quickest drive or the
- * shortest walk through two points or more (@reearth/whereabouts/route). */
-export async function findRoute(url: URL, env: Env, json: Json): Promise<Response> {
+ * shortest walk through two points or more (@reearth/whereabouts/route).
+ * The search waits for `admit`, and one there is no room for in time is a
+ * 503 to try again. */
+export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admit): Promise<Response> {
   const input = parseRoute(url.searchParams);
   if ("error" in input) return json({ error: input.error }, 400);
   const key = manifestKey(env, input.mode);
   const { manifest, etag } = await loadManifest(env, key, routingManifest(input.mode));
-  const router = await open(env, key, manifest, input.mode);
-  const found =
-    input.mode === "drive"
-      ? await (router as Drive).route(input.points, { motorways: !input.avoidMotorways, detail: input.detail })
-      : await (router as Walk).route(input.points, { detail: input.detail });
+  const release = await admit(input.mode);
+  if (!release) return json({ error: "too many routes are being searched here; try again" }, 503, { "Retry-After": "1" });
+  let found: Route | NoRoute;
+  try {
+    const router = await open(env, key, manifest, input.mode);
+    found =
+      input.mode === "drive"
+        ? await (router as Drive).route(input.points, { motorways: !input.avoidMotorways, detail: input.detail })
+        : await (router as Walk).route(input.points, { detail: input.detail });
+  } finally {
+    release();
+  }
   const { stats, attribution, license, ...route } = found;
   // The files' own credit, else the manifest's: one or the other is always given.
   const credit = { attribution: attribution ?? manifest.attribution, license: license ?? manifest.license };
