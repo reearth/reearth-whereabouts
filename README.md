@@ -25,8 +25,12 @@ library run in the Worker.
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
 | `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written, with the census areas each is | [Address Base Registry](sources/jp-abr/README.md), linked to the [census small areas](sources/jp-estat-boundaries/README.md) | weekly, when the registry changes |
 | `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in; the polygon of an address, an area code or a municipality | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
+| `jp-drive` | `/v1/jp-route?mode=drive` | Driving routes in Japan, with the roads' names and numbers and the named junctions | [Overture's roads](sources/overture-transportation/README.md), with [OSM](sources/osm-japan/README.md)'s junction names | monthly, with Overture's release |
+| `jp-walk` | `/v1/jp-route?mode=walk` | Walking routes in Japan, up to 20 km | [OSM](sources/osm-japan/README.md)'s footways, paths and streets | weekly |
 
 `places` is GeoNames' world; the `jp-` collections are Japan's own data.
+`jp-drive` and `jp-walk` are the routing files, not a collection: one
+endpoint, `/v1/jp-route`, reads both, and `download.sh` does not fetch them.
 `/v1/autocomplete` still answers place names and, with `types=poi`, POIs
 ranked together, and [`/v1/search`](docs/api.md#get-v1searchqlimitdatasets) asks
 several collections at once, a section each.

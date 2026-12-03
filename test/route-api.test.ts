@@ -75,6 +75,7 @@ describe("GET /v1/jp-route", () => {
     expect(body.dataset).toEqual({ name: "fixtures/route/jp-drive-latest.json", version: LABEL });
     expect(body.cost.rounds).toBeGreaterThan(0);
     expect(body.cost.range_reads).toBeGreaterThan(0);
+    expect(body.cost.bytes).toBeGreaterThan(body.cost.range_reads);
     expect(body.stats).toBeUndefined();
   });
 
@@ -268,12 +269,5 @@ describe("GET /v1/jp-route", () => {
     expect(answered.status).toBe(503);
     expect(answered.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(answered.headers.get("Retry-After")).toBe("1");
-  });
-
-  it("is not a collection: /v1/datasets does not list the routing files", async () => {
-    const ctx = createExecutionContext();
-    const res = await worker.fetch(new Request<unknown, IncomingRequestCfProperties>("https://whereabouts.test/v1/datasets"), env, ctx);
-    await waitOnExecutionContext(ctx);
-    expect(await res.text()).not.toContain("routing");
   });
 });

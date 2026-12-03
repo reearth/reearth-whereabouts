@@ -40,8 +40,8 @@ Steps, each stopping the publish when it fails:
 The routing files (routing-jp-drive, routing-jp-walk; pipeline/routing.py) are
 uploaded the same way, and /v1/jp-route reads the last upload of each kind
 through routing/<kind>-latest.json (src/route.ts), within the Worker's
-manifest check; /v1/datasets does not list them, and there is no smoke test
-or switch. Their layout:
+manifest check; /v1/datasets lists them as jp-drive and jp-walk
+(src/catalog.ts ROUTINGS), and there is no smoke test or switch. Their layout:
 
     routing/<label>/<kind>/<files>    the build's files (pipeline/routing.json), with its
                                       manifest.json, sources.lock.json and attribution.json
