@@ -4,8 +4,8 @@
   "segments": [
     {
       "path": "JP.mokuji",
-      "content_hash": "sha2-256:62ae8d6cbb32718066c66d6be5dd2eae3a2f5c189315018714c5e6daa3f806c0",
-      "length": 6677,
+      "content_hash": "sha2-256:b435882951b14723af3b8dbe532367b50bde4535fb6f7022d1a63f9ac5aeb419",
+      "length": 6650,
       "region": {
         "countries": [
           "JP"
@@ -16,8 +16,8 @@
   "pois_near": {
     "JP": {
       "path": "JP.near.mokuji",
-      "content_hash": "sha2-256:1e0beb7172413fb18c8bdbc21be1ac1dc51ea8e495f3ebf1354a90befb2d48a8",
-      "length": 7185,
+      "content_hash": "sha2-256:1dfbad2a9e2a3229b6c2f3984479d29cfb412270134010a1a55b59b6f80451d4",
+      "length": 6831,
       "precisions": [
         5,
         6

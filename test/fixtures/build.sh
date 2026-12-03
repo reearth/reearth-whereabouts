@@ -14,7 +14,9 @@
 # places_countries.
 set -eu
 cd "$(dirname "$0")"
-MOKUJI=${MOKUJI:-mokuji}
+# The CLI pipeline/tools.json pins, unless MOKUJI names another, so that
+# what this writes is what CI checks it against.
+MOKUJI=${MOKUJI:-$(python3 "$(dirname "$0")/../../pipeline/mokuji.py")}
 for s in east west; do
   "$MOKUJI" build $s.tsv $s.mokuji --tokenizer name-list --no-doc-lengths \
     --docs-per-payload-block 16 --completions 16,0,20 \
