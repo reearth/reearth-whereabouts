@@ -271,8 +271,8 @@ every key outside `_private/`, so anyone who knows a file's key can read it.
 
 | Kind | Files | From | Built by | Rebuilt |
 |---|---|---|---|---|
-| jp-drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names from `sources/osm-japan` | `.github/workflows/update-jp-drive.yml` | by hand, when Overture has released or the code changed |
-| jp-walk | walk.mokuji, walk-lines.mokuji | `sources/osm-japan` (Geofabrik's extract) | `.github/workflows/update-jp-walk.yml` | by hand, when the extract or the code changed |
+| jp-drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names from `sources/osm-japan` | `.github/workflows/update-jp-drive.yml` | asked every Tuesday: built when Overture has released (monthly) or the code changed |
+| jp-walk | walk.mokuji, walk-lines.mokuji | `sources/osm-japan` (Geofabrik's extract) | `.github/workflows/update-jp-walk.yml` | every Wednesday, when the extract (daily) or the code changed |
 
 The bucket:
 

@@ -4,8 +4,8 @@ name: Update Japan's walk files
 # (sources/osm-japan), and uploads them to routing/<date>/jp-walk/ in the
 # bucket, when the extract is newer than the last upload's or the code that
 # builds them has changed (scripts/publish.py routing-jp-walk --changed); since
-# Geofabrik cuts it every day, nearly every run builds. By hand with `force`
-# to build anyway. Nothing serves the files yet: no manifest the Worker reads names
+# Geofabrik cuts it every day, nearly every run builds. Every Wednesday; by
+# hand with `force` to build anyway. Nothing serves the files yet: no manifest the Worker reads names
 # them, and /v1/datasets does not list them (docs/operations.md, "Routing
 # files").
 #
@@ -16,6 +16,8 @@ name: Update Japan's walk files
 # gate. A failure opens an issue.
 
 on:
+  schedule:
+    - cron: "0 4 * * 3"
   workflow_dispatch:
     inputs:
       force:

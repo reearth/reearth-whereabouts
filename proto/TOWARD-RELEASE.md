@@ -9,7 +9,7 @@ timetables), and so are trips on foot and by train, which need it. As of
 
 | | Built and checked | Not yet |
 |---|---|---|
-| Drive file | All of Japan from Overture: 313 MB, 10.64 M vertices; one-way streets, turn bans of one to three steps. In 関東, the lines along the roads, road names and numbers, and junction names, in a line file beside it (46 MB) | Rebuilt from the seven boxes: this build's four cut off 福江島 and took in 鬱陵島 and 国後島. Overture's monthly release is taken by update-jp-drive.yml, run by hand until its schedule is merged |
+| Drive file | All of Japan from Overture: 313 MB, 10.64 M vertices; one-way streets, turn bans of one to three steps. In 関東, the lines along the roads, road names and numbers, and junction names, in a line file beside it (46 MB) | Rebuilt from the seven boxes: this build's four cut off 福江島 and took in 鬱陵島 and 国後島. Overture's monthly release is taken by update-jp-drive.yml, within a week |
 | Drive hierarchy | Over levels 0 and 1, 193 MB (and 189 MB off motorways). 17 drives across Japan within 0.67% of kenro's quickest, every path a real one; 7 to 13 rounds, 7.7 to 12.3 MB a drive | Times and memory of the build re-measured after the last change |
 | Walk file | All of Japan from OSM: 319 MB, 14.79 M vertices. 26 walks equal kenro's to the centimetre; a walk across a city under a second | Walks of 7 to 20 km take more rounds: 28 and 2.0 s for 13 km, at 50 ms a round. Walks over 20 km are not offered |
 | Readers | route.js and walk-route/route.js run in Node and in a page; ch.js, the hierarchy's, in Node only (cli-ch.ts) | No package, no tests, no API; the drive page does not use the hierarchy |
@@ -161,8 +161,8 @@ timetables), and so are trips on foot and by train, which need it. As of
     ([docs/operations.md](../docs/operations.md), Routing files).
   - `.github/workflows/update-jp-drive.yml` and `update-jp-walk.yml` build and
     upload when Overture's release, Geofabrik's extract or the code has
-    changed since the last upload. They run by hand until their schedule
-    is merged (weekly checks; the drives then build once a release).
+    changed since the last upload: asked every Tuesday (drives, so once a
+    release) and Wednesday (walks).
 - **Overture's data.** Two heuristics fix it today: turn bans that trap a
   car are dropped, and pieces of 100 m or less between main roads are
   lifted to their level. New releases may need others. The drive checks
@@ -338,7 +338,6 @@ timetables), and so are trips on foot and by train, which need it. As of
 4. Upload to R2 (update-jp-drive.yml, update-jp-walk.yml). Measure the cache, and
    the Worker if it searches.
 5. The endpoint or the client library, then the documentation.
-6. Refresh on a schedule: the workflows are written; their schedule is
-   held for review.
+6. Refresh on a schedule: done (update-jp-drive.yml, update-jp-walk.yml).
 7. Later: a hierarchy over the walking graph, walks for a wheelchair, and
    true alternative routes.
