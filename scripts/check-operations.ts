@@ -4,7 +4,9 @@
 // parameter a handler reads. Fails when the list differs from
 // test/operations.snapshot.tsv, or when a row there has no class, so that a
 // new route or parameter is classified before it merges. test/api.test.ts
-// asks each public route anonymously.
+// asks each public route anonymously, and checks that docs/openapi.json (the
+// OpenAPI definition served at /openapi.json) lists every public route and
+// parameter here, so a new one is described there too.
 //
 // It reads text, not syntax, and sees only these shapes: url.pathname ===
 // "..." and url.pathname.startsWith("...") in route(), /regex/.exec(url.pathname)

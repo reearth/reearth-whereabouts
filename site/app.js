@@ -1013,3 +1013,22 @@ $("dataset-rows").addEventListener("click", (e) => {
 });
 
 catalog();
+
+// ---- the notice --------------------------------------------------------
+// On a phone the footer's notice is two lines (style.css) until 詳しく
+// opens it; the button is there only while some of it is folded away.
+const notice = $("notice");
+const noticeMore = $("notice-more");
+notice.classList.add("foldable");
+function foldNotice() {
+  if (!notice.classList.contains("open")) noticeMore.hidden = notice.scrollHeight <= notice.clientHeight + 1;
+}
+noticeMore.addEventListener("click", () => {
+  notice.classList.add("open");
+  noticeMore.hidden = true;
+  // The button had the focus; the text it opened takes it.
+  notice.focus();
+});
+addEventListener("resize", foldNotice);
+addEventListener("load", foldNotice);
+foldNotice();

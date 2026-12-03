@@ -5,6 +5,19 @@ results are ranked. The overview and the three ways to use the data are in
 the [README](../README.md); how the Worker reads the files is in
 [internals.md](internals.md).
 
+The OpenAPI definition is at <https://whereabouts.reearth.land/openapi.json>
+([`docs/openapi.json`](openapi.json), copied there by
+`scripts/build-site.py`): every endpoint below, its parameters and the
+shape of its answers. `test/api.test.ts` checks that it lists every public
+route and parameter of `test/operations.snapshot.tsv` and that the Worker's
+answers are as it describes them, so a change to either is a change to it.
+
+Operated by [Eukarya Inc.](https://eukarya.io/) as part of the
+[Re:Earth](https://reearth.io/) ecosystem. This is a best-effort community
+service: no SLA, no uptime guarantee, no support commitment. The endpoints
+and the data may change or stop without notice; use it at your own risk,
+and for production, keep a copy of your own ([Keeping a copy](#keeping-a-copy)).
+
 ## `GET /`
 
 The landing page, in English; `/ja/` is the same page in Japanese, and `/`

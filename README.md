@@ -64,7 +64,14 @@ Every answer carries the credits of what it returns. A route is made from
 OpenStreetMap and Overture Maps under the Open Database License, and has to
 be shown with its `attribution` where its users see it, without a click
 ([docs/api.md](docs/api.md#credit)). The parameters, answers and ranking are
-in [docs/api.md](docs/api.md).
+in [docs/api.md](docs/api.md), and the OpenAPI definition is at
+<https://whereabouts.reearth.land/openapi.json> ([docs/openapi.json](docs/openapi.json)).
+
+Operated by [Eukarya Inc.](https://eukarya.io/) as part of the
+[Re:Earth](https://reearth.io/) ecosystem. This is a best-effort community
+service: no SLA, no uptime guarantee, no support commitment. The endpoints
+and the data may change or stop without notice; use it at your own risk,
+and for production, keep a copy of your own ([Offline](#offline)).
 
 ## The files, from a browser
 
