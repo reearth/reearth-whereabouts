@@ -6,7 +6,7 @@
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { DriveCH, DriveGraph, directionOf, driveOver, instructions, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
-import { Groups, packed } from "../packages/whereabouts/src/route/shared.ts";
+import { Groups, Heap, KeyMap, SlotHeap, packed } from "../packages/whereabouts/src/route/shared.ts";
 import { States } from "../packages/whereabouts/src/route/states.ts";
 import type { LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
 import { MokujiIndex } from "mokuji";
@@ -332,12 +332,54 @@ describe("how cells are kept", () => {
     for (const none of [1, 3, 6, -1, 1.5, NaN]) expect(g.get(none)).toBeUndefined();
     expect(new Groups(0, () => 0, () => 0).get(0)).toBeUndefined();
     expect(() => new Groups(1, () => -1, () => 0)).toThrow();
-    // some(place, test) is get(place)?.some(test), without the array.
-    for (const place of [0, 1, 2, 5, 6, -1, NaN]) {
-      for (const test of [(x: number) => x > 15, (x: number) => x === 30, () => false]) {
-        expect(g.some(place, test)).toBe(g.get(place)?.some(test) ?? false);
+    // start, end and at read what get gives, without the array: an empty range for none.
+    for (const place of [0, 1, 2, 5, 6, -1, 1.5, NaN]) {
+      const range: number[] = [];
+      for (let x = g.start(place); x < g.end(place); x++) range.push(g.at(x));
+      expect(range).toEqual(g.get(place) ?? []);
+    }
+  });
+
+  it("maps keys past 2^31 to numbers as a Map would, as it grows", () => {
+    const m = new KeyMap(2), map = new Map<number, number>();
+    for (let i = 0; i < 5000; i++) {
+      const key = (i % 97) * 2 ** 20 * 1009 + i * 7;
+      m.set(key, i);
+      map.set(key, i);
+    }
+    m.set(0, -5);
+    map.set(0, -5);
+    expect(m.size).toBe(map.size);
+    for (const [k, v] of map) expect([m.find(k), m.get(k), m.has(k)]).toEqual([v, v, true]);
+    // -1 marks an empty slot, and is no key; nor are other numbers below 0, nor NaN.
+    for (const none of [-1, -2, 1, 2 ** 40 + 1, 0.5, NaN]) expect([m.find(none), m.get(none), m.has(none)]).toEqual([-1, undefined, false]);
+    expect(() => m.set(-1, 0)).toThrow();
+    expect(() => m.set(1.5, 0)).toThrow();
+  });
+
+  it("takes slots off its heap in the order Heap takes entries, ties included", () => {
+    const heap = new Heap<[number, number]>(), slots = new SlotHeap();
+    const order: number[] = [], fromSlots: number[] = [];
+    const parts: number[] = [];
+    let n = 0, seed = 1;
+    const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let round = 0; round < 3000; round++) {
+      if (rand() < 0.6 || !heap.size) {
+        // Few distinct estimates, so that many tie.
+        const f = Math.floor(rand() * 20), id = n++;
+        heap.push([f, id]);
+        parts[slots.push(f)] = id;
+      } else {
+        order.push(heap.pop()[1]);
+        fromSlots.push(parts[slots.pop()]);
       }
     }
+    while (heap.size) {
+      order.push(heap.pop()[1]);
+      fromSlots.push(parts[slots.pop()]);
+    }
+    expect(slots.size).toBe(0);
+    expect(fromSlots).toEqual(order);
   });
 
   it("numbers a search's states by their parts, and keeps them as they grow", () => {

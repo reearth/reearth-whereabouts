@@ -35,11 +35,15 @@ import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
 import { DriveGraph, onward } from "./drive.ts";
 import type { DriveCell, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveSearchOptions, DriveStats, RoundCounter, Snap } from "./drive.ts";
-import { Groups, Heap, METRES_A_DEGREE, apartByLatitude, attrs, lap, metres, packed } from "./shared.ts";
+import { Groups, KeyMap, METRES_A_DEGREE, SlotHeap, apartByLatitude, attrs, lap, metres, packed } from "./shared.ts";
 import { States } from "./states.ts";
 import type { FileSource, LonLat, Numbers, Phases } from "./shared.ts";
 
 const rad = Math.PI / 180;
+
+// No keys, and no rules along: shared by the moves that have them, which only read them.
+const EMPTY_KEYS: number[] = [];
+const EMPTY_RULES: number[][] = [];
 
 // Numbers an edge in the hierarchy: vertex, kind, other, cost, first, last,
 // fnext, lprev, id, other's document. What unpacking needs is in the unpack
@@ -57,7 +61,8 @@ export interface CHCell {
   w: number;
   e: Numbers;
   doc: number;
-  local: Map<number, number>;
+  /** A vertex's place in `k`, by its key. */
+  local: KeyMap;
   /** A vertex's edges up and across the core, by their offsets in `e`. */
   out: Groups;
   /** A vertex's edges down into it, by their offsets in `e`. */
@@ -84,8 +89,8 @@ interface CHDoc {
  * Groups, as DriveGraph keeps its cells. */
 function chCell(text: string, d: number): CHCell {
   const { k, p, w, e, u, t, m } = JSON.parse(text) as CHDoc;
-  const local = new Map<number, number>();
-  k.forEach((key, j) => local.set(key, j));
+  const local = new KeyMap(k.length);
+  for (let j = 0; j < k.length; j++) local.set(k[j], j);
   const edges = e.length / W;
   const ofKind = (kind: "out" | "into") => {
     const mine = (j: number) => (e[j * W + 1] === 1) === (kind === "into");
@@ -173,7 +178,7 @@ export class DriveCH implements RoundCounter {
   unpackCells = new Map<number, Map<number, Unpacked>>();
   unit: number;
   chCells = new Map<number, CHCell>();
-  keyDoc = new Map<number, number>(); // level-0 key → its document here, as far as known
+  keyDoc = new KeyMap(); // level-0 key → its document here, as far as known
   precision: number;
   /** The levels the hierarchy is over: level 0, or levels 0 and 1. */
   levels: number;
@@ -284,7 +289,8 @@ export class DriveCH implements RoundCounter {
 
   /** The hierarchy's document of a level-0 key, if an edge or a document read has named it. */
   chDocOf(key: number): number | null {
-    return this.keyDoc.get(key) ?? null;
+    const doc = this.keyDoc.find(key);
+    return doc < 0 ? null : doc;
   }
 
   /** The documents of level-0 keys no edge has named yet, by their cells (their drive cells are read). */
@@ -322,18 +328,6 @@ export class DriveCH implements RoundCounter {
     return i === undefined ? null : { c, i };
   }
 
-  /** Whether a key is a vertex's key in the hierarchy (as far as its drive cell or an edge here says). */
-  isCH(key: number): boolean {
-    const g = this.graph;
-    const level = g.levelOfDoc(Math.floor(key / this.unit));
-    if (level === 0) return true;
-    if (level >= this.levels) return false;
-    const cell = g.cells.get(Math.floor(key / this.unit));
-    if (cell) return !cell.up.some(key % this.unit, (k) => g.levelOfDoc(Math.floor(k / this.unit)) === 0);
-    // Every key an edge here names is a vertex's key in the hierarchy.
-    return this.keyDoc.has(key);
-  }
-
   /** What a search needs of a vertex: from its drive cell if read, else from the hierarchy. */
   info(key: number): VertexInfo | null {
     const g = this.graph;
@@ -354,19 +348,6 @@ export class DriveCH implements RoundCounter {
     const doc = this.keyDoc.get(key);
     const c = doc === undefined ? undefined : this.chCells.get(doc);
     return c !== undefined && c.local.has(key);
-  }
-
-  /** Whether a rule is about a vertex (info(key)'s `ban` or `multi`): a turn
-   * not to make there, or a step of a longer rule. */
-  hasRule(key: number): boolean {
-    const cell = this.graph.cells.get(Math.floor(key / this.unit));
-    if (cell) {
-      const i = key % this.unit;
-      return cell.ban.has(i) || cell.multi.has(i);
-    }
-    const v = this.chVertex(key);
-    if (!v) throw new Error(`no vertex ${key} read`);
-    return v.c.ban.has(v.i) || v.c.multi.has(v.i);
   }
 
   /** The quickest drive between two points ([lon, lat]). `radius` defaults
@@ -483,165 +464,363 @@ export class DriveCH implements RoundCounter {
     const g = this.graph;
     const t0 = performance.now();
     const unit = this.unit;
-    const goalInfo = this.info(b.key)!;
-    const goal = goalInfo.p;
+    const keyDoc = this.keyDoc;
+    const chCells = this.chCells;
+    const chLevels = this.levels;
+    // What the search asks of a key, looked up once and without an object:
+    // probe() sets these. Its vertex, from its drive cell if read, else from
+    // its cell here, as info() gives it; whether it is found (known()); whether
+    // it is a vertex of the hierarchy, found or not: every level-0 key is, and
+    // a key of a level the hierarchy has is unless its drive cell gives it a
+    // level-0 key, or, its drive cell not read, unless no edge here names it;
+    // and whether a rule is about it (info()'s `ban` or `multi`: a turn not to
+    // make there, or a step of a longer rule).
+    let atCell: DriveCell | undefined, atI = 0, atC: CHCell | undefined, atLon = 0, atLat = 0, atLevel = 0;
+    let atFound = false, atCH = false, atRule = false;
+    const probe = (key: number): boolean => {
+      const doc = Math.floor(key / unit);
+      const level = g.levelOfDoc(doc);
+      const cell = g.cells.get(doc);
+      if (cell) {
+        const i = key % unit;
+        atCell = cell;
+        atC = undefined;
+        atI = i;
+        atLon = cell.n[i * 3] / 1e6;
+        atLat = cell.n[i * 3 + 1] / 1e6;
+        atLevel = cell.level;
+        atRule = cell.ban.has(i) || cell.multi.has(i);
+        if (level === 0) atCH = true;
+        else if (level >= chLevels) atCH = false;
+        else {
+          atCH = true;
+          for (let x = cell.up.start(i), xe = cell.up.end(i); x < xe; x++) {
+            if (g.levelOfDoc(Math.floor(cell.up.at(x) / unit)) === 0) {
+              atCH = false;
+              break;
+            }
+          }
+        }
+        return (atFound = true);
+      }
+      const d = keyDoc.find(key);
+      // Every key an edge here names is a vertex's key in the hierarchy.
+      atCH = level === 0 || (level < chLevels && d >= 0);
+      const c = d < 0 ? undefined : chCells.get(d);
+      const i = c ? c.local.find(key) : -1;
+      if (i < 0) return (atFound = false);
+      atCell = undefined;
+      atC = c;
+      atI = i;
+      atLon = c!.p[i * 3] / 1e6;
+      atLat = c!.p[i * 3 + 1] / 1e6;
+      atLevel = level;
+      atRule = c!.ban.has(i) || c!.multi.has(i);
+      return (atFound = true);
+    };
+    probe(b.key);
+    const goalLon = atLon, goalLat = atLat;
     const perMetre = (10 / (motorways ? g.maxSpeed : g.maxSpeedOff)) * 0.99;
-    const bound = (p: LonLat) => metres(p[0], p[1], goal[0], goal[1]) * perMetre;
-    const goalKeys = new Set([b.key, ...(goalInfo.cell!.up.get(goalInfo.i!) ?? [])]);
-    const near = (p: LonLat, level: number) => Math.min(metres(p[0], p[1], from[0], from[1]), metres(p[0], p[1], to[0], to[1])) <= radius[level];
+    const bound = (lon: number, lat: number) => metres(lon, lat, goalLon, goalLat) * perMetre;
+    // A vertex is one place at every level: the goal is reached at any of its keys (a few).
+    const goalKeys = [b.key, ...(atCell!.up.get(atI) ?? [])];
+    const near = (lon: number, lat: number, level: number) => Math.min(metres(lon, lat, from[0], from[1]), metres(lon, lat, to[0], to[1])) <= radius[level];
     // A state is a key, the segment it came by where a rule is about it (0
     // elsewhere), the key it came from, the longer rules it is part way
-    // along, and the phase; ignoring the turns, the key and the phase. Each
-    // is numbered, and kept by its number (states.ts).
+    // along, and the phase (0 up, 1 down); ignoring the turns, the key and
+    // the phase. Each is numbered, and kept by its number (states.ts).
     const states = new States();
-    /** The state of these parts, or -1 if none has been met; with `make`, made if none. */
-    const stateOf = (key: number, seg: number, back: number[], along: number[][], phase: string, make = false): number => {
+    /** The state of these parts, or -1 if none has been met; with `make`,
+     * made if none. `rule`: whether a rule is about the key (probe's `atRule`). */
+    const stateOf = (key: number, rule: boolean, seg: number, back: number[], along: number[][], phase: number, make = false): number => {
       let s = 0, b = -1, al = "";
       if (turns) {
-        s = this.hasRule(key) ? seg : 0;
+        s = rule ? seg : 0;
         b = back[0] ?? -1;
         if (along.length) al = along.map((x) => x.join(".")).join(",");
       }
-      const p = phase === "d" ? 1 : 0;
-      return make ? states.make(key, s, b, al, p) : states.find(key, s, b, al, p);
+      return make ? states.make(key, s, b, al, phase) : states.find(key, s, b, al, phase);
     };
-    const bestOf = (id: number) => (id < 0 ? Infinity : states.best[id]);
     // The keys of a vertex at every level, from its drive cell or its cell here, as far as either is read.
     // Kept once its drive cell is read, after which they do not change; the
     // arrays are shared by the moves, which only read them.
-    const keysOf = new Map<number, number[]>();
-    const allKeys = (key: number) => {
-      const known = keysOf.get(key);
-      if (known) return known;
+    // From its cell here, kept too, but given only while its drive cell is
+    // not read: a cell here never changes, and names a key's vertex once
+    // found. Each by an index into `keyLists`.
+    const keyLists: number[][] = [];
+    const keysOf = new KeyMap(1024), keysOfCH = new KeyMap(1024);
+    const list = (key: number, groups: Groups, i: number) => {
+      const keys = [key];
+      for (let x = groups.start(i), xe = groups.end(i); x < xe; x++) keys.push(groups.at(x));
+      return keyLists.push(keys) - 1;
+    };
+    const allKeys = (key: number): number[] => {
+      const known = keysOf.find(key);
+      if (known >= 0) return keyLists[known];
       const cell = g.cells.get(Math.floor(key / unit));
       if (cell) {
-        const keys = [key, ...(cell.up.get(key % unit) ?? [])];
-        keysOf.set(key, keys);
-        return keys;
+        const x = list(key, cell.up, key % unit);
+        keysOf.set(key, x);
+        return keyLists[x];
       }
-      const v = this.chVertex(key);
-      return v ? [key, ...(v.c.up.get(v.i) ?? [])] : [key];
+      const ch = keysOfCH.find(key);
+      if (ch >= 0) return keyLists[ch];
+      const d = keyDoc.find(key);
+      const c = d < 0 ? undefined : chCells.get(d);
+      const i = c ? c.local.find(key) : -1;
+      if (i < 0) return [key];
+      const x = list(key, c!.up, i);
+      keysOfCH.set(key, x);
+      return keyLists[x];
+    };
+    // The edges down from a key (the climb's, and near the start), by an index into lists.
+    const listsOf = (m: Map<number, { c: CHCell; o: number }[]>) => {
+      const index = new KeyMap(m.size);
+      const lists: { c: CHCell; o: number }[][] = [];
+      for (const [k, list] of m) index.set(k, lists.push(list) - 1);
+      return { index, lists };
+    };
+    const downs = listsOf(down), downsNear = listsOf(downNear);
+
+    // The heap, and its entries' parts by their slots: the cost so far, the
+    // key, the segment, the state, the phase, the keys it came from and the
+    // rules it is along.
+    const heap = new SlotHeap();
+    let cap = 1024;
+    let sG = new Float64Array(cap), sKey = new Float64Array(cap), sSeg = new Float64Array(cap), sState = new Int32Array(cap), sPhase = new Uint8Array(cap);
+    const sBack: number[][] = [], sAlong: number[][][] = [];
+    const grow = () => {
+      cap *= 2;
+      const more = <T extends Float64Array | Int32Array | Uint8Array>(a: T): T => {
+        const b = new (a.constructor as new (n: number) => T)(cap);
+        b.set(a);
+        return b;
+      };
+      sG = more(sG);
+      sKey = more(sKey);
+      sSeg = more(sSeg);
+      sState = more(sState);
+      sPhase = more(sPhase);
+    };
+    const push = (f: number, gc: number, key: number, seg: number, state: number, back: number[], along: number[][], phase: number) => {
+      const s = heap.push(f);
+      if (s === cap) grow();
+      sG[s] = gc;
+      sKey[s] = key;
+      sSeg[s] = seg;
+      sState[s] = state;
+      sPhase[s] = phase;
+      sBack[s] = back;
+      sAlong[s] = along;
     };
 
-    type Move = { next: number; cost: number; dm?: number; seg: number; change?: boolean; back: number[]; along: number[][]; phase: string; ch?: { doc: number; id: number }; first?: number };
-    const s0 = stateOf(a.key, 0, [], [], "u", true);
+    // A vertex's moves, in parallel arrays used again for every vertex
+    // expanded: where to, the cost, decimetres, the segment, whether a
+    // change of level, the keys it comes from, the rules it is along, its
+    // phase, and the hierarchy's unpack document and id of its edge (-1 for none).
+    const mNext: number[] = [], mCost: number[] = [], mDm: number[] = [], mSeg: number[] = [], mChange: boolean[] = [];
+    const mBack: number[][] = [], mAlong: number[][][] = [], mPhase: number[] = [], mChDoc: number[] = [], mChId: number[] = [];
+    let nm = 0;
+    const move = (next: number, cost: number, dm: number, seg: number, change: boolean, back: number[], along: number[][], phase: number, chDoc: number, chId: number) => {
+      mNext[nm] = next;
+      mCost[nm] = cost;
+      mDm[nm] = dm;
+      mSeg[nm] = seg;
+      mChange[nm] = change;
+      mBack[nm] = back;
+      mAlong[nm] = along;
+      mPhase[nm] = phase;
+      mChDoc[nm] = chDoc;
+      mChId[nm] = chId;
+      nm++;
+    };
+    // The moves that improve on what is known, by their place in the arrays: all, and those into the hierarchy and off it.
+    const better: number[] = [], zero: number[] = [], off: number[] = [];
+    // What probe() said of a better move's key, and its state (-1 if none
+    // was met), kept for when nothing is read before the moves are made.
+    const bFound: boolean[] = [], bCH: boolean[] = [], bRule: boolean[] = [], bLon: number[] = [], bLat: number[] = [], bLevel: number[] = [], bId: number[] = [];
+
+    probe(a.key);
+    const s0 = stateOf(a.key, atRule, 0, [], [], 0, true);
     states.best[s0] = 0;
-    const heap = new Heap<[number, number, number, number, number, number[], number[][], string]>();
-    heap.push([bound(this.info(a.key)!.p), 0, a.key, 0, s0, [], [], "u"]);
+    push(bound(atLon, atLat), 0, a.key, 0, s0, [], [], 0);
     let expanded = 0, banned = 0, uturns = 0, shortcutsUsed = 0;
     let found: number | null = null;
     let reason = "not connected";
-    const cellsBefore = g.cells.size + this.chCells.size;
-    while (heap.size) {
-      const [, gc, key, seg, state, back, along, phase] = heap.pop();
+    const cellsBefore = g.cells.size + chCells.size;
+    while (heap.size > 0) {
+      const slot = heap.pop();
+      const gc = sG[slot], key = sKey[slot], seg = sSeg[slot], state = sState[slot], phase = sPhase[slot];
+      const back = sBack[slot], along = sAlong[slot];
+      sBack[slot] = EMPTY_KEYS;
+      sAlong[slot] = EMPTY_RULES;
       if (gc > states.best[state]) continue;
-      if (goalKeys.has(key)) {
+      if (goalKeys.includes(key)) {
         found = state;
         break;
       }
       expanded++;
-      const f = this.info(key)!;
-      const ban = turns ? f.ban : undefined;
-      const moves: Move[] = [];
-      const check = (out: number, fnext: number) => {
+      if (!probe(key)) throw new Error(`no vertex ${key} read`);
+      const fCH = atCH;
+      const fCell = atCell, fC = atC, fI = atI, fLon = atLon, fLat = atLat, fLevel = atLevel;
+      const fN = fCell ? fCell.n : fC!.p;
+      const fDead = fN[fI * 3 + 2] & 2;
+      const fBan = fCell ? fCell.ban.get(fI) : fC!.ban.get(fI);
+      const fMulti = fCell ? fCell.multi.get(fI) : fC!.multi.get(fI);
+      const ban = turns ? fBan : undefined;
+      nm = 0;
+      const check = (out: number, fnext: number): number[][] | null => {
         if (ban?.has(`${seg},${out}`)) {
           banned++;
           return null;
         }
-        const next = turns ? onward(along, f.multi, seg, out) : [];
+        // No rule along and none here: onward() would give none.
+        const next = !turns || (!along.length && !fMulti) ? EMPTY_RULES : onward(along, fMulti, seg, out);
         if (!next) {
           banned++;
           return null;
         }
-        if (turns && !f.dead && back.includes(fnext)) {
+        if (turns && !fDead && back.includes(fnext)) {
           uturns++;
           return null;
         }
         return next;
       };
-      if (f.cell) {
+      if (fCell) {
         // Other levels of this vertex, at no cost; down only near an end (checked below).
-        for (const k of f.cell.up.get(f.i!) ?? []) moves.push({ next: k, cost: 0, seg, change: true, back, along, phase });
+        const up = fCell.up;
+        for (let x = up.start(fI), xe = up.end(fI); x < xe; x++) move(up.at(x), 0, 0, seg, true, back, along, phase, -1, -1);
         // The drive file's edges: level 0's within radius[1] of an end, as main roads'.
-        if (near(f.p, f.level === 0 ? 1 : f.level)) {
+        if (near(fLon, fLat, fLevel === 0 ? 1 : fLevel)) {
           const here = allKeys(key);
-          for (const j of f.cell.out.get(f.i!) ?? []) {
-            if (!motorways && f.cell.motor.has(j)) continue;
-            const out = f.cell.e[j + 4];
-            const next = f.cell.e[j + 1];
+          const outs = fCell.out, e = fCell.e;
+          for (let x = outs.start(fI), xe = outs.end(fI); x < xe; x++) {
+            const j = outs.at(x);
+            if (!motorways && fCell.motor.has(j)) continue;
+            const out = e[j + 4];
+            const next = e[j + 1];
             const ok = check(out, next);
-            if (ok) moves.push({ next, cost: f.cell.e[j + 2], dm: f.cell.e[j + 3], seg: out, back: here, along: ok, phase });
+            if (ok) move(next, e[j + 2], e[j + 3], out, false, here, ok, phase, -1, -1);
           }
         }
       }
-      if (this.isCH(key)) {
-        const v = this.chVertex(key);
+      if (fCH) {
+        // Its cell here, as chVertex finds it.
+        const d = keyDoc.find(key);
+        const vc = d < 0 ? undefined : chCells.get(d);
+        const vi = vc ? vc.local.find(key) : -1;
         // Other levels of this vertex, as its drive cell would give them.
-        if (!f.cell) for (const k of v?.c.up.get(v.i) ?? []) moves.push({ next: k, cost: 0, seg, change: true, back, along, phase });
+        if (!fCell && vi >= 0) {
+          const up = vc!.up;
+          for (let x = up.start(vi), xe = up.end(vi); x < xe; x++) move(up.at(x), 0, 0, seg, true, back, along, phase, -1, -1);
+        }
         const edge = (c: CHCell, o: number, next: number, isDown: boolean) => {
           const e = c.e;
           const ok = check(e[o + 4], e[o + 6]);
           if (!ok) return;
-          moves.push({ next, cost: e[o + 3], dm: 0, seg: e[o + 5], back: allKeys(e[o + 7]), along: ok, phase: isDown ? "d" : phase, ch: { doc: c.w + (c.p[e[o] * 3 + 2] >> 3), id: e[o + 8] }, first: e[o + 4] });
+          move(next, e[o + 3], 0, e[o + 5], false, allKeys(e[o + 7]), ok, isDown ? 1 : phase, c.w + (c.p[e[o] * 3 + 2] >> 3), e[o + 8]);
         };
         // Up only before going down, but either way within radius[1] of an
         // end, as the drive file's edges there are: down near the start
         // keeps the phase, as a drive edge does.
-        const nearEnd = near(f.p, 1);
-        if (phase === "u" || nearEnd) for (const o of v?.c.out.get(v.i) ?? []) edge(v!.c, o, v!.c.e[o + 2], false);
-        for (const ref of down.get(key) ?? []) edge(ref.c, ref.o, ref.c.k[ref.c.e[ref.o]], true);
-        if (nearEnd) for (const ref of downNear.get(key) ?? []) edge(ref.c, ref.o, ref.c.k[ref.c.e[ref.o]], false);
+        const nearEnd = near(fLon, fLat, 1);
+        if ((phase === 0 || nearEnd) && vi >= 0) {
+          const outs = vc!.out, e = vc!.e;
+          for (let x = outs.start(vi), xe = outs.end(vi); x < xe; x++) {
+            const o = outs.at(x);
+            edge(vc!, o, e[o + 2], false);
+          }
+        }
+        const di = downs.index.find(key);
+        if (di >= 0) for (const ref of downs.lists[di]) edge(ref.c, ref.o, ref.c.k[ref.c.e[ref.o]], true);
+        if (nearEnd) {
+          const ni = downsNear.index.find(key);
+          if (ni >= 0) for (const ref of downsNear.lists[ni]) edge(ref.c, ref.o, ref.c.k[ref.c.e[ref.o]], false);
+        }
       }
-      const isZero = (k: number) => this.isCH(k);
-      // Off the hierarchy, a drive may go up it again when it comes back to it.
-      const phaseOf = (m: Move) => (isZero(m.next) ? m.phase : "u");
       // Whether each move's next key is in the hierarchy, until the cells
       // below are read (which can tell more of a key at level 1).
-      const better: Move[] = [];
-      const zero: Move[] = [];
-      const off: Move[] = [];
-      for (const m of moves) {
-        const z = isZero(m.next);
-        if (!z && !allowed.has(Math.floor(m.next / unit))) continue;
-        const known = this.known(m.next) ? bestOf(stateOf(m.next, m.seg, m.back, m.along, z ? m.phase : "u")) : Infinity;
-        if (!(gc + m.cost < known)) continue;
+      better.length = zero.length = off.length = 0;
+      for (let m = 0; m < nm; m++) {
+        const next = mNext[m];
+        probe(next);
+        const z = atCH;
+        if (!z && !allowed.has(Math.floor(next / unit))) continue;
+        let known = Infinity, id = -1;
+        if (atFound) {
+          id = stateOf(next, atRule, mSeg[m], mBack[m], mAlong[m], z ? mPhase[m] : 0);
+          if (id >= 0) known = states.best[id];
+        }
+        if (!(gc + mCost[m] < known)) continue;
+        bFound[m] = atFound;
+        bCH[m] = z;
+        bRule[m] = atRule;
+        bLon[m] = atLon;
+        bLat[m] = atLat;
+        bLevel[m] = atLevel;
+        bId[m] = id;
         better.push(m);
         (z ? zero : off).push(m);
       }
       if (!better.length) continue;
       // A level-0 vertex reached by a drive edge may be named by no edge here:
       // its document is then found by its point, from its drive cell.
-      const unnamed = zero.filter((m) => this.chDocOf(m.next) === null);
-      const driveDocs = [...off, ...unnamed.filter((m) => !this.info(m.next))].map((m) => Math.floor(m.next / unit));
-      const chDocs = zero.map((m) => this.chDocOf(m.next));
-      // Most moves need nothing read: no round, and no turn of the event loop.
-      if (driveDocs.some((d) => !g.cells.has(d)) || chDocs.some((d) => d !== null && !this.chCells.has(d))) await this.load(driveDocs, chDocs);
-      if (unnamed.length) {
-        await this.resolve(unnamed.map((m) => m.next));
-        await this.load([], unnamed.map((m) => this.chDocOf(m.next)));
+      // Most moves need nothing read: no round, and no turn of the event
+      // loop; asked first without making the lists.
+      let read = false, unnamedAny = false;
+      for (const m of off) if (!g.cells.has(Math.floor(mNext[m] / unit))) read = true;
+      for (const m of zero) {
+        const d = keyDoc.find(mNext[m]);
+        if (d >= 0) {
+          if (!chCells.has(d)) read = true;
+        } else {
+          unnamedAny = true;
+          if (!this.known(mNext[m])) read = true;
+        }
       }
-      if (g.cells.size + this.chCells.size - cellsBefore > maxCells) {
+      // Reading cells can tell more of a key: then each is probed again.
+      const fresh = read || unnamedAny;
+      if (fresh) {
+        const unnamed = zero.filter((m) => keyDoc.find(mNext[m]) < 0);
+        const driveDocs = [...off, ...unnamed.filter((m) => !this.known(mNext[m]))].map((m) => Math.floor(mNext[m] / unit));
+        const chDocs = zero.map((m) => this.chDocOf(mNext[m]));
+        if (read) await this.load(driveDocs, chDocs);
+        if (unnamed.length) {
+          await this.resolve(unnamed.map((m) => mNext[m]));
+          await this.load([], unnamed.map((m) => this.chDocOf(mNext[m])));
+        }
+      }
+      if (g.cells.size + chCells.size - cellsBefore > maxCells) {
         reason = `gave up after ${maxCells} cells`;
         break;
       }
       for (const m of better) {
-        const nf = this.info(m.next);
-        if (!nf) continue;
+        const next = mNext[m];
+        let nLon: number, nLat: number, nLevel: number, nCH: boolean, nRule: boolean;
+        if (fresh) {
+          if (!probe(next)) continue;
+          (nLon = atLon), (nLat = atLat), (nLevel = atLevel), (nCH = atCH), (nRule = atRule);
+        } else {
+          if (!bFound[m]) continue;
+          (nLon = bLon[m]), (nLat = bLat[m]), (nLevel = bLevel[m]), (nCH = bCH[m]), (nRule = bRule[m]);
+        }
         // Descending is allowed only where the lower level may be used.
-        if (m.change && nf.level > f.level && !near(nf.p, nf.level)) continue;
-        const ng = gc + m.cost;
-        const nextPhase = phaseOf(m);
-        const ns = stateOf(m.next, m.seg, m.back, m.along, nextPhase, true);
+        if (mChange[m] && nLevel > fLevel && !near(nLon, nLat, nLevel)) continue;
+        const ng = gc + mCost[m];
+        // Off the hierarchy, a drive may go up it again when it comes back to it.
+        const nextPhase = nCH ? mPhase[m] : 0;
+        // A state met already is the same state (none is ever dropped).
+        const ns = !fresh && bId[m] >= 0 ? bId[m] : stateOf(next, nRule, mSeg[m], mBack[m], mAlong[m], nextPhase, true);
         if (ng >= states.best[ns]) continue;
         states.best[ns] = ng;
         states.prev[ns] = state;
-        states.prevDm[ns] = m.dm ?? 0;
-        states.prevSeg[ns] = m.change ? 0 : m.seg;
-        states.prevDoc[ns] = m.ch ? m.ch.doc : -1;
-        states.prevId[ns] = m.ch ? m.ch.id : -1;
-        states.prevLevel[ns] = nf.level;
-        states.prevChange[ns] = m.change ? 1 : 0;
-        heap.push([ng + bound(nf.p), ng, m.next, m.seg, ns, m.back, m.along, nextPhase]);
+        states.prevDm[ns] = mDm[m];
+        states.prevSeg[ns] = mChange[m] ? 0 : mSeg[m];
+        states.prevDoc[ns] = mChDoc[m];
+        states.prevId[ns] = mChId[m];
+        states.prevLevel[ns] = nLevel;
+        states.prevChange[ns] = mChange[m] ? 1 : 0;
+        push(ng + bound(nLon, nLat), ng, next, mSeg[m], ns, mBack[m], mAlong[m], nextPhase);
       }
     }
     const t1 = lap(this.phases, "search", t0);

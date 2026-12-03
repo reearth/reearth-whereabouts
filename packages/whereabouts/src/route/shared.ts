@@ -42,6 +42,86 @@ export function apartByLatitude(lat1: number, lat2: number, m: number): boolean 
 /** Metres in a degree of latitude, near enough for covering cells. */
 export const METRES_A_DEGREE = 111320;
 
+/**
+ * A map from keys (integers from 0 to 2^53) to int32 values, in two typed
+ * arrays with open addressing: a vertex's key is its document times 2^20 or
+ * so and its place, past 2^31, and a Map of such numbers boxes each and
+ * hashes it slowly. `get` and `has` answer as a Map's; `find` gives -1 for a
+ * key not there, without the undefined.
+ */
+export class KeyMap {
+  size = 0;
+  private keys: Float64Array;
+  private vals: Int32Array;
+  private mask: number;
+  /** 32 less the bits of a slot: a slot is the hash's top bits, the best mixed. */
+  private shift: number;
+
+  /** Room for `expected` keys before it grows. */
+  constructor(expected = 8) {
+    let cap = 16;
+    while (cap < expected * 2) cap *= 2;
+    this.keys = new Float64Array(cap).fill(-1);
+    this.vals = new Int32Array(cap);
+    this.mask = cap - 1;
+    this.shift = 32 - Math.log2(cap);
+  }
+
+  /** The slot of `key`, or of the empty one where it would go. */
+  private slot(key: number): number {
+    const keys = this.keys, mask = this.mask;
+    // The low 32 bits and the rest, mixed, by Fibonacci hashing.
+    let i = Math.imul((key >>> 0) ^ Math.imul((key / 4294967296) | 0, 0x85ebca6b), 0x9e3779b1) >>> this.shift;
+    for (;;) {
+      const k = keys[i];
+      if (k === key || k === -1) return i;
+      i = (i + 1) & mask;
+    }
+  }
+
+  // -1 marks an empty slot: a key below 0 is never there.
+  find(key: number): number {
+    if (key < 0) return -1;
+    const i = this.slot(key);
+    return this.keys[i] === key ? this.vals[i] : -1;
+  }
+
+  get(key: number): number | undefined {
+    if (key < 0) return undefined;
+    const i = this.slot(key);
+    return this.keys[i] === key ? this.vals[i] : undefined;
+  }
+
+  has(key: number): boolean {
+    return key >= 0 && this.keys[this.slot(key)] === key;
+  }
+
+  set(key: number, value: number): this {
+    if (!(Number.isInteger(key) && key >= 0)) throw new Error(`not a key: ${key}`);
+    const i = this.slot(key);
+    this.vals[i] = value;
+    if (this.keys[i] !== key) {
+      this.keys[i] = key;
+      if (++this.size * 2 > this.keys.length) this.grow();
+    }
+    return this;
+  }
+
+  private grow(): void {
+    const keys = this.keys, vals = this.vals;
+    this.keys = new Float64Array(keys.length * 2).fill(-1);
+    this.vals = new Int32Array(keys.length * 2);
+    this.mask = keys.length * 2 - 1;
+    this.shift--;
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] === -1) continue;
+      const j = this.slot(keys[i]);
+      this.keys[j] = keys[i];
+      this.vals[j] = vals[i];
+    }
+  }
+}
+
 /** A binary min-heap of entries ordered by their first number. */
 export class Heap<T extends [number, ...unknown[]]> {
   a: T[] = [];
@@ -84,6 +164,71 @@ export class Heap<T extends [number, ...unknown[]]> {
     }
     return top;
   }
+}
+
+/**
+ * A binary min-heap of slots ordered by their estimates, in typed arrays: the
+ * caller keeps an entry's other parts by its slot, in arrays of its own,
+ * rather than an array an entry. Entries come off in the same order as from
+ * Heap over [estimate, ...parts], pushed in the same order. A popped slot is
+ * given again by the next push, so read its parts before pushing.
+ */
+export class SlotHeap {
+  size = 0;
+  private f = new Float64Array(1024);
+  private s = new Int32Array(1024);
+  private free: number[] = [];
+  private slots = 0;
+
+  /** A slot for an entry of this estimate, on the heap. */
+  push(f: number): number {
+    const slot = this.free.length ? this.free.pop()! : this.slots++;
+    if (this.size === this.f.length) {
+      const hf = new Float64Array(this.f.length * 2), hs = new Int32Array(this.s.length * 2);
+      hf.set(this.f);
+      hs.set(this.s);
+      this.f = hf;
+      this.s = hs;
+    }
+    const hf = this.f, hs = this.s;
+    let i = this.size++;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (hf[p] <= f) break;
+      hf[i] = hf[p];
+      hs[i] = hs[p];
+      i = p;
+    }
+    hf[i] = f;
+    hs[i] = slot;
+    return slot;
+  }
+
+  /** The slot of the least estimate, taken off the heap. */
+  pop(): number {
+    const hf = this.f, hs = this.s;
+    const top = hs[0];
+    const n = --this.size;
+    if (n > 0) {
+      const lf = hf[n], ls = hs[n];
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i, mv = lf;
+        if (l < n && hf[l] < mv) (m = l), (mv = hf[l]);
+        if (r < n && hf[r] < mv) m = r;
+        if (m === i) break;
+        hf[i] = hf[m];
+        hs[i] = hs[m];
+        i = m;
+      }
+      hf[i] = lf;
+      hs[i] = ls;
+    }
+    this.free.push(top);
+    return top;
+  }
+
 }
 
 /** The size of a geohash cell at a precision, in degrees (geohash alternates
@@ -155,27 +300,40 @@ export class Groups {
 
   /** `valueOf(i)` grouped by `keyOf(i)`, a place (a non-negative integer), for i below `count`. */
   constructor(count: number, keyOf: (i: number) => number, valueOf: (i: number) => number) {
+    // Each callback once a number; the values as packed() would keep them.
+    const places = new Int32Array(count);
     let max = -1;
     for (let i = 0; i < count; i++) {
       const k = keyOf(i);
-      if (!(Number.isInteger(k) && k >= 0)) throw new Error(`not a vertex of the cell: ${k}`);
-      max = Math.max(max, k);
+      if (!(Number.isInteger(k) && k >= 0 && k <= 0x7fffffff)) throw new Error(`not a vertex of the cell: ${k}`);
+      places[i] = k;
+      if (k > max) max = k;
     }
     const starts = new Int32Array(max + 2);
-    for (let i = 0; i < count; i++) starts[keyOf(i) + 1]++;
+    for (let i = 0; i < count; i++) starts[places[i] + 1]++;
     for (let k = 1; k < starts.length; k++) starts[k] += starts[k - 1];
     const at = starts.slice(0, max + 1);
-    const values: number[] = new Array(count);
-    for (let i = 0; i < count; i++) values[at[keyOf(i)]++] = valueOf(i);
+    const values = new Float64Array(count);
+    let int = true;
+    for (let i = 0; i < count; i++) {
+      const v = valueOf(i);
+      values[at[places[i]]++] = v;
+      if (int && !(Number.isInteger(v) && v >= -0x80000000 && v <= 0x7fffffff)) int = false;
+    }
     this.starts = starts;
-    this.values = packed(values);
+    this.values = int ? Int32Array.from(values) : values;
   }
 
-  /** Whether any of a place's numbers is one `test` takes: get(place)?.some(test), without the array. */
-  some(place: number, test: (x: number) => boolean): boolean {
-    if (!(place >= 0 && place + 1 < this.starts.length)) return false;
-    for (let i = this.starts[place], b = this.starts[place + 1]; i < b; i++) if (test(this.values[i])) return true;
-    return false;
+  /** Where a place's numbers start in `values` (with `end`, a range to read with `at`), without an array. */
+  start(place: number): number {
+    return place >= 0 && place + 1 < this.starts.length ? this.starts[place] : 0;
+  }
+  end(place: number): number {
+    return place >= 0 && place + 1 < this.starts.length ? this.starts[place + 1] : 0;
+  }
+  /** The number at `i`, between a place's start and end. */
+  at(i: number): number {
+    return this.values[i];
   }
 
   get(place: number): number[] | undefined {
