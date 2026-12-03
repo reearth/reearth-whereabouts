@@ -17,9 +17,10 @@
   "r2_buckets": [{ "binding": "reearth_places", "bucket_name": "reearth-places" }],
   "vars": {
     // The routing files: the manifest of the last upload of each kind
-    // (scripts/publish.py routing-jp-drive and routing-jp-walk). Not collections,
-    // and not in /v1/datasets. Each mode answers 503 until its manifest is
-    // uploaded.
+    // (scripts/publish.py routing-jp-drive and routing-jp-walk). Not
+    // collections; /v1/datasets lists them as jp-drive and jp-walk, by the same
+    // keys (wrangler.jsonc). Each mode answers 503 until its manifest is
+    // uploaded, and the catalog leaves it out.
     "ROUTE_DRIVE_MANIFEST": "routing/jp-drive-latest.json",
     "ROUTE_WALK_MANIFEST": "routing/jp-walk-latest.json"
   },

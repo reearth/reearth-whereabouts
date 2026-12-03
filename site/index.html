@@ -6,7 +6,7 @@
     <title>Re:Earth Whereabouts — open search for places and addresses</title>
     <meta
       name="description"
-      content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
+      content="Place names, Japan's addresses, postal codes, points of interest and routes, from open data: a free API, or files you download and use offline."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://whereabouts.reearth.land/" />
@@ -19,7 +19,7 @@
     <meta property="og:title" content="Re:Earth Whereabouts — open search for places and addresses" />
     <meta
       property="og:description"
-      content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
+      content="Place names, Japan's addresses, postal codes, points of interest and routes, from open data: a free API, or files you download and use offline."
     />
     <meta property="og:url" content="https://whereabouts.reearth.land/" />
     <meta property="og:locale" content="en_US" />
@@ -77,14 +77,41 @@
             <span lang="ja"><span class="line">場所と住所を、</span><span class="line">オープンに検索。</span></span>
           </h1>
           <p class="lede">
-            <span lang="en">Place names of the world, and Japan's addresses, postal codes and points of interest, built from open data. Use the free API, or download the files and search offline.</span>
-            <span lang="ja">世界の地名と、日本の住所・郵便番号・施設を、オープンデータから。無料の API で使うことも、ファイルをダウンロードしてオフラインで検索することもできます。</span>
+            <span lang="en">Place names of the world, and Japan's addresses, postal codes, points of interest and routes, built from open data. Use the free API, or download the files and use them offline.</span>
+            <span lang="ja">世界の地名と、日本の住所・郵便番号・施設・経路を、オープンデータから。無料の API でも、ファイルをダウンロードしてオフラインでも使えます。</span>
           </p>
+          <!-- Places or routes (app.js setMode); a route's options beside it. -->
+          <div class="modes">
+            <div class="switch" role="group" aria-label="Search">
+              <button type="button" data-mode="places" aria-pressed="true"><span lang="en">Places</span><span lang="ja">場所</span></button>
+              <button type="button" data-mode="routes" aria-pressed="false"><span lang="en">Routes</span><span lang="ja">経路</span></button>
+            </div>
+            <div class="travel" id="travel" hidden>
+              <div class="switch" role="group" aria-label="Travel">
+                <button type="button" data-travel="drive" aria-pressed="true"><span lang="en">Drive</span><span lang="ja">車</span></button>
+                <button type="button" data-travel="walk" aria-pressed="false"><span lang="en">Walk</span><span lang="ja">徒歩</span></button>
+              </div>
+              <label class="avoid" id="avoid-label"><input type="checkbox" id="avoid" /><span lang="en">Avoid motorways</span><span lang="ja">高速を使わない</span></label>
+            </div>
+          </div>
           <form class="search" id="search" role="search">
             <label class="visually-hidden" for="q"><span lang="en">Search</span><span lang="ja">検索</span></label>
             <input id="q" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="東京タワー, 100-0005, Paris…" />
           </form>
+          <form class="ends" id="route" hidden>
+            <div class="end">
+              <label for="from"><span lang="en">From</span><span lang="ja">出発</span></label>
+              <input id="from" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="from-list" placeholder="東京駅" />
+              <ol class="suggest" id="from-list" role="listbox" hidden></ol>
+            </div>
+            <div class="end">
+              <label for="to"><span lang="en">To</span><span lang="ja">到着</span></label>
+              <input id="to" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="to-list" placeholder="横浜駅" />
+              <ol class="suggest" id="to-list" role="listbox" hidden></ol>
+            </div>
+          </form>
           <div class="examples" id="examples"></div>
+          <div class="route-result" id="route-result" aria-live="polite" hidden></div>
           <ol class="results" id="results" aria-live="polite"></ol>
           <p class="hint">
             <span lang="en">Click the map in Japan for the town block there.</span>
@@ -124,8 +151,8 @@ await lookupPrefix(town, key, 5, [key]);</code></pre>
       <section class="datasets" id="datasets">
         <h2><span lang="en">What you can search</span><span lang="ja">探せるもの</span></h2>
         <p class="section-lede">
-          <span lang="en">Geocoding and reverse geocoding: names and addresses to points, and points to the town block they are in.</span>
-          <span lang="ja">ジオコーディングも逆ジオコーディングも。名前や住所から地点へ、地点からその町丁目へ。</span>
+          <span lang="en">Geocoding, reverse geocoding and routing: names and addresses to points, points to the town block they are in, and routes between them.</span>
+          <span lang="ja">ジオコーディングも逆ジオコーディングも、経路も。名前や住所から地点へ、地点からその町丁目へ、地点から地点へ。</span>
         </p>
         <table class="dataset-table">
           <thead>

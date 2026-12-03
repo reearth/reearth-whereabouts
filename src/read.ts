@@ -24,6 +24,8 @@ const HEAD_TTL_S = 300;
  * (serverTiming) and the demand point (demand.ts) report it. */
 export interface Stats {
   reads: number;
+  /** The bytes of those reads (a route's cost.bytes). */
+  bytes: number;
   hits: number;
   misses: number;
   r2ms: number;
@@ -74,7 +76,7 @@ export function newStats(): Stats {
   // r2meta: R2 heads and manifest reads, which come before any chunk.
   // open: milliseconds this request spent opening a dataset, 0 when the
   // isolate had it open already.
-  return { reads: 0, hits: 0, misses: 0, r2ms: 0, r2meta: 0, r2metaMs: 0, open: 0, answer: null, start: Date.now() };
+  return { reads: 0, bytes: 0, hits: 0, misses: 0, r2ms: 0, r2meta: 0, r2metaMs: 0, open: 0, answer: null, start: Date.now() };
 }
 
 /** A promise `remember` keeps, and the request that made it. */
@@ -249,6 +251,7 @@ async function assemble(env: BucketEnv, key: string, meta: FileMeta, start: numb
     Array.from({ length: last - first + 1 }, (_, n) => chunk(env, key, meta, first + n))
   );
   current().stats.reads += 1;
+  current().stats.bytes += end - start + 1;
 
   const out = new Uint8Array(end - start + 1);
   let pos = 0;

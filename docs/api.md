@@ -933,8 +933,8 @@ itself over the same files ([its README](../packages/whereabouts/README.md#route
 It runs in a Worker of its own (operations.md, "Deploying"), which lets an
 isolate search one drive or up to three walks at a time: a request that
 finds no room within 5 seconds is answered 503 with `Retry-After: 1`.
-The routing files are not a collection, and `/v1/datasets` does not list
-them.
+The routing files are not a collection; `/v1/datasets` lists them after the
+collections, as `jp-drive` and `jp-walk` (`endpoint: "/v1/jp-route"`).
 
 | Parameter | |
 |---|---|
@@ -969,7 +969,7 @@ curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35
   "attribution": "© OpenStreetMap contributors. Available under the Open Database License. Data from TomTom. Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.",
   "license": "ODbL-1.0",
   "dataset": { "name": "routing/jp-drive-latest.json", "version": "2026-12-07" },
-  "cost": { "range_reads": 99, "rounds": 6 }
+  "cost": { "range_reads": 99, "bytes": 3210000, "rounds": 6 }
 }
 ```
 
@@ -995,7 +995,9 @@ with `dataset` and `cost` as every answer here has them in place of its
   no name.
 - `dataset` is the manifest the files were found by and the date of their
   upload; `cost.range_reads` the reads the Worker made through its chunk
-  cache, `cost.rounds` the rounds of reads one after another.
+  cache, `cost.bytes` their bytes, `cost.rounds` the rounds of reads one
+  after another. Neither counts what opening the files read, which an
+  isolate does once.
 
 No route is still an answer, 200, with `found: false`, `reason`, the
 package's `message`, and `leg`, the leg (from `points[leg]` to
@@ -1011,7 +1013,7 @@ package's `message`, and `leg`, the leg (from `points[leg]` to
 ```json
 { "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 20 km in a straight line", "leg": 0,
   "attribution": "© OpenStreetMap contributors", "license": "ODbL-1.0",
-  "dataset": { "name": "routing/jp-walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "rounds": 0 } }
+  "dataset": { "name": "routing/jp-walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "bytes": 0, "rounds": 0 } }
 ```
 
 A request that is not a route (no `mode`, fewer than 2 points or more than
@@ -1070,7 +1072,8 @@ drive at a time in an isolate.
 
 ## `GET /v1/<dataset>`
 
-Each collection `/v1/datasets` lists answers at `/v1/<id>`, by the kind of
+Each collection `/v1/datasets` lists answers at `/v1/<id>` (the routing
+files it lists after them, at `/v1/jp-route`), by the kind of
 question it answers (`kind` in `src/catalog.ts`; a new collection is a new
 entry there):
 
@@ -1098,7 +1101,7 @@ there are collections is refused with 400.
 
 ## `GET /v1/datasets`
 
-The collections the API answers from: what each answers, where, from which
+The collections the API answers from, and the routing files (below): what each answers, where, from which
 of this repository's sources and how it is rebuilt, when the build served
 was made, and, for a reader that reads the files itself, its endpoint, its
 manifest and every file the manifest lists, as [`/files`](#get-fileskey)
@@ -1150,15 +1153,29 @@ or census areas, from the build's `sources.lock.json` beside its files
 when neither says.
 
 `id` is `places`, `jp-pois`, `jp-postal`,
-`jp-address` or `jp-reverse`. `role` is what the file is to its manifest: a `segment`, with
+`jp-address` or `jp-reverse`, or `jp-drive` or `jp-walk` (below). `role` is what the file is to its manifest: a `segment`, with
 the `countries` of its region if it has one, or a file listed beside the
 segments, which a collection of the segments does not read: `codes` (with
 its `scheme`, `iata`), the `planet`, a `country` file or a POI `near` file
 (with its `country`), the address `fuzzy` file, `jp-reverse`'s
 `municipalities` file. `tokenizer` is the
-segments'; a listed file says its own in its metadata. The answer is kept
-at the edge under the manifests' ETags and may be kept by a browser for a
-minute.
+segments'; a listed file says its own in its metadata.
+
+The routing files [`/v1/jp-route`](#get-v1jp-routemodepointsavoiddetail)
+reads follow the collections, as `jp-drive` and `jp-walk`, with `endpoint:
+"/v1/jp-route"` and `query.method: "route"` (searched by
+`@reearth/whereabouts/route`). Their `manifest` is the routing manifest the
+route Worker reads (`/files/routing/jp-drive-latest.json`), not mokuji's, so
+they have no `generation`, and `count` and `tokenizer` are `null`. `built`
+is the upload's label. A file's `role` is the `graph` (`drive.mokuji`,
+`walk.mokuji`), its `lines` file, or a drive `hierarchy`. `attribution` and
+`license` are the graph file's own, as every route answer carries them.
+`scripts/download.sh` does not fetch them; the files are read from their
+URLs. A routing upload that cannot be read is left out of the answer, not
+the cause of a 503.
+
+The answer is kept at the edge under the manifests' ETags and may be kept
+by a browser for a minute.
 
 ## `GET /files/<key>`
 

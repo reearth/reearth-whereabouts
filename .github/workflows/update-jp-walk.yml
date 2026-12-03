@@ -5,9 +5,9 @@ name: Update Japan's walk files
 # bucket, when the extract is newer than the last upload's or the code that
 # builds them has changed (scripts/publish.py routing-jp-walk --changed); since
 # Geofabrik cuts it every day, nearly every run builds. Every Wednesday; by
-# hand with `force` to build anyway. Nothing serves the files yet: no manifest the Worker reads names
-# them, and /v1/datasets does not list them (docs/operations.md, "Routing
-# files").
+# hand with `force` to build anyway. /v1/jp-route reads the last upload
+# (routing/jp-walk-latest.json), and /v1/datasets lists it as jp-walk
+# (docs/operations.md, "Routing files").
 #
 # The steps and their order are the trial's walk job (proto/TOWARD-RELEASE.md,
 # Building; run 46939889793), which fitted GitHub's runner (4 CPUs, 16 GB)

@@ -58,7 +58,9 @@ export interface Credits {
 }
 
 /** One collection of the catalog (/v1/datasets, src/catalog.ts): connect()
- * reads its `id` and `manifest`, the URL of its manifest.json. */
+ * reads its `id` and `manifest`, the URL of its manifest.json. The routing
+ * files the catalog lists after them (`endpoint: "/v1/jp-route"`) are not
+ * opened here. */
 export interface CatalogEntry {
   id: string;
   manifest: string;
@@ -234,6 +236,9 @@ export async function connect(base: string, { catalog, fetch: fetcher = globalTh
     if (!found) {
       const d = byId.get(id);
       if (!d) throw new Error(`no dataset ${id}; the catalog has ${[...byId.keys()].join(", ")}`);
+      // The routing files the catalog lists (jp-drive, jp-walk) are no
+      // collection: @reearth/whereabouts/route opens them.
+      if (d.endpoint === "/v1/jp-route") throw new Error(`${id} is routing files, not a collection: open them with @reearth/whereabouts/route`);
       opened.set(id, (found = (async () => {
         if (read) {
           const local = d.manifest.replace(/^\/files\//, "");

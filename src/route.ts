@@ -1,7 +1,8 @@
 // Walking and driving routes: /v1/jp-route, answered by the route Worker
 // (route-worker.ts), to which the Worker forwards it (index.ts).
 //
-// The routing files are not a collection and are not in /v1/datasets: each
+// The routing files are not a collection (/v1/datasets lists them beside the
+// collections, as jp-drive and jp-walk: catalog.ts ROUTINGS): each
 // kind's last upload is named by its manifest, routing/<kind>-latest.json
 // (scripts/publish.py routing-jp-drive and routing-jp-walk, pipeline/routing.py),
 // which ROUTE_DRIVE_MANIFEST and ROUTE_WALK_MANIFEST name. It is read as the
@@ -70,11 +71,12 @@ export interface RoutingManifest {
  * the API says. */
 interface Described {
   dataset: { name: string; version: string };
-  cost: { range_reads: number; rounds: number };
+  cost: { range_reads: number; bytes: number; rounds: number };
 }
 
 /** What /v1/jp-route answers: a route found or not, with the files' credit,
- * which is never null here. */
+ * which is never null here. The landing page reads its fields (site/app.js,
+ * "routes"); change it with them. */
 export type RouteBody = (Omit<Route, "stats" | "attribution" | "license"> | Omit<NoRoute, "stats" | "attribution" | "license">) &
   Described & { attribution: string; license: string };
 
@@ -124,7 +126,7 @@ export function parseRoute(params: URLSearchParams): RouteInput | Refused {
 /** A routing manifest of `mode` (loadManifest's check): of jp-<mode>, or of
  * <mode> as uploaded before the jp- rename (a copy of routing/drive-latest.json
  * as jp-drive-latest.json reads the files where they are). */
-function routingManifest(mode: Mode) {
+export function routingManifest(mode: Mode) {
   return (value: unknown, key: string): RoutingManifest => {
     const ok =
       isRecord(value) &&
@@ -141,7 +143,7 @@ function routingManifest(mode: Mode) {
 
 /** The file a manifest lists by this name, as openListed reads it (its
  * sha256 keys its chunks), or null. */
-function listed(manifest: RoutingManifest, name: string): ListedFile | null {
+export function listed(manifest: RoutingManifest, name: string): ListedFile | null {
   const f = manifest.files.find((x) => x.path === name || x.path.endsWith(`/${name}`));
   return f ? { path: f.path, length: f.length, content_hash: f.sha256 } : null;
 }
@@ -221,7 +223,7 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
     ...route,
     ...credit,
     dataset: { name: key, version: manifest.build_inputs?.label ?? etag },
-    cost: { range_reads: current().stats.reads, rounds: stats.rounds },
+    cost: { range_reads: current().stats.reads, bytes: current().stats.bytes, rounds: stats.rounds },
   };
   return json(value, 200, { "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`, "Server-Timing": serverTiming(current().stats) });
 }
