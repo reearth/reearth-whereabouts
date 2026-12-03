@@ -1,10 +1,10 @@
-name: Update the drive files
+name: Update Japan's drive files
 
 # Builds the drive files for all of Japan from Overture's latest release
 # (sources/overture-transportation) and OSM's junction names
-# (sources/osm-japan), and uploads them to routing/<date>/drive/ in the
+# (sources/osm-japan), and uploads them to routing/<date>/jp-drive/ in the
 # bucket, when Overture has released since the last upload or the code that
-# builds them has changed (scripts/publish.py routing-drive --changed). By
+# builds them has changed (scripts/publish.py routing-jp-drive --changed). By
 # hand with `force` to build anyway. Nothing serves the files yet: no
 # manifest the Worker reads names them, and /v1/datasets does not list them
 # (docs/operations.md, "Routing files").
@@ -27,7 +27,7 @@ on:
         default: false
 
 concurrency:
-  group: update-drive
+  group: update-jp-drive
   cancel-in-progress: false
 
 permissions:
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The R2 keys (Object Read & Write on reearth-places alone), as for the
-    # other updates: --changed reads routing/drive-latest.json.
+    # other updates: --changed reads routing/jp-drive-latest.json.
     environment: production
     env:
       RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -71,7 +71,7 @@ jobs:
         run: |
           # 0: something changed; 3: nothing has; anything else fails the job
           # rather than reading as nothing new, unless `force` builds anyway.
-          rc=0; python3 scripts/publish.py routing-drive --changed || rc=$?
+          rc=0; python3 scripts/publish.py routing-jp-drive --changed || rc=$?
           if [ "$rc" = 0 ] || [ "${{ inputs.force }}" = "true" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           elif [ "$rc" = 3 ]; then
@@ -114,7 +114,7 @@ jobs:
       - run: python -m pip install $PY_PACKAGES
       # Every source of the drive files under ODbL, as the files say they are.
       - name: Licenses
-        run: python3 pipeline/routing.py licenses drive
+        run: python3 pipeline/routing.py licenses jp-drive
       - name: Fetch Overture's roads
         run: /usr/bin/time -v python -I sources/overture-transportation/fetch.py --out work/drive
       # OSM's junction names, joined to Overture's connectors in prepare.py.
@@ -136,11 +136,11 @@ jobs:
       - name: Gate
         run: |
           set -eu -o pipefail
-          python3 pipeline/routing.py samples drive > work/drive/samples.json
+          python3 pipeline/routing.py samples jp-drive > work/drive/samples.json
           node --max-old-space-size=8192 proto/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json > work/drive/drives.json
-          python3 pipeline/routing.py gate drive work/drive/drives.json
+          python3 pipeline/routing.py gate jp-drive work/drive/drives.json
           node --max-old-space-size=8192 proto/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json --no-motorways > work/drive/drives-local.json
-          python3 pipeline/routing.py gate drive work/drive/drives-local.json --no-motorways
+          python3 pipeline/routing.py gate jp-drive work/drive/drives-local.json --no-motorways
       - run: df -h / && ls -l work/drive
       # What ch.ts reads, not the parquet; and what the upload needs.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -209,7 +209,7 @@ jobs:
           set -eu -o pipefail
           node --max-old-space-size=8192 proto/drive-route/cli-ch.ts work/drive/drive.mokuji work/drive/${{ matrix.out }} --only=ch --delay=0 --json \
             --samples=work/drive/samples.json ${{ matrix.gate }} > work/drive/ch.json
-          python3 pipeline/routing.py gate drive work/drive/ch.json --against work/drive/${{ matrix.against }} ${{ matrix.gate }} ${{ matrix.same }}
+          python3 pipeline/routing.py gate jp-drive work/drive/ch.json --against work/drive/${{ matrix.against }} ${{ matrix.gate }} ${{ matrix.same }}
       - run: ls -l work/drive/${{ matrix.out }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -253,9 +253,9 @@ jobs:
           path: work/drive
       # manifest.json, sources.lock.json and attribution.json beside the files.
       - name: Assemble
-        run: python3 pipeline/routing.py assemble drive work/drive --lock work/drive/fetch.lock.json --lock work/drive/osm-japan.fetch.lock.json
+        run: python3 pipeline/routing.py assemble jp-drive work/drive --lock work/drive/fetch.lock.json --lock work/drive/osm-japan.fetch.lock.json
       - name: Upload
-        run: python3 scripts/publish.py routing-drive --build work/drive --label "$(date -u +%F)"
+        run: python3 scripts/publish.py routing-jp-drive --build work/drive --label "$(date -u +%F)"
 
   issue:
     name: Open an issue
@@ -272,5 +272,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create --repo "${{ github.repository }}" --title "Update the drive files failed ($(date -u +%F))" \
+          gh issue create --repo "${{ github.repository }}" --title "Update Japan's drive files failed ($(date -u +%F))" \
             --body "The drive files' update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is uploaded before every gate passes."
