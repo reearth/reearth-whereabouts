@@ -190,6 +190,7 @@ async function files(request: Request, env: Env, key: string): Promise<Response>
     const t0 = Date.now();
     const obj = await env.reearth_places.get(key);
     stats.r2ms += Date.now() - t0;
+    stats.r2reads += 1;
     if (!obj) throw new Error(`${key} disappeared from the bucket`);
     return new Response(obj.body, {
       headers: { ...common, "Content-Length": String(meta.size), "Server-Timing": serverTiming(stats) },

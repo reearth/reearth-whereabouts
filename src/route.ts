@@ -14,19 +14,20 @@
 // do itself over the same files, once admit (admit.ts) lets it. Each
 // request searches with a Drive or Walk of its own over the opened files
 // (driveOver, walkOver): what a search reads, a few MB of cells kept in
-// tens of MB, is freed when it ends,
+// tens of MB, is freed when it ends, but for the core of a drive's
+// hierarchy, which every drive over it reads whole and is kept (coreOf),
 // and requests at once in an isolate share no search. What is here is the
 // HTTP: what was asked, checked; the files' credit, which every answer
 // carries (a route is a Produced Work of an ODbL database); and the headers.
 
 import type { MokujiIndex } from "mokuji";
-import { driveOver, walkOver } from "@reearth/whereabouts/route";
-import type { Drive, LonLat, NoRoute, Route, Walk } from "@reearth/whereabouts/route";
+import { DriveCH, driveOver, walkOver } from "@reearth/whereabouts/route";
+import type { CHCore, Drive, LonLat, NoRoute, Route, Walk } from "@reearth/whereabouts/route";
 import type { ListedFile } from "@reearth/whereabouts/complete";
 import type { Refused } from "@reearth/whereabouts/jp";
 import { DatasetError, isRecord, loadManifest, messageOf, openListed } from "./dataset.ts";
-import { current, serverTiming } from "./read.ts";
-import type { BucketEnv } from "./read.ts";
+import { current, remember, serverTiming } from "./read.ts";
+import type { BucketEnv, Remembered } from "./read.ts";
 import type { Json } from "./http.ts";
 
 /** The route Worker's bindings (route/wrangler.jsonc): the bucket, and the
@@ -155,9 +156,33 @@ function manifestKey(env: RouteEnv, mode: Mode): string {
   return key;
 }
 
+// A hierarchy file, as openListed keeps it open (one per key and sha256) -> its core
+// (DriveCH.readCore), read by a drive over it and kept for the drives after
+// it: Japan's drive-ch2 reads 3 MB for it, 47 chunks, and parses 9.5 MB of
+// JSON into 15 MB. One core at a time, the last one searched, so that an
+// isolate holds 15 MB of cores at most beside the drive it runs (docs/api.md,
+// "What a route costs"): a drive off motorways reads its hierarchy's core,
+// 13 MB, in place of the one for drives on them, and the next drive on them
+// reads theirs again, from the edge cache.
+const cores = new Map<MokujiIndex, Remembered<CHCore>>();
+
+/** The core of a hierarchy file, opened, as the isolate keeps it: keyed by
+ * the file itself, which DriveCH checks a core against. */
+function coreOf(file: MokujiIndex): Promise<CHCore> {
+  for (const known of cores.keys()) if (known !== file) cores.delete(known);
+  return remember(cores, file, () => DriveCH.readCore(file));
+}
+
+/** Drops the hierarchies' cores this isolate holds, as a new isolate starts. For tests. */
+export function forgetCores(): void {
+  cores.clear();
+}
+
 /** A Drive or a Walk for this request, over the files the manifest lists,
- * which the isolate keeps open (openListed). */
-async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode: Mode): Promise<Drive | Walk> {
+ * which the isolate keeps open (openListed), with the core of the hierarchy
+ * a drive searches (on motorways or off them) read with the files, once per
+ * isolate (coreOf). */
+async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode: Mode, motorways: boolean): Promise<Drive | Walk> {
   const need = (name: string) => {
     const f = listed(manifest, name);
     if (!f) throw new DatasetError(503, `${key} lists no ${name}`);
@@ -179,10 +204,22 @@ async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode:
     const [drive, lines, ...hierarchies] = await Promise.all([
       openListed(env, key, need("drive.mokuji"), { residentDictionary: true }),
       maybe("drive-lines.mokuji"),
-      // As DriveCH.openFile opens them.
-      ...chosen.filter((f) => f !== null).map((f) => openListed(env, key, f, { residentDictionary: true })),
+      ...chosen
+        .filter((f) => f !== null)
+        .map(async (f) => {
+          // As DriveCH.openFile opens them.
+          const file = await openListed(env, key, f, { residentDictionary: true });
+          // Its core read while the drive file opens, if this drive searches it.
+          const searched = Boolean(file.attrs?.motorways ?? true) === motorways;
+          return { file, core: searched ? await coreOf(file) : null };
+        }),
     ]);
-    const d = driveOver({ drive, lines, hierarchies: hierarchies.filter((h): h is MokujiIndex => h !== null) });
+    const d = driveOver({
+      drive,
+      lines,
+      hierarchies: hierarchies.map((h) => h.file),
+      cores: hierarchies.flatMap((h) => (h.core ? [h.core] : [])),
+    });
     // The line file checked now, not when a drive first reads it.
     await d.graph.openLines();
     return d;
@@ -207,7 +244,7 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
   if (!release) return json({ error: "too many routes are being searched here; try again" }, 503, { "Retry-After": "1" });
   let found: Route | NoRoute;
   try {
-    const router = await open(env, key, manifest, input.mode);
+    const router = await open(env, key, manifest, input.mode, !input.avoidMotorways);
     found =
       input.mode === "drive"
         ? await (router as Drive).route(input.points, { motorways: !input.avoidMotorways, detail: input.detail })

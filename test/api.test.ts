@@ -7,7 +7,7 @@ import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/whereab
 import { cellSize, cellsAround, encode } from "@reearth/whereabouts/geohash";
 import { DATASETS } from "../src/catalog.ts";
 import { recordDemand, recordedPrefix } from "../src/demand.ts";
-import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
+import { als, CHUNK, newStats, parseRange, readRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
@@ -147,6 +147,77 @@ describe("remember", () => {
     await Promise.resolve();
     // Settled, B's is everyone's.
     expect(als.run(a, () => remember(map, "k", () => Promise.resolve("x")))).toBe(mine);
+  });
+});
+
+describe("readRange", () => {
+  // An object of 24 chunks, each byte of its chunk's number and place, and a
+  // bucket that notes the chunks each R2 GET is asked for.
+  const size = 24 * CHUNK;
+  const object = (chunks: number) => Uint8Array.from({ length: chunks * CHUNK }, (_, i) => (Math.floor(i / CHUNK) * 7 + i) & 0xff);
+  const bytes = object(24);
+  const slice = (start: number, end: number) => bytes.slice(start, end + 1);
+  async function bucket(key: string, chunks = 24) {
+    await env.reearth_places.put(key, object(chunks));
+    const asked: [number, number][] = [];
+    const get = (k: string, o?: R2GetOptions) => {
+      const r = o?.range as { offset: number; length: number } | undefined;
+      if (r) asked.push([r.offset / CHUNK, (r.offset + r.length) / CHUNK - 1]);
+      return env.reearth_places.get(k, o);
+    };
+    return { asked, env: { reearth_places: { get } as unknown as R2Bucket } };
+  }
+  const request = () => ({ stats: newStats(), ctx: createExecutionContext() });
+
+  it("reads the chunks a request's reads miss in one turn in runs, one R2 GET each, across a few chunks no read wants", async () => {
+    const key = `fixtures/read/${crypto.randomUUID()}`;
+    const { asked, env: e } = await bucket(key);
+    const meta = { size, etag: "v1" };
+    const a = request();
+    const got = await als.run(a, () =>
+      Promise.all([
+        readRange(e, key, meta, 10, 2 * CHUNK + 5),
+        readRange(e, key, meta, 5 * CHUNK + 1, 5 * CHUNK + 9),
+        readRange(e, key, meta, 2 * CHUNK + 3, 2 * CHUNK + 4),
+        readRange(e, key, meta, 20 * CHUNK, size - 1),
+      ])
+    );
+    expect(got).toEqual([slice(10, 2 * CHUNK + 5), slice(5 * CHUNK + 1, 5 * CHUNK + 9), slice(2 * CHUNK + 3, 2 * CHUNK + 4), slice(20 * CHUNK, size - 1)]);
+    // Chunks 0 to 2 and 5, across 3 and 4; and 20 to 23, apart.
+    expect(asked).toEqual([[0, 5], [20, 23]]);
+    expect(a.stats).toMatchObject({ misses: 8, hits: 1, r2reads: 2 });
+    // A chunk read across, wanted later in the request, is not read again.
+    expect(await als.run(a, () => readRange(e, key, meta, 4 * CHUNK, 4 * CHUNK + 1))).toEqual(slice(4 * CHUNK, 4 * CHUNK + 1));
+    expect(asked).toHaveLength(2);
+    await waitOnExecutionContext(a.ctx);
+
+    // Another request finds in the cache the chunks read for a read, the one
+    // read across and asked for later among them, and reads the other from R2.
+    const b = request();
+    expect(await als.run(b, () => readRange(e, key, meta, 2 * CHUNK, 4 * CHUNK))).toEqual(slice(2 * CHUNK, 4 * CHUNK));
+    expect(asked.slice(2)).toEqual([[3, 3]]);
+    expect(b.stats).toMatchObject({ misses: 1, hits: 2, r2reads: 1 });
+  });
+
+  it("reads across 8 chunks no read wants at most, and 64 chunks in one GET at most", async () => {
+    const key = `fixtures/read/${crypto.randomUUID()}`;
+    const { asked, env: e } = await bucket(key, 70);
+    const meta = { size: 70 * CHUNK, etag: "v1" };
+    const a = request();
+    const got = await als.run(a, () =>
+      Promise.all([readRange(e, key, meta, 0, 0), readRange(e, key, meta, 10 * CHUNK, 10 * CHUNK), readRange(e, key, meta, 19 * CHUNK, 19 * CHUNK)])
+    );
+    expect(got.map((g) => g.length)).toEqual([1, 1, 1]);
+    // Nine chunks between 0 and 10, eight between 10 and 19.
+    expect(asked).toEqual([[0, 0], [10, 19]]);
+    await waitOnExecutionContext(a.ctx);
+    const b = request();
+    const whole = await als.run(b, () => readRange(e, key, meta, 0, 70 * CHUNK - 1));
+    const want = object(70);
+    expect(whole.length === want.length && whole.every((x, i) => x === want[i])).toBe(true);
+    // Chunks 0, 10 and 19 are cached, and read across: 64 chunks in a GET at most.
+    expect(asked.slice(2)).toEqual([[1, 64], [65, 69]]);
+    await waitOnExecutionContext(b.ctx);
   });
 });
 

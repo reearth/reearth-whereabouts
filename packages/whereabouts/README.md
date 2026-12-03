@@ -203,7 +203,15 @@ one to start afresh. A server that keeps the files open opens them once
 Drive or Walk of its own over them that has read nothing, as the Worker
 does: what a search reads is freed with it, and requests at once share no
 search (the files' own byte counts, in `stats`, are still shared). Legs searched at once share one reader, and `stats`
-counts the rounds of every leg.
+counts the rounds of every leg. Every search over a hierarchy reads its
+core whole in its first round (3 MB stored and 9.5 MB of JSON for Japan's
+`drive-ch2.mokuji`): a server can read it once with
+`DriveCH.readCore(file)` and give it to each drive,
+`driveOver({ drive, lines, hierarchies, cores })`, which then reads it
+neither from the file nor from its JSON, and finds the same routes in the
+same rounds. Nothing changes a core, so drives at once can share it; it
+holds 15 MB for Japan's `drive-ch2.mokuji`, 13 MB for
+`drive-ch2-local.mokuji`, measured in Node.
 
 ### Tests
 

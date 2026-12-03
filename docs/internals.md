@@ -15,7 +15,14 @@ under its key is read under its new hash once the new manifest is (below);
 read from R2 whose object is not the size the file was opened at fails the
 request and is not cached: the file was replaced after its manifest was
 read. A replacement of the same size is not caught. Reads of one request that land in
-a chunk already being fetched share that fetch. What an isolate keeps
+a chunk already being fetched share that fetch. The chunks the reads of a
+request ask for in one turn of the event loop are gathered by object, and
+the ones not in the cache are read from R2 in runs, a range GET each, of
+up to 64 chunks and across up to 8 that no read asked for (kept for the
+request, not cached), then cut into chunks and cached each under its own
+key: a Worker has six connections waiting at once, and the rest queue
+behind them. A cold drive across Japan's routing files misses 223 chunks,
+which were 223 GETs and are 27 (api.md, "What a route costs"). What an isolate keeps
 (opened files, sizes and ETags, the manifest) is shared between requests
 once it has settled, and not before: the runtime settles a promise only in
 the request that made it, and drops it if that request ends first, as one
