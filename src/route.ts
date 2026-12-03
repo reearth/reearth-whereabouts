@@ -1,0 +1,205 @@
+// Walking and driving routes: /v1/route.
+//
+// The routing files are not a collection and are not in /v1/datasets: each
+// kind's last upload is named by its manifest, routing/<kind>-latest.json
+// (scripts/publish.py routing-drive and routing-walk, pipeline/routing.py),
+// which ROUTE_DRIVE_MANIFEST and ROUTE_WALK_MANIFEST name. It is read as the
+// collections' manifests are (dataset.ts loadManifest: kept in the isolate,
+// re-checked every minute after the response), and the files it lists are
+// opened once per isolate by their sha256, through the chunk cache.
+//
+// A route is searched by @reearth/whereabouts/route, as a page or an app can
+// do itself over the same files. Each request searches with a Drive or Walk
+// of its own over the opened files (driveOver, walkOver): what a search
+// reads, a few MB of cells inflated to tens of MB, is freed when it ends,
+// and requests at once in an isolate share no search. What is here is the
+// HTTP: what was asked, checked; the files' credit, which every answer
+// carries (a route is a Produced Work of an ODbL database); and the headers.
+
+import type { MokujiIndex } from "mokuji";
+import { driveOver, walkOver } from "@reearth/whereabouts/route";
+import type { Drive, LonLat, NoRoute, Route, Walk } from "@reearth/whereabouts/route";
+import type { ListedFile } from "@reearth/whereabouts/complete";
+import type { Refused } from "@reearth/whereabouts/jp";
+import { DatasetError, isRecord, loadManifest, messageOf, openListed } from "./dataset.ts";
+import { current, serverTiming } from "./read.ts";
+import type { Json } from "./index.ts";
+
+/** How a route is travelled, and the kind of routing files it reads. */
+export type Mode = "drive" | "walk";
+
+/** What /v1/route takes, checked (parseRoute). */
+export interface RouteInput {
+  mode: Mode;
+  points: LonLat[];
+  /** Drives: keep off motorways. */
+  avoidMotorways: boolean;
+  detail: boolean;
+}
+
+/** A file a routing manifest lists (pipeline/routing.py assemble). */
+interface RoutingFile {
+  path: string;
+  length: number;
+  sha256: string;
+}
+
+/** A routing manifest, as scripts/publish.py uploads it: the build's
+ * manifest with its paths under `<label>/<kind>/`, and what it was built
+ * from, with the label. */
+export interface RoutingManifest {
+  routing: Mode;
+  license: string;
+  attribution: string;
+  files: RoutingFile[];
+  build_inputs?: { label?: string };
+}
+
+/** Which dataset answered, and what the answer cost, as every answer of
+ * the API says. */
+interface Described {
+  dataset: { name: string; version: string };
+  cost: { range_reads: number; rounds: number };
+}
+
+/** What /v1/route answers: a route found or not, with the files' credit,
+ * which is never null here. */
+export type RouteBody = (Omit<Route, "stats" | "attribution" | "license"> | Omit<NoRoute, "stats" | "attribution" | "license">) &
+  Described & { attribution: string; license: string };
+
+// Two points, and up to three on the way. Legs are searched at once and
+// share their reader's cells: drives of three and five legs across 関東
+// held 50 to 80 MB of the isolate's 128 (docs/api.md, "What a route costs").
+export const POINTS_MAX = 5;
+const CLIENT_MAX_AGE_S = 300;
+const COORDINATE = /^-?\d{1,3}(\.\d+)?$/;
+const FLAGS = ["", "0", "1", "true", "false"];
+// The hierarchies, by preference: over levels 0 and 1, else over level 0
+// (pipeline/routing.json), one for drives on motorways and one off them.
+const HIERARCHIES = [["drive-ch2.mokuji", "drive-ch.mokuji"], ["drive-ch2-local.mokuji", "drive-ch-local.mokuji"]];
+
+/** mode, points, avoid and detail checked, or `{ error }`. */
+export function parseRoute(params: URLSearchParams): RouteInput | Refused {
+  const mode = params.get("mode");
+  if (mode !== "drive" && mode !== "walk") return { error: "mode must be drive or walk" };
+  const raw = (params.get("points") ?? "").trim();
+  if (!raw) return { error: "points is required" };
+  const parts = raw.split(";");
+  if (parts.length < 2 || parts.length > POINTS_MAX) {
+    return { error: `points must be 2 to ${POINTS_MAX} points, separated by ;` };
+  }
+  const points: LonLat[] = [];
+  for (const part of parts) {
+    const xy = part.split(",").map((s) => s.trim());
+    const [lon, lat] = xy.map(Number);
+    if (xy.length !== 2 || !xy.every((s) => COORDINATE.test(s)) || Math.abs(lon) > 180 || Math.abs(lat) > 90) {
+      return { error: `each point must be lon,lat in decimal degrees, longitude from -180 to 180 and latitude from -90 to 90: ${part}` };
+    }
+    points.push([lon, lat]);
+  }
+  let avoidMotorways = false;
+  const avoid = params.get("avoid");
+  if (avoid !== null && avoid.trim() !== "") {
+    const asked = avoid.split(",").map((s) => s.trim()).filter(Boolean);
+    if (asked.some((a) => a !== "motorways")) return { error: "avoid must be motorways" };
+    if (mode !== "drive") return { error: "avoid=motorways is for drives" };
+    avoidMotorways = true;
+  }
+  const d = params.get("detail");
+  if (d !== null && !FLAGS.includes(d)) return { error: "detail must be 1 or 0" };
+  return { mode, points, avoidMotorways, detail: d !== "0" && d !== "false" };
+}
+
+/** A routing manifest of `mode` (loadManifest's check). */
+function routingManifest(mode: Mode) {
+  return (value: unknown, key: string): RoutingManifest => {
+    const ok =
+      isRecord(value) &&
+      value.routing === mode &&
+      typeof value.license === "string" &&
+      typeof value.attribution === "string" &&
+      (value.build_inputs === undefined || (isRecord(value.build_inputs) && ["string", "undefined"].includes(typeof value.build_inputs.label))) &&
+      Array.isArray(value.files) &&
+      value.files.every((f) => isRecord(f) && typeof f.path === "string" && Number.isInteger(f.length) && typeof f.sha256 === "string");
+    if (!ok) throw new DatasetError(503, `${key} is not a manifest of ${mode} routing files`);
+    return value as unknown as RoutingManifest;
+  };
+}
+
+/** The file a manifest lists by this name, as openListed reads it (its
+ * sha256 keys its chunks), or null. */
+function listed(manifest: RoutingManifest, name: string): ListedFile | null {
+  const f = manifest.files.find((x) => x.path === name || x.path.endsWith(`/${name}`));
+  return f ? { path: f.path, length: f.length, content_hash: f.sha256 } : null;
+}
+
+/** The manifest of a mode's files, or a 503 when none is configured. */
+function manifestKey(env: Env, mode: Mode): string {
+  const key = mode === "drive" ? env.ROUTE_DRIVE_MANIFEST : env.ROUTE_WALK_MANIFEST;
+  if (!key) throw new DatasetError(503, `no ${mode} routing manifest configured`);
+  return key;
+}
+
+/** A Drive or a Walk for this request, over the files the manifest lists,
+ * which the isolate keeps open (openListed). */
+async function open(env: Env, key: string, manifest: RoutingManifest, mode: Mode): Promise<Drive | Walk> {
+  const need = (name: string) => {
+    const f = listed(manifest, name);
+    if (!f) throw new DatasetError(503, `${key} lists no ${name}`);
+    return f;
+  };
+  const maybe = (name: string) => {
+    const f = listed(manifest, name);
+    return f ? openListed(env, key, f) : null;
+  };
+  try {
+    if (mode === "walk") {
+      const [walk, lines] = await Promise.all([openListed(env, key, need("walk.mokuji"), { residentDictionary: true }), maybe("walk-lines.mokuji")]);
+      const w = walkOver({ walk, lines });
+      // The line file checked now, not when a walk first reads it.
+      await w.graph.openLines();
+      return w;
+    }
+    const chosen = HIERARCHIES.map((names) => names.map((n) => listed(manifest, n)).find((f) => f !== null) ?? null);
+    const [drive, lines, ...hierarchies] = await Promise.all([
+      openListed(env, key, need("drive.mokuji"), { residentDictionary: true }),
+      maybe("drive-lines.mokuji"),
+      // As DriveCH.openFile opens them.
+      ...chosen.filter((f) => f !== null).map((f) => openListed(env, key, f, { residentDictionary: true })),
+    ]);
+    const d = driveOver({ drive, lines, hierarchies: hierarchies.filter((h): h is MokujiIndex => h !== null) });
+    // The line file checked now, not when a drive first reads it.
+    await d.graph.openLines();
+    return d;
+  } catch (e) {
+    // A file not in the bucket, or a line file or hierarchy not built with
+    // the drive file (DriveCH, driveOver): the upload is broken, not the request.
+    if (e instanceof DatasetError) throw e;
+    throw new DatasetError(503, `${key}: ${messageOf(e)}`);
+  }
+}
+
+/** GET /v1/route?mode=&points=&avoid=&detail=: the quickest drive or the
+ * shortest walk through two points or more (@reearth/whereabouts/route). */
+export async function findRoute(url: URL, env: Env, json: Json): Promise<Response> {
+  const input = parseRoute(url.searchParams);
+  if ("error" in input) return json({ error: input.error }, 400);
+  const key = manifestKey(env, input.mode);
+  const { manifest, etag } = await loadManifest(env, key, routingManifest(input.mode));
+  const router = await open(env, key, manifest, input.mode);
+  const found =
+    input.mode === "drive"
+      ? await (router as Drive).route(input.points, { motorways: !input.avoidMotorways, detail: input.detail })
+      : await (router as Walk).route(input.points, { detail: input.detail });
+  const { stats, attribution, license, ...route } = found;
+  // The files' own credit, else the manifest's: one or the other is always given.
+  const credit = { attribution: attribution ?? manifest.attribution, license: license ?? manifest.license };
+  if (!credit.attribution || !credit.license) throw new DatasetError(503, `${key}: the files carry no credit`);
+  const value: RouteBody = {
+    ...route,
+    ...credit,
+    dataset: { name: key, version: manifest.build_inputs?.label ?? etag },
+    cost: { range_reads: current().stats.reads, rounds: stats.rounds },
+  };
+  return json(value, 200, { "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`, "Server-Timing": serverTiming(current().stats) });
+}

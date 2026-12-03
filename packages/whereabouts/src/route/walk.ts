@@ -108,8 +108,10 @@ export interface WalkGraphOpenOptions extends OpenOptions {
   lines?: FileSource | null;
 }
 
+/** Where the line file is, and how to open it; or the line file opened
+ * already (a server keeps it open for every request's WalkGraph). */
 interface LineSource {
-  source: FileSource | null | undefined;
+  source: FileSource | MokujiIndex | null | undefined;
   guessed?: boolean;
   options?: OpenOptions;
 }
@@ -161,7 +163,7 @@ export class WalkGraph {
   openLines(): Promise<MokujiIndex | null> {
     const { source, guessed, options } = this.lineSource;
     if (source === null || source === undefined) return Promise.resolve(null);
-    this.lineOpening ??= MokujiIndex.open(source, options).then(
+    this.lineOpening ??= (source instanceof MokujiIndex ? Promise.resolve(source) : MokujiIndex.open(source, options)).then(
       (ix) => {
         if (!attrs(ix)["walk-lines"]) throw new Error("not a walk-lines file");
         if (!this.index.digest || !ix.boundTo(this.index)) throw new Error("this line file was not built against this walk file: build them again together");

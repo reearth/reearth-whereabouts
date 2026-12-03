@@ -35,7 +35,8 @@ export default defineConfig({
           // east.mokuji as the mokuji CLI wrote it before 0.1.0 (MOKUJIv0),
           // as files in production were until they are rebuilt.
           FIXTURE_LEGACY_EAST: `${fixtures}legacy/east.mokuji`,
-          // The routing files (route/build.sh), read by test/route.test.ts.
+          // The routing files (route/build.sh), read by test/route.test.ts,
+          // and through the Worker by test/route-api.test.ts.
           FIXTURE_DRIVE: `${fixtures}route/drive.mokuji`,
           FIXTURE_DRIVE_LINES: `${fixtures}route/drive-lines.mokuji`,
           FIXTURE_DRIVE_CH: `${fixtures}route/drive-ch.mokuji`,
@@ -54,6 +55,9 @@ export default defineConfig({
           JP_POSTAL_MANIFEST: "fixtures/jp/postal.manifest.json",
           JP_ADDRESS_MANIFEST: "fixtures/jp/address.manifest.json",
           JP_REVERSE_MANIFEST: "fixtures/jp/reverse.manifest.json",
+          // The routing manifests test/route-files.ts writes over route/'s files.
+          ROUTE_DRIVE_MANIFEST: "fixtures/route/drive-latest.json",
+          ROUTE_WALK_MANIFEST: "fixtures/route/walk-latest.json",
           WARM_SECRET: "test-secret",
         },
       },

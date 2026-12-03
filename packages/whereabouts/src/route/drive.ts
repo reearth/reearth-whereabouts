@@ -203,9 +203,10 @@ export interface DriveSearchOptions {
   detail?: boolean;
 }
 
-/** Where the line file is, and how to open it. */
+/** Where the line file is, and how to open it; or the line file opened
+ * already (a server keeps it open for every request's DriveGraph). */
 interface LinesSource {
-  source: FileSource | null | undefined;
+  source: FileSource | MokujiIndex | null | undefined;
   guessed?: boolean;
   options?: OpenOptions;
 }
@@ -275,7 +276,7 @@ export class DriveGraph implements RoundCounter {
   openLines(): Promise<MokujiIndex | null> {
     const { source, guessed, options } = this.linesSource;
     if (source === null || source === undefined) return Promise.resolve(null);
-    this.linesOpening ??= MokujiIndex.open(source, options).then(
+    this.linesOpening ??= (source instanceof MokujiIndex ? Promise.resolve(source) : MokujiIndex.open(source, options)).then(
       (lines) => {
         const a = attrs(lines);
         if (!a["drive-lines"] || a["geo-chunk"] === undefined) throw new Error("not a drive-lines file");

@@ -34,7 +34,13 @@
     "JP_POSTAL_MANIFEST": "jp-postal/manifest.json",
     "JP_ADDRESS_MANIFEST": "jp-address/manifest.json",
     // The 町丁目 boundaries /v1/jp-reverse answers from (packages/whereabouts/src/jp.ts).
-    "JP_REVERSE_MANIFEST": "jp-reverse/manifest.json"
+    "JP_REVERSE_MANIFEST": "jp-reverse/manifest.json",
+    // The routing files /v1/route reads (src/route.ts): the manifest of the
+    // last upload of each kind (scripts/publish.py routing-drive and
+    // routing-walk). Not collections, and not in /v1/datasets. Each mode
+    // answers 503 until its manifest is uploaded.
+    "ROUTE_DRIVE_MANIFEST": "routing/drive-latest.json",
+    "ROUTE_WALK_MANIFEST": "routing/walk-latest.json"
   },
   // Query demand (docs/query-demand.md). Analytics Engine creates the dataset
   // on the first write; the trailing number is the schema version.

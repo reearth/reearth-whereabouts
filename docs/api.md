@@ -922,6 +922,144 @@ their cells. Once the files are open, a town is 3 range reads, a
 municipality 3, an area by its code 3, and an address typed past its key
 more (6 for `静岡県浜松市中央区元城町100-1`).
 
+## `GET /v1/route?mode=&points=&avoid=&detail=`
+
+A drive or a walk in Japan through two points or more: the quickest drive
+by the roads' speeds, or the shortest walk. It reads the routing files
+(docs/operations.md, "Routing files"): drives from Overture's roads, with
+OSM's junction names; walks from OSM's footways, paths and streets. The
+search is `@reearth/whereabouts/route`'s, which a page or an app can run
+itself over the same files ([its README](../packages/whereabouts/README.md#routes)).
+The routing files are not a collection, and `/v1/datasets` does not list
+them.
+
+| Parameter | |
+|---|---|
+| `mode` | Required. `drive` or `walk` |
+| `points` | Required. 2 to 5 points, `lon,lat` in decimal degrees (GeoJSON's order, not `near=`'s), separated by `;`: the start, the points on the way, the end |
+| `avoid` | Optional, drives only. `motorways` keeps off motorways and their links |
+| `detail` | Optional. `1` (the default) gives the line along the roads, their names and numbers, the named junctions, and instructions that name them; `0` reads none of that: the line is the graph's vertices joined straight, nameless |
+
+```sh
+curl "https://whereabouts.reearth.land/v1/route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
+```
+
+```json
+{
+  "found": true,
+  "mode": "drive",
+  "seconds": 2046,
+  "metres": 33944,
+  "geometry": [[139.765516, 35.680907], [139.765481, 35.680826], …],
+  "legs": [{ "from": [139.7671, 35.6812], "to": [139.6223, 35.4658], "seconds": 2046, "metres": 33944,
+             "line": [0, 825], "snapped": [146.7, 106.0] }],
+  "steps": [{ "line": [0, 9], "metres": 51.4, "name": null, "routes": [] }, …],
+  "roads": [{ "name": "鍛冶橋通り", "routes": [], "metres": 456.1, "line": [30, 48] },
+            { "name": "中央通り", "routes": [{ "name": "国道15号", "network": "JP:national", "ref": "15" }, …],
+              "metres": 187.1, "line": [48, 57] }, …],
+  "junctions": [{ "name": "東京駅南口", "kind": "junction", "at": 15 }, …],
+  "instructions": [
+    { "type": "depart", "at": 0, "point": [139.765516, 35.680907], "name": null, "routes": [], "junction": null, "metres": 51 },
+    { "type": "turn", "direction": "left", "angle": -72, "at": 15, "point": [139.765075, 35.680356],
+      "name": "丸の内室町線", "routes": [], "junction": "東京駅南口", "metres": 330 }, …],
+  "detail": true,
+  "attribution": "© OpenStreetMap contributors. Available under the Open Database License. Data from TomTom. Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.",
+  "license": "ODbL-1.0",
+  "dataset": { "name": "routing/drive-latest.json", "version": "2026-12-07" },
+  "cost": { "range_reads": 99, "rounds": 6 }
+}
+```
+
+The answer is the package's `Route` ([What a route gives](../packages/whereabouts/README.md#what-a-route-gives)),
+with `dataset` and `cost` as every answer here has them in place of its
+`stats`:
+
+- `geometry` is the line, `[lon, lat]` a point: a GeoJSON LineString's
+  `coordinates` as it is. `line` (of a leg, a step or a road) and `at` (of
+  a junction or an instruction) are indices into it.
+- `seconds` is the time by the file's speeds, with no traffic, lights,
+  tolls or time of day; walks have none.
+- `legs` has one for each two points in a row, `snapped` the metres from
+  each to the vertex it was snapped to. A car may turn round at a point on
+  the way.
+- `steps` is each edge taken, `roads` the steps run together while the name
+  and route numbers stay the same; a road's `routes` are its numbers (国道
+  is network `JP:national`, a 都道府県道 `JP:prefectural:<code>`).
+- `instructions` are `depart`, `turn`, `keep`, `continue`, `waypoint` and
+  `arrive`, with a `direction` and `angle` for a turn, the road taken from
+  there and the junction there (the package's README, "Turn-by-turn
+  instructions"). Walks get directions and distances, since most paths have
+  no name.
+- `dataset` is the manifest the files were found by and the date of their
+  upload; `cost.range_reads` the reads the Worker made through its chunk
+  cache, `cost.rounds` the rounds of reads one after another.
+
+No route is still an answer, 200, with `found: false`, `reason`, the
+package's `message`, and `leg`, the leg (from `points[leg]` to
+`points[leg + 1]`) without one:
+
+| `reason` | |
+|---|---|
+| `too-far` | A walk's two points are over 20 km apart in a straight line: walks that long are not offered, and the search read nothing |
+| `no-road-near` | No road a car may start at (or path, for a walk) near a point, as at sea or on an island the network does not reach |
+| `not-connected` | The roads do not join the points, as 広島駅 to 高知駅 off motorways, where every road bridge to 四国 is one |
+| `gave-up` | The search read as many cells as it may (3,000 for a drive, 400 for a walk) |
+
+```json
+{ "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 20 km in a straight line", "leg": 0,
+  "attribution": "© OpenStreetMap contributors", "license": "ODbL-1.0",
+  "dataset": { "name": "routing/walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "rounds": 0 } }
+```
+
+A request that is not a route (no `mode`, fewer than 2 points or more than
+5, a point that is not `lon,lat`, `avoid` on a walk) is refused with 400
+and `{ "error": "…" }`; a mode whose files are not uploaded answers 503.
+Answers may be kept for 5 minutes (`Cache-Control: public, max-age=300`).
+
+### Credit
+
+A route is a Produced Work of the routing files, which are under the
+[Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
+(ODbL 4.3). Wherever a route is shown or passed on, show its `attribution`
+as it is, near the map or the directions, where its users see it without a
+click, with a link to <https://www.openstreetmap.org/copyright> where it
+can be a link. Every answer has it, a route found or not:
+
+- drives: "© OpenStreetMap contributors. Available under the Open Database
+  License. Data from TomTom. Overture Maps Foundation, overturemaps.org.
+  Junction names © OpenStreetMap contributors, ODbL.";
+- walks: "© OpenStreetMap contributors".
+
+The files themselves are published under the same license, with the
+scripts that build them, which is what ODbL asks of a database a Produced
+Work is made from in public.
+
+### What a route costs
+
+Each request searches with readers of its own over files the isolate keeps
+open, and everything a search reads is freed when it ends. Measured over a
+build of 関東 (drive.mokuji 81 MB, its hierarchies over levels 0 and 1)
+and of the 23 wards (walk.mokuji 14 MB), in Node, which runs the same V8:
+
+| Route | Rounds | Read | 64 KiB chunks | CPU | Heap while searching |
+|---|---|---|---|---|---|
+| 渋谷駅 → 六本木駅, drive, 3 km | 4 | 4.5 MB | 101 | 0.4 to 0.6 s | about 55 MB |
+| 東京駅 → 横浜駅, drive, 34 km | 6 | 5.8 to 7.0 MB | 129 | 0.7 to 1.2 s | 60 to 85 MB |
+| 東京駅 → 宇都宮駅, drive, 132 km | 7 | 5.5 to 5.9 MB | 146 | 0.8 to 1.5 s | about 60 MB |
+| 日光駅 → 館山駅, drive, 260 km | 7 | 2.7 to 3.7 MB | 100 | 0.3 to 0.8 s | 12 to 26 MB |
+| 日光 → 宇都宮 → 東京 → 館山, 3 legs | 20 | 9 to 15 MB | 148 to 176 | 1.6 to 2.2 s | 65 to 80 MB |
+| 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 7 MB |
+| 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.19 s | about 22 MB |
+
+Each chunk is a lookup in the data center's cache, and one not there an
+R2 read, cached for every later request (internals.md). The same drive
+again, or a nearby one, makes no R2 read; a new isolate opens the drive
+files from the cache, 20 chunks. Opening them cold is 20 R2 reads, the
+walk's 8. Every number is within the Workers Paid limits (30 s of CPU, 1,000
+Cache API calls and 10,000 subrequests a request), but the heap is not
+far from an isolate's 128 MB, which the Worker's other requests share:
+a drive across Tokyo holds most of it while it searches.
+
 ## `GET /v1/<dataset>`
 
 Each collection `/v1/datasets` lists answers at `/v1/<id>`, by the kind of

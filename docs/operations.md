@@ -70,7 +70,7 @@ jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 
 jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24), the municipalities under jp_reverse_municipalities
 jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB; 95.3 MB keyed by their codes too, with their counts
 jp-reverse/<date>/municipality.mokuji  the municipalities and prefectures, each the union of its areas, 10.2 MB
-routing/<date>/drive/, routing/<date>/walk/  the routing files, uploaded but not served (Routing files, below)
+routing/<date>/drive/, routing/<date>/walk/  the routing files /v1/route reads, by routing/<kind>-latest.json (Routing files, below)
 ```
 
 Builds are no longer numbered: each collection's manifest points into a
@@ -264,10 +264,20 @@ after `pipeline/build.py indexes/places-world.json`.
 ### Routing files
 
 The drive and walk files of proto/drive-route and proto/walk-route are
-built for all of Japan and uploaded, and nothing serves them yet: no
-manifest the Worker reads names them, `/v1/datasets` does not list them,
-and there is no `/v1/route` (proto/TOWARD-RELEASE.md). `/files` serves
-every key outside `_private/`, so anyone who knows a file's key can read it.
+built for all of Japan and uploaded. `/v1/route` (docs/api.md) reads
+the last upload of each kind, by the manifest `ROUTE_DRIVE_MANIFEST` and
+`ROUTE_WALK_MANIFEST` name (`routing/drive-latest.json`,
+`routing/walk-latest.json`; src/route.ts), re-checked every minute as the
+collections' manifests are. They are not a collection: `/v1/datasets` does
+not list them. `/files` serves every key outside `_private/`, so anyone who
+knows a file's key can read them.
+
+An upload is therefore served within two minutes, with no smoke test and
+no switch back: a build the gate passed but that answers wrongly is put
+right by uploading a fixed one, or the build before it again, under a label
+not used yet (`--label`). A second publish under the same label rewrites
+the files in place, which isolates still on the old manifest may read, and
+cache under the old hashes, for up to two minutes.
 
 | Kind | Files | From | Built by | Rebuilt |
 |---|---|---|---|---|

@@ -23,6 +23,9 @@
 //                             a section of answers each (special uses)
 //   GET /v1/autocomplete      place names, and with types=poi Japan's POIs,
 //                             ranked together, as before /v1/<dataset>
+//   GET /v1/route             a drive or a walk through two points or more,
+//                             over the routing files, which are not a
+//                             collection (route.ts)
 //   POST /v1/_warm            fills the chunk cache (warm.ts); off by default
 //
 // The reader is the mokuji package (npm, reearth/mokuji's js/), pinned in
@@ -52,6 +55,7 @@ import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog
 import type { DatasetDef } from "./catalog.ts";
 import { attribution, attributionFile } from "./attribution.ts";
 import { jpAddress, jpPostal, jpReverse } from "./jp.ts";
+import { findRoute } from "./route.ts";
 import { warm } from "./warm.ts";
 
 // Long enough for any name worth completing; longer is not a prefix anyone typed.
@@ -589,6 +593,7 @@ async function route(request: IncomingRequest, env: Env): Promise<Response> {
   const credit = /^\/attribution\/([a-z0-9-]+)\.txt$/.exec(url.pathname);
   if (credit) return attributionFile(request, env, credit[1]);
   if (url.pathname === "/v1/search") return search(request, url, env);
+  if (url.pathname === "/v1/route") return findRoute(url, env, json);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
   return json({ error: "not found" }, 404);

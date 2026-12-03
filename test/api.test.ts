@@ -12,6 +12,7 @@ import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
 import { MokujiIndex } from "mokuji";
+import { uploadRouting } from "./route-files.ts";
 
 // An answer as the tests read it: field by field, as a client would, each
 // endpoint's own shape (src/index.ts, src/jp.ts, src/catalog.ts). The
@@ -72,6 +73,8 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/reverse.mokuji", env.FIXTURE_JP_REVERSE);
   await env.reearth_places.put("fixtures/jp/municipality.mokuji", env.FIXTURE_JP_MUNICIPALITY);
   await env.reearth_places.put("fixtures/blob.bin", blob);
+  // /v1/route's probe below walks over them.
+  await uploadRouting("walk");
 });
 
 /** A request as the edge hands it to the Worker. */
