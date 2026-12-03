@@ -28,7 +28,7 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { Groups, Heap, attrs, cellSize, guessLines, lap, metres, packed } from "./shared.ts";
+import { Groups, Heap, KeyMap, SlotHeap, attrs, cellSize, guessLines, lap, metres, packed } from "./shared.ts";
 import type { FileSource, LonLat, Numbers, Phases, ReadStats } from "./shared.ts";
 
 /** Bits of an edge's flags. */
@@ -377,48 +377,100 @@ export class WalkGraph {
     if (!a || !b) return { found: false, reason: "no path near a point", ...base, stats: { ...this.stats }, ...credit };
 
     const goal = this.point(b.key);
+    const cells = this.cells;
     const bound = (key: number) => {
-      const p = this.point(key);
-      return Math.max(0, metres(p[0], p[1], goal[0], goal[1]) - 0.5);
+      const n = cells.get(Math.floor(key / 65536))!.n, i = (key % 65536) * 3;
+      return Math.max(0, metres(n[i] / 1e6, n[i + 1] / 1e6, goal[0], goal[1]) - 0.5);
     };
-    const best = new Map([[a.key, 0]]);
-    const prev = new Map<number, { key: number; m: number; f: number; j: number }>();
-    const heap = new Heap<[number, number, number]>();
-    heap.push([bound(a.key), 0, a.key]);
+    // Each vertex met is numbered, by its key: its key, the least cost known
+    // to it, and the edge it came by (the vertex before, the edge's metres,
+    // flags and place in its cell; -1 before none).
+    const ids = new KeyMap(1024);
+    const vKey: number[] = [], vBest: number[] = [], vPrev: number[] = [], vM: number[] = [], vF: number[] = [], vJ: number[] = [];
+    const idOf = (key: number) => {
+      let id = ids.find(key);
+      if (id < 0) {
+        id = vKey.push(key) - 1;
+        vBest.push(Infinity);
+        vPrev.push(-1);
+        vM.push(0);
+        vF.push(0);
+        vJ.push(0);
+        ids.set(key, id);
+      }
+      return id;
+    };
+    const bestOf = (key: number) => {
+      const id = ids.find(key);
+      return id < 0 ? Infinity : vBest[id];
+    };
+    vBest[idOf(a.key)] = 0;
+    // The heap, and its entries' parts by their slots: the cost so far and the vertex.
+    const heap = new SlotHeap();
+    const hG: number[] = [], hId: number[] = [];
+    const push = (f: number, g: number, id: number) => {
+      const slot = heap.push(f);
+      hG[slot] = g;
+      hId[slot] = id;
+    };
+    push(bound(a.key), 0, ids.find(a.key));
+    // A vertex's edges that would improve on what is known, before any cell
+    // is read: where to, the cost, metres, flags and place, used again for each.
+    const bNext: number[] = [], bNg: number[] = [], bM: number[] = [], bF: number[] = [], bJ: number[] = [];
+    const docs: number[] = [];
     let expanded = 0;
     let found = false;
     let reason = "not connected";
     while (heap.size) {
-      const [, g, key] = heap.pop();
-      if (g > best.get(key)!) continue;
+      const slot = heap.pop();
+      const g = hG[slot], id = hId[slot];
+      if (g > vBest[id]) continue;
+      const key = vKey[id];
       if (key === b.key) {
         found = true;
         break;
       }
       expanded++;
-      const cell = this.cells.get(Math.floor(key / 65536))!;
-      const e = cell.e;
-      // The edges that would improve on what is known, before any cell is read.
-      const better: { next: number; ng: number; m: number; f: number; j: number }[] = [];
-      for (const j of cell.adj.get(key % 65536) ?? []) {
+      const cell = cells.get(Math.floor(key / 65536))!;
+      const e = cell.e, adj = cell.adj, place = key % 65536;
+      let nb = 0, missing = false;
+      for (let x = adj.start(place), xe = adj.end(place); x < xe; x++) {
+        const j = adj.at(x);
         const f = e[j + 3];
         if (wheelchair && f & NO_WHEELCHAIR) continue;
         const m = e[j + 2] / 10;
         const ng = g + (f & STEPS ? m * 1.5 : m);
         const next = e[j + 1];
-        if (ng < (best.get(next) ?? Infinity)) better.push({ next, ng, m, f, j: j / 4 });
+        if (!(ng < bestOf(next))) continue;
+        bNext[nb] = next;
+        bNg[nb] = ng;
+        bM[nb] = m;
+        bF[nb] = f;
+        bJ[nb] = j / 4;
+        nb++;
+        if (!cells.has(Math.floor(next / 65536))) missing = true;
       }
-      if (!better.length) continue;
-      await this.load(better.map((x) => Math.floor(x.next / 65536)), prefetch === "ring" ? cell.r : []);
-      if (this.cells.size - before > maxCells) {
+      if (!nb) continue;
+      // Most vertices need no cell read: load() would read none (and only wait a microtask).
+      if (missing) {
+        docs.length = 0;
+        for (let x = 0; x < nb; x++) docs.push(Math.floor(bNext[x] / 65536));
+        await this.load(docs, prefetch === "ring" ? cell.r : []);
+      }
+      if (cells.size - before > maxCells) {
         reason = `gave up after ${maxCells} cells`;
         break;
       }
-      for (const { next, ng, m, f, j } of better) {
-        if (ng >= (best.get(next) ?? Infinity)) continue;
-        best.set(next, ng);
-        prev.set(next, { key, m, f, j });
-        heap.push([ng + bound(next), ng, next]);
+      for (let x = 0; x < nb; x++) {
+        const next = bNext[x], ng = bNg[x];
+        const to = idOf(next);
+        if (ng >= vBest[to]) continue;
+        vBest[to] = ng;
+        vPrev[to] = id;
+        vM[to] = bM[x];
+        vF[to] = bF[x];
+        vJ[to] = bJ[x];
+        push(ng + bound(next), ng, to);
       }
     }
     const t2 = lap(this.phases, "search", t1);
@@ -426,17 +478,17 @@ export class WalkGraph {
     if (!found) return { ...result, reason };
     const path = [b.key], via: number[] = [];
     let length = 0, steps = 0, indoor = 0;
-    for (let k = b.key; prev.has(k); k = prev.get(k)!.key) {
-      const p = prev.get(k)!;
-      length += p.m;
-      if (p.f & STEPS) steps++;
-      if (p.f & INDOOR) indoor += p.m;
-      path.push(p.key);
-      via.push(p.j);
+    const goalId = ids.find(b.key);
+    for (let v = goalId; vPrev[v] >= 0; v = vPrev[v]) {
+      length += vM[v];
+      if (vF[v] & STEPS) steps++;
+      if (vF[v] & INDOOR) indoor += vM[v];
+      path.push(vKey[vPrev[v]]);
+      via.push(vJ[v]);
     }
     path.reverse();
     via.reverse();
-    const cost = best.get(b.key)!;
+    const cost = vBest[goalId];
     const walk: WalkResult = { ...result, metres: Math.round(length), cost: Math.round(cost), costExact: cost, steps, indoorMetres: Math.round(indoor), keys: path, via };
     // The search's own reads, apart from the round for the line.
     walk.search = { rounds: this.rounds, bytes: this.index.stats.bytes, requests: this.index.stats.requests };

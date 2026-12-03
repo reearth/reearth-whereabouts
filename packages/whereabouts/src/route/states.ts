@@ -8,6 +8,8 @@
 // tripled). Here a state is a number, and what is kept of it is in typed
 // arrays by that number: tens of bytes a state.
 
+import { KeyMap } from "./shared.ts";
+
 /** A state's parts: its key, the segment it came by where a rule is about
  * its vertex (else 0), the key it came from (else -1), the longer rules it
  * is part way along, written out ("" for none), and its phase. */
@@ -22,7 +24,7 @@ export class States {
   /** The rules a state is part way along, where it is along any. */
   private along = new Map<number, string>();
   /** The first state of a key, and the next of the same key after each. */
-  private first = new Map<number, number>();
+  private first = new KeyMap(1024);
   private next: Int32Array;
   /** The least time a state has been reached in, Infinity until it is. */
   best: Float64Array;
@@ -58,7 +60,7 @@ export class States {
 
   /** The state of these parts, or -1 if none has been met. */
   find(key: number, seg: number, back: number, along: string, phase: number): number {
-    for (let id = this.first.get(key) ?? -1; id >= 0; id = this.next[id]) {
+    for (let id = this.first.find(key); id >= 0; id = this.next[id]) {
       if (this.seg[id] === seg && this.back[id] === back && this.phase[id] === phase && (this.along.get(id) ?? "") === along) return id;
     }
     return -1;
@@ -77,7 +79,7 @@ export class States {
     if (along) this.along.set(id, along);
     this.best[id] = Infinity;
     this.prev[id] = -1;
-    this.next[id] = this.first.get(key) ?? -1;
+    this.next[id] = this.first.find(key);
     this.first.set(key, id);
     return id;
   }
