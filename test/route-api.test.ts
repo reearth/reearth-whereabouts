@@ -188,6 +188,15 @@ describe("GET /v1/jp-route", () => {
     expect((await wrong.json<Answer>()).error).toContain("not a manifest of jp-drive routing files");
   });
 
+  it("reads a manifest uploaded before the jp- rename, its files under <label>/drive/", async () => {
+    await uploadRouting("drive", undefined, "fixtures/route/old-drive-latest.json", "old", "drive");
+    const res = await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}`, { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/old-drive-latest.json" } as unknown as Env);
+    expect(res.status).toBe(200);
+    const body: Answer = await res.json();
+    expect(body.found).toBe(true);
+    expect(body.dataset).toEqual({ name: "fixtures/route/old-drive-latest.json", version: LABEL });
+  });
+
   it("refuses a line file not built with the drive file, as a fault of the upload", async () => {
     forgetIsolate();
     await uploadRouting("drive", { "drive.mokuji": env.FIXTURE_DRIVE, "drive-lines.mokuji": env.FIXTURE_OTHER_DRIVE_LINES }, "fixtures/route/mixed-latest.json");

@@ -59,7 +59,9 @@ async function sha256(bytes: ArrayBuffer): Promise<string> {
 }
 
 /** A kind's files uploaded, and its manifest naming them at `manifestKey`
- * (under `version` after their hashes, if given); returns the manifest. */
+ * (under `version` after their hashes, if given); returns the manifest.
+ * `name` is the kind as uploaded, its folder and the manifest's `routing`:
+ * jp-drive or jp-walk, or before the jp- rename drive or walk. */
 export async function uploadRouting(
   kind: "drive" | "walk",
   files: Record<string, ArrayBuffer> = kind === "drive"
@@ -74,17 +76,18 @@ export async function uploadRouting(
     : { "walk.mokuji": env.FIXTURE_WALK, "walk-lines.mokuji": env.FIXTURE_WALK_LINES },
   manifestKey = `fixtures/route/jp-${kind}-latest.json`,
   version = "",
+  name: string = `jp-${kind}`,
 ): Promise<Record<string, unknown>> {
   const listed = await Promise.all(
-    Object.entries(files).map(async ([name, bytes]) => {
-      const path = `${LABEL}/jp-${kind}/${name}`;
+    Object.entries(files).map(async ([file, bytes]) => {
+      const path = `${LABEL}/${name}/${file}`;
       await env.reearth_places.put(`fixtures/route/${path}`, bytes);
       // A version after the hash lists the same bytes under chunk keys no
       // earlier read has cached (src/read.ts).
       return { path, length: bytes.byteLength, sha256: `${await sha256(bytes)}${version && `-${version}`}` };
     }),
   );
-  const manifest = { routing: `jp-${kind}`, license: "ODbL-1.0", attribution: ATTRIBUTION, files: listed, build_inputs: { label: LABEL } };
+  const manifest = { routing: name, license: "ODbL-1.0", attribution: ATTRIBUTION, files: listed, build_inputs: { label: LABEL } };
   await env.reearth_places.put(manifestKey, JSON.stringify(manifest));
   return manifest;
 }

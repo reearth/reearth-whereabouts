@@ -59,7 +59,7 @@ interface RoutingFile {
  * manifest with its paths under `<label>/<kind>/`, and what it was built
  * from, with the label. */
 export interface RoutingManifest {
-  routing: `jp-${Mode}`;
+  routing: `jp-${Mode}` | Mode;
   license: string;
   attribution: string;
   files: RoutingFile[];
@@ -121,12 +121,14 @@ export function parseRoute(params: URLSearchParams): RouteInput | Refused {
   return { mode, points, avoidMotorways, detail: d !== "0" && d !== "false" };
 }
 
-/** A routing manifest of `mode` (loadManifest's check). */
+/** A routing manifest of `mode` (loadManifest's check): of jp-<mode>, or of
+ * <mode> as uploaded before the jp- rename (a copy of routing/drive-latest.json
+ * as jp-drive-latest.json reads the files where they are). */
 function routingManifest(mode: Mode) {
   return (value: unknown, key: string): RoutingManifest => {
     const ok =
       isRecord(value) &&
-      value.routing === `jp-${mode}` &&
+      (value.routing === `jp-${mode}` || value.routing === mode) &&
       typeof value.license === "string" &&
       typeof value.attribution === "string" &&
       (value.build_inputs === undefined || (isRecord(value.build_inputs) && ["string", "undefined"].includes(typeof value.build_inputs.label))) &&
