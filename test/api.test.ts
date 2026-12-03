@@ -11,6 +11,7 @@ import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
+import { MokujiIndex } from "mokuji";
 
 // An answer as the tests read it: field by field, as a client would, each
 // endpoint's own shape (src/index.ts, src/jp.ts, src/catalog.ts). The
@@ -38,6 +39,7 @@ interface Fixtures {
   FIXTURE_JP_REVERSE_MANIFEST: ArrayBuffer;
   FIXTURE_JP_REVERSE: ArrayBuffer;
   FIXTURE_JP_MUNICIPALITY: ArrayBuffer;
+  FIXTURE_LEGACY_EAST: ArrayBuffer;
   WARM_SECRET: string;
 }
 const env = workerEnv as Env & Fixtures;
@@ -89,6 +91,21 @@ function timing(res: Response, name: string) {
 }
 
 const NO_CACHE = { headers: { "Cache-Control": "no-cache" } };
+
+describe("a file from the CLI before 0.1.0", () => {
+  // Production serves files the old CLI wrote until each is rebuilt, and
+  // rolling back serves them again: the reader has to keep reading them.
+  it("answers as the same file rebuilt does", async () => {
+    const legacy = await MokujiIndex.open(new Blob([env.FIXTURE_LEGACY_EAST]));
+    const rebuilt = await MokujiIndex.open(new Blob([env.FIXTURE_EAST]));
+    expect(legacy.numDocs).toBe(rebuilt.numDocs);
+    for (const typed of ["tokyo", "honsh", "akashi"]) {
+      const [a, b] = await Promise.all([legacy.complete(typed, 10), rebuilt.complete(typed, 10)]);
+      expect(a.payloads.length).toBeGreaterThan(0);
+      expect(a.payloads).toEqual(b.payloads);
+    }
+  });
+});
 
 describe("parseRange", () => {
   it("reads the three forms", () => {
