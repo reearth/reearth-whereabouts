@@ -1010,7 +1010,8 @@ with `dataset` and `cost` as every answer here has them in place of its
   upload; `cost.range_reads` the reads the Worker made through its chunk
   cache, `cost.bytes` their bytes, `cost.rounds` the rounds of reads one
   after another. Neither counts what opening the files read, which an
-  isolate does once.
+  isolate does once. An answer from the answer cache (below) read nothing:
+  its `cost` is all 0.
 
 No route is still an answer, 200, with `found: false`, `reason`, the
 package's `message`, and `leg`, the leg (from `points[leg]` to
@@ -1033,6 +1034,19 @@ A request that is not a route (no `mode`, fewer than 2 points or more than
 5, a point that is not `lon,lat`, `avoid` on a walk) is refused with 400
 and `{ "error": "…" }`; a mode whose files are not uploaded answers 503.
 Answers may be kept for 5 minutes (`Cache-Control: public, max-age=300`).
+
+A route found or not is kept whole in the edge cache for a day, under the
+manifest of the mode's files by key and ETag and the route asked for (the
+mode, the points as numbers, `avoid` and `detail`), and the same GET asked
+again is answered from there without a search: new files are a new
+manifest ETag, and so a new key (an answer is kept only if it was searched
+over the files that ETag names). A request with `Cache-Control: no-cache`
+or `no-store` is searched, and its answer kept; a HEAD is searched.
+`Server-Timing` on an answer from there is `answer;desc="hit"` and the
+Worker's own timings; on a search, the route Worker's timings (as
+`/v1/autocomplete`'s), then `answer;desc="miss"`, then `forward`, the time
+the Worker waited for the route Worker's answer: `forward` less `total` is
+the hop between the two.
 
 ### Credit
 
@@ -1096,6 +1110,34 @@ Cache API calls and 10,000 subrequests a request). A drive across Tokyo
 holds a quarter of an isolate's 128 MB while it searches, and more for a
 moment as it parses what it read: routes run in a Worker of their own, one
 drive at a time in an isolate, beside one hierarchy's core at most.
+
+Long drives over Japan's files, with every chunk cached, took seconds in
+production on 2026-12-03 where the same drive took about a second in
+Node: 房総半島 (139.8811,35.1709) → 岐阜 (136.7567,35.4097), 439 km, 4.8 to 9.4
+s. Its search finds no route within 3 km of the streets' ends and runs
+again with the main roads' radius at 30 km, reading 1,425 of the drive
+file's cells (10.5 MB) and expanding 150,000 states, and it held 145 MB
+in Node (heap and buffers, without the pointer compression the runtime
+has) at its end, near enough an isolate's 128 MB that the runtime most
+likely spent the difference collecting garbage (the 東京駅 → 大阪駅 below,
+which holds half as much, took the same 0.55 s there as in workerd here).
+The search now keeps its states as numbers in typed arrays rather than as
+strings in Maps (`states.ts` in the package), and the route Worker no
+longer keeps the bytes a request has read to the end of it (18 MB for
+that drive). In Node, over the same files, with the hierarchy's core
+read already:
+
+| Route | Before | Now | Memory at the search's end, before → now |
+|---|---|---|---|
+| 房総 → 岐阜, 439 km | 1.6 s | 1.1 to 1.3 s | 145 → 121 MB |
+| 東京駅 → 大阪駅, 494 km | 0.54 to 0.59 s | 0.36 to 0.40 s | 73 → 67 MB |
+| 青森駅 → 鹿児島中央駅, 1,908 km | 0.59 to 0.79 s | 0.52 to 0.76 s | 60 → 47 MB |
+| 大阪駅 → 神戸駅, 33 km | 0.26 to 0.27 s | 0.18 to 0.27 s | 58 → 54 MB |
+| 東京駅 → 横浜駅, 34 km | 0.31 to 0.47 s | 0.22 s | |
+
+and in workerd (`wrangler dev`), the route Worker over the same files,
+asked the same drive again: 1.8 → 1.2 s, 0.60 → 0.47 s, 0.83 → 0.72 s,
+0.30 → 0.27 s, 0.39 → 0.32 s. The answers are the same, byte for byte.
 
 ## `GET /v1/<dataset>`
 

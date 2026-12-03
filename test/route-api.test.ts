@@ -4,7 +4,7 @@
 // here as its ROUTE binding. The searches themselves are
 // test/route.test.ts's; here, what the Workers add: the files found by
 // their manifest, the input checked, the credit in every answer, the reads
-// cached, and the searches an isolate lets through at once.
+// cached, the answers kept, and the searches an isolate lets through at once.
 
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as workerEnv } from "cloudflare:workers";
@@ -34,18 +34,23 @@ beforeAll(async () => {
   await uploadRouting("walk");
 });
 
-/** The Worker asked, with the route Worker given these bindings. */
-async function callWith(query: string, routeEnv: unknown, mainEnv: Partial<Env> = {}) {
+/** The Worker asked, with the route Worker given these bindings, and the
+ * Worker the same manifests, as the two have in production. `fresh`: not
+ * answered from the answer cache (Cache-Control: no-cache), so that the
+ * route Worker searches. */
+async function callWith(query: string, routeEnv: unknown, mainEnv: Partial<Env> = {}, fresh = false) {
   const ctx = createExecutionContext();
-  const e = { ...env, ROUTE: routeService(routeEnv as RouteEnv), ...mainEnv } as Env;
-  const res = await worker.fetch(new Request<unknown, IncomingRequestCfProperties>(`https://whereabouts.test/v1/jp-route?${query}`), e, ctx);
+  const { ROUTE_DRIVE_MANIFEST, ROUTE_WALK_MANIFEST } = routeEnv as RouteEnv;
+  const e = { ...env, ROUTE_DRIVE_MANIFEST, ROUTE_WALK_MANIFEST, ROUTE: routeService(routeEnv as RouteEnv), ...mainEnv } as Env;
+  const headers: Record<string, string> = fresh ? { "Cache-Control": "no-cache" } : {};
+  const res = await worker.fetch(new Request<unknown, IncomingRequestCfProperties>(`https://whereabouts.test/v1/jp-route?${query}`, { headers }), e, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
   await settleRoutes();
   return res;
 }
 
-const call = (query: string, e: unknown = env) => callWith(query, e);
+const call = (query: string, e: unknown = env, fresh = false) => callWith(query, e, {}, fresh);
 
 function timing(res: Response, name: string): number | null {
   const m = new RegExp(`${name};desc="(\\d+)"`).exec(res.headers.get("Server-Timing") ?? "");
@@ -132,7 +137,7 @@ describe("GET /v1/jp-route", () => {
     await uploadRouting("drive", undefined, "fixtures/route/cold-latest.json", "cold");
     const cold = { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/cold-latest.json" } as unknown as Env;
     const q = `mode=drive&points=${points(street(3, 3), street(30, 30))}`;
-    const call = (query: string) => callWith(query, cold);
+    const call = (query: string) => callWith(query, cold, {}, true);
     const first = await call(q);
     expect(timing(first, "chunk_miss")).toBeGreaterThan(0);
     const again = await call(q);
@@ -145,6 +150,56 @@ describe("GET /v1/jp-route", () => {
     expect(timing(near, "chunk_miss")).toBe(0);
     // And the manifest is not read from R2 again in the isolate that has it.
     expect(/r2_meta;desc="0"/.test((await call(q)).headers.get("Server-Timing") ?? "")).toBe(true);
+  });
+
+  it("keeps an answer, and answers the same request again from it, with nothing read", async () => {
+    const q = `mode=drive&points=${points(street(2, 4), street(28, 31))}&detail=1`;
+    const first = await call(q);
+    expect(first.status).toBe(200);
+    const st = first.headers.get("Server-Timing") ?? "";
+    expect(st).toContain(`answer;desc="miss"`);
+    expect(st).toMatch(/forward;dur=\d+/);
+    // The route Worker's own timing, passed on.
+    expect(st).toMatch(/total;dur=\d+/);
+    const searched: Answer = await first.json();
+    expect(searched.cost.rounds).toBeGreaterThan(0);
+    // The same parameters in another order are the same request.
+    const again = await call(`detail=1&points=${points(street(2, 4), street(28, 31))}&mode=drive`);
+    expect(again.status).toBe(200);
+    expect(again.headers.get("Server-Timing")).toContain(`answer;desc="hit"`);
+    expect(again.headers.get("Server-Timing")).not.toContain("forward");
+    expect(again.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(again.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const kept: Answer = await again.json();
+    expect(kept.cost).toEqual({ range_reads: 0, bytes: 0, rounds: 0 });
+    expect({ ...kept, cost: null }).toEqual({ ...searched, cost: null });
+    // Asked not to be answered from a cache, it is searched again.
+    const fresh = await call(q, env, true);
+    expect(fresh.headers.get("Server-Timing")).toContain("forward");
+    expect(fresh.headers.get("Server-Timing")).toContain(`answer;desc="miss"`);
+    expect((await fresh.json<Answer>()).cost.rounds).toBeGreaterThan(0);
+    // An answer is kept under its manifest, by key and ETag: files listed by
+    // another manifest are searched.
+    await uploadRouting("drive", undefined, "fixtures/route/again-latest.json", "again");
+    const other = await call(q, { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/again-latest.json" });
+    expect(other.headers.get("Server-Timing")).toContain(`answer;desc="miss"`);
+    // No route is an answer too, and kept.
+    const none = `mode=drive&points=${points(street(16, 0), [140.5, 36.5])}`;
+    expect((await (await call(none)).json<Answer>()).found).toBe(false);
+    expect((await call(none)).headers.get("Server-Timing")).toContain(`answer;desc="hit"`);
+    // A request asked not to be answered from a cache is searched, and its answer kept.
+    const later = `mode=drive&points=${points(street(3, 9), street(27, 22))}`;
+    expect((await call(later, env, true)).headers.get("Server-Timing")).toContain("forward");
+    expect((await call(later)).headers.get("Server-Timing")).toContain(`answer;desc="hit"`);
+    // An answer from files other than the ones the Worker's manifest names
+    // (the route Worker's copy of it a minute older, say) is not kept.
+    const mixed = `mode=drive&points=${points(street(6, 2), street(20, 30))}`;
+    const elsewhere = { ROUTE_DRIVE_MANIFEST: "fixtures/route/jp-drive-latest.json" } as unknown as Partial<Env>;
+    const routeOn = { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/again-latest.json" };
+    expect((await callWith(mixed, routeOn, elsewhere)).status).toBe(200);
+    expect((await callWith(mixed, routeOn, elsewhere)).headers.get("Server-Timing")).toContain(`answer;desc="miss"`);
+    // The route Worker's header for it is not passed on.
+    expect((await call(mixed)).headers.get("X-Manifest-Etag")).toBeNull();
   });
 
   it("refuses what is not a route with 400, in the API's error format", async () => {
@@ -248,7 +303,7 @@ describe("GET /v1/jp-route", () => {
     after!();
     const holding = (await admit("drive", 0))!;
     // A request turned away is a 503 to try again.
-    const busy = await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}`);
+    const busy = await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}`, env, true);
     holding();
     expect(busy.status).toBe(503);
     expect(busy.headers.get("Retry-After")).toBe("1");
@@ -259,13 +314,13 @@ describe("GET /v1/jp-route", () => {
     const unbound = await callWith(q, env, { ROUTE: undefined });
     expect(unbound.status).toBe(503);
     const failing = { fetch: () => Promise.reject(new Error("isolate exceeded its memory limit")) } as unknown as Fetcher;
-    const failed = await callWith(q, env, { ROUTE: failing });
+    const failed = await callWith(q, env, { ROUTE: failing }, true);
     expect(failed.status).toBe(503);
     expect(failed.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(Object.keys(await failed.json<Answer>())).toEqual(["error"]);
     // A 5xx the runtime makes (no CORS headers) is answered as the Worker's own 503.
     const killed = { fetch: async () => new Response("Worker exceeded memory limit.", { status: 503 }) } as unknown as Fetcher;
-    const answered = await callWith(q, env, { ROUTE: killed });
+    const answered = await callWith(q, env, { ROUTE: killed }, true);
     expect(answered.status).toBe(503);
     expect(answered.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(answered.headers.get("Retry-After")).toBe("1");

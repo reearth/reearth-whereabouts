@@ -7,6 +7,7 @@ import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { DriveCH, DriveGraph, directionOf, driveOver, instructions, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
 import { Groups, packed } from "../packages/whereabouts/src/route/shared.ts";
+import { States } from "../packages/whereabouts/src/route/states.ts";
 import type { LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
 import { MokujiIndex } from "mokuji";
 import type { Source } from "mokuji";
@@ -331,5 +332,30 @@ describe("how cells are kept", () => {
     for (const none of [1, 3, 6, -1, 1.5, NaN]) expect(g.get(none)).toBeUndefined();
     expect(new Groups(0, () => 0, () => 0).get(0)).toBeUndefined();
     expect(() => new Groups(1, () => -1, () => 0)).toThrow();
+    // some(place, test) is get(place)?.some(test), without the array.
+    for (const place of [0, 1, 2, 5, 6, -1, NaN]) {
+      for (const test of [(x: number) => x > 15, (x: number) => x === 30, () => false]) {
+        expect(g.some(place, test)).toBe(g.get(place)?.some(test) ?? false);
+      }
+    }
+  });
+
+  it("numbers a search's states by their parts, and keeps them as they grow", () => {
+    const s = new States(2);
+    const a = s.make(2 ** 40 + 3, 0, -1, "", 0);
+    expect(s.make(2 ** 40 + 3, 0, -1, "", 0)).toBe(a);
+    // Each part tells states of one key apart.
+    const others = [s.make(2 ** 40 + 3, 7, -1, "", 0), s.make(2 ** 40 + 3, 0, 9, "", 0), s.make(2 ** 40 + 3, 0, -1, "1.2", 0), s.make(2 ** 40 + 3, 0, -1, "", 1)];
+    expect(new Set([a, ...others]).size).toBe(5);
+    expect(s.find(2 ** 40 + 3, 0, -1, "1.2", 0)).toBe(others[2]);
+    expect(s.find(2 ** 40 + 4, 0, -1, "", 0)).toBe(-1);
+    // Past its first capacity, every state is kept as it was.
+    s.best[a] = 12;
+    s.prev[a] = others[0];
+    for (let k = 0; k < 1000; k++) s.make(k, k % 3, k, "", k % 2);
+    expect(s.size).toBe(1005);
+    expect([s.best[a], s.prev[a], s.key[a]]).toEqual([12, others[0], 2 ** 40 + 3]);
+    expect(s.find(999, 0, 999, "", 1)).toBe(1004);
+    expect([s.best[1004], s.prev[1004]]).toEqual([Infinity, -1]);
   });
 });

@@ -132,6 +132,13 @@ export class Groups {
     this.values = packed(values);
   }
 
+  /** Whether any of a place's numbers is one `test` takes: get(place)?.some(test), without the array. */
+  some(place: number, test: (x: number) => boolean): boolean {
+    if (!(place >= 0 && place + 1 < this.starts.length)) return false;
+    for (let i = this.starts[place], b = this.starts[place + 1]; i < b; i++) if (test(this.values[i])) return true;
+    return false;
+  }
+
   get(place: number): number[] | undefined {
     if (!(place >= 0 && place + 1 < this.starts.length)) return undefined;
     const a = this.starts[place], b = this.starts[place + 1];
