@@ -5,9 +5,10 @@
 
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DriveGraph, directionOf, instructions, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
+import { DriveCH, DriveGraph, directionOf, driveOver, instructions, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
 import { Groups, packed } from "../packages/whereabouts/src/route/shared.ts";
 import type { LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
+import { MokujiIndex } from "mokuji";
 import type { Source } from "mokuji";
 
 // The bindings vitest.config.ts adds: the fixtures' bytes.
@@ -153,6 +154,32 @@ describe("drive", () => {
     expect(full.seconds).toBe(plain.seconds);
     expect(full.geometry.length).toBeGreaterThan(plain.geometry.length);
     expect(roadNames(full)).toEqual(expect.arrayContaining(["桜通り", "けやき通り", "国道1号"]));
+  });
+
+  it("drives the same over a hierarchy's core read once and given to each drive, which then does not read it", async () => {
+    const [file, lines, ch2, ch2Local] = await Promise.all(
+      [env.FIXTURE_DRIVE, env.FIXTURE_DRIVE_LINES, env.FIXTURE_DRIVE_CH2, env.FIXTURE_DRIVE_CH2_LOCAL].map((b) => MokujiIndex.open(source(b), { residentDictionary: true })),
+    );
+    const cores = await Promise.all([DriveCH.readCore(ch2), DriveCH.readCore(ch2Local)]);
+    const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(16, 0), street(16, 33)], [street(20, 30), street(20, 2)]];
+    for (const [a, b] of pairs) {
+      for (const motorways of [true, false]) {
+        const read = driveOver({ drive: file, lines, hierarchies: [ch2, ch2Local] });
+        const given = driveOver({ drive: file, lines, hierarchies: [ch2, ch2Local], cores });
+        const mine = found(await given.route([a, b], { motorways }));
+        const theirs = found(await read.route([a, b], { motorways }));
+        const { stats: _a, ...x } = mine;
+        const { stats: _b, ...y } = theirs;
+        expect(x).toEqual(y);
+        expect(mine.stats.rounds).toBe(theirs.stats.rounds);
+        // The core given is the cell the other drive read, and was not read again.
+        const core = cores[motorways ? 0 : 1].cell;
+        expect((motorways ? read.onMotorways : read.offMotorways)!.chCells.get(core.doc)!.e).toEqual(core.e);
+        expect((motorways ? given.onMotorways : given.offMotorways)!.chCells.get(core.doc)).toBe(core);
+        expect(mine.stats.bytes).toBeLessThan(theirs.stats.bytes);
+      }
+    }
+    expect(() => new DriveCH(new DriveGraph(file, { source: lines }), ch2Local, cores[0])).toThrow(/core read from another file/);
   });
 
   it("refuses a line file or a hierarchy built with another drive file", async () => {

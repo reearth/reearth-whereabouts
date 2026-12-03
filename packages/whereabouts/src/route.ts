@@ -22,6 +22,7 @@
 
 import type { MokujiIndex, OpenOptions } from "mokuji";
 import { DriveCH } from "./route/drive-ch.ts";
+import type { CHCore } from "./route/drive-ch.ts";
 import { DriveGraph } from "./route/drive.ts";
 import type { DriveResult, Junction, RoadRoute } from "./route/drive.ts";
 import { instructions } from "./route/instructions.ts";
@@ -37,7 +38,7 @@ export type { Direction, Instruction, InstructionStep, InstructionType } from ".
 export type {
   DriveCell, DriveDetail, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveRoad, DriveSearchOptions, DriveStats, DriveStep, Junction, JunctionKind, RoadRoute, Snap,
 } from "./route/drive.ts";
-export type { CHCell } from "./route/drive-ch.ts";
+export type { CHCell, CHCore } from "./route/drive-ch.ts";
 export type { WalkCell, WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";
 export type { FileSource, LonLat, ReadStats } from "./route/shared.ts";
 
@@ -341,21 +342,27 @@ export async function openDrive(source: FileSource, { lines, hierarchies = [], .
 
 /** A drive file, its line file and its hierarchies, opened already: the
  * drive file by MokujiIndex.open with `residentDictionary`, a hierarchy by
- * DriveCH.openFile, the line file by MokujiIndex.open. */
+ * DriveCH.openFile, the line file by MokujiIndex.open; and the cores of
+ * hierarchies among them read already (DriveCH.readCore). */
 export interface OpenedDrive {
   drive: MokujiIndex;
   lines?: MokujiIndex | null;
   hierarchies?: MokujiIndex[];
+  cores?: CHCore[];
 }
 
 /** A Drive over files opened already, which has read nothing yet: a server
  * keeps the files open for every request and searches each with a Drive of
  * its own, so that the cells one drive reads are freed when it ends, and
- * requests at once share no search. The line file and the hierarchies are
- * checked as openDrive checks them. */
-export function driveOver({ drive, lines = null, hierarchies = [] }: OpenedDrive): Drive {
+ * requests at once share no search. A hierarchy whose core is given does not
+ * read it again: the core is the same for every search, and nothing changes
+ * it. The line file and the hierarchies are checked as openDrive checks them. */
+export function driveOver({ drive, lines = null, hierarchies = [], cores = [] }: OpenedDrive): Drive {
   const graph = new DriveGraph(drive, { source: lines });
-  return new Drive(graph, hierarchies.map((file) => new DriveCH(new DriveGraph(drive, { source: lines }), file)));
+  return new Drive(
+    graph,
+    hierarchies.map((file) => new DriveCH(new DriveGraph(drive, { source: lines }), file, cores.find((c) => c.file === file) ?? null)),
+  );
 }
 
 /** The longest walk offered, in a straight line (TOWARD-RELEASE, Decided 6). */

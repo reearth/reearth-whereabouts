@@ -277,8 +277,8 @@ round trips rose from 3.2 to 4.7 and 5.6 at the mean.
 not, and their results have `source: null`.
 
 `Server-Timing` reports whether the answer came from the answer cache
-(`answer`, `hit` or `miss`), chunk cache hits and misses, reads, R2 time for
-chunks, R2 metadata calls (heads and manifest reads) and their time, the time
+(`answer`, `hit` or `miss`), chunk cache hits and misses, reads, R2 GETs of chunks (`r2`, a run of
+missing chunks being one) and their time, R2 metadata calls (heads and manifest reads) and their time, the time
 spent opening the dataset in this request (`open`, 0 when the isolate had it
 open), and total time.
 
@@ -1058,15 +1058,29 @@ are kept in):
 | 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 1.5 MB |
 | 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.18 s | 5 to 6 MB |
 
-Each chunk is a lookup in the data center's cache, and one not there an
-R2 read, cached for every later request (internals.md). The same drive
-again, or a nearby one, makes no R2 read; a new isolate opens the drive
-files from the cache, 20 chunks. Opening them cold is 20 R2 reads, the
-walk's 8. Every number is within the Workers Paid limits (30 s of CPU, 1,000
+Each chunk is a lookup in the data center's cache; the ones not there are
+read from R2 in runs, a GET each, and cached for every later request
+(internals.md). The same drive again, or a nearby one, makes no R2 read; a
+new isolate opens the drive files from the cache, 20 chunks.
+
+Over Japan's files (drive.mokuji 301 MB, drive-ch2.mokuji 187 MB),
+東京駅 → 横浜駅 with nothing cached, in a new isolate, misses 223 chunks:
+70 opening the files (drive.mokuji's resident set, 3.3 MB, is 50), 47 the
+hierarchy's core, 87 the cells the search reaches, 11 unpacking the path
+and 8 its line. They were 223 R2 GETs, six at a time, and the drive took
+9.6 s in production on 2026-12-03; they are 27. In Node, over the same
+files, with each R2 GET made to take 200 ms and six at once, which gives
+the 9.3 s it took before, it takes 2.6 s; 東京駅 → 大阪駅 13.4 s before and
+4.3 s now. The route Worker keeps the core of the hierarchy it last
+searched, read and parsed (15 MB for drive-ch2, 13 MB for drive-ch2-local,
+in Node), so that a later drive in the isolate neither reads it nor parses
+its 9.5 MB of JSON: the same drive again there took 0.58 s before and
+0.45 s now, most of it the search's CPU. Answers are the same, rounds
+included. Every number is within the Workers Paid limits (30 s of CPU, 1,000
 Cache API calls and 10,000 subrequests a request). A drive across Tokyo
 holds a quarter of an isolate's 128 MB while it searches, and more for a
 moment as it parses what it read: routes run in a Worker of their own, one
-drive at a time in an isolate.
+drive at a time in an isolate, beside one hierarchy's core at most.
 
 ## `GET /v1/<dataset>`
 

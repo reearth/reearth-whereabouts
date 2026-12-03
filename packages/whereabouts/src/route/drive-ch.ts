@@ -79,6 +79,64 @@ interface CHDoc {
   m: number[];
 }
 
+/** A hierarchy cell from its document's JSON, kept as typed arrays and
+ * Groups, as DriveGraph keeps its cells. */
+function chCell(text: string, d: number): CHCell {
+  const { k, p, w, e, u, t, m } = JSON.parse(text) as CHDoc;
+  const local = new Map<number, number>();
+  k.forEach((key, j) => local.set(key, j));
+  const edges = e.length / W;
+  const ofKind = (kind: "out" | "into") => {
+    const mine = (j: number) => (e[j * W + 1] === 1) === (kind === "into");
+    const offsets: number[] = [];
+    for (let j = 0; j < edges; j++) if (mine(j)) offsets.push(j * W);
+    return new Groups(offsets.length, (x) => e[offsets[x]], (x) => offsets[x]);
+  };
+  const ban = new Map<number, Set<string>>();
+  for (let j = 0; j < t.length; j += 3) {
+    if (!ban.has(t[j])) ban.set(t[j], new Set());
+    ban.get(t[j])!.add(`${t[j + 1]},${t[j + 2]}`);
+  }
+  const multi = new Map<number, number[][]>();
+  for (let j = 0; j < m.length; j += 6) {
+    if (!multi.has(m[j])) multi.set(m[j], []);
+    multi.get(m[j])!.push(m.slice(j + 1, j + 6));
+  }
+  return {
+    k: packed(k),
+    p: packed(p),
+    w,
+    e: packed(e),
+    doc: d,
+    local,
+    out: ofKind("out"), // vertex → offsets of its edges up and across the core
+    into: ofKind("into"), // vertex → offsets of the edges down into it
+    up: new Groups(u.length / 2, (j) => u[j * 2], (j) => u[j * 2 + 1]), // vertex → its keys at the drive file's other levels
+    ban,
+    multi,
+  };
+}
+
+/** A hierarchy file's core document, checked to be a hierarchy of the
+ * version read here. */
+function topDocOf(ch: MokujiIndex): number {
+  const a = attrs(ch);
+  if (!a["drive-ch"]) throw new Error("not a drive-ch file");
+  if (Number(a["drive-ch"]) !== 4) throw new Error("a drive-ch file of another version: build it again");
+  return Number(a["top-doc"]);
+}
+
+/** A hierarchy's core, read (DriveCH.readCore): the cell of its top
+ * vertices, which every search over the hierarchy reads whole in its first
+ * round, 3 MB stored and 9.5 MB of JSON for Japan's drive-ch2. A server
+ * keeps it and gives it to the DriveCH of each request (driveOver), which
+ * then reads it neither from the file nor from its JSON. Nothing changes it. */
+export interface CHCore {
+  /** The hierarchy file it was read from. */
+  file: MokujiIndex;
+  cell: CHCell;
+}
+
 /** What a search needs of a vertex: from its drive cell if read, else from the hierarchy. */
 interface VertexInfo {
   p: LonLat;
@@ -110,6 +168,8 @@ export class DriveCH implements RoundCounter {
   graph: DriveGraph;
   ch: MokujiIndex;
   topDoc: number;
+  /** The core, read already, or null to read it with the first round. */
+  core: CHCore | null;
   unpackCells = new Map<number, Map<number, Unpacked>>();
   unit: number;
   chCells = new Map<number, CHCell>();
@@ -133,17 +193,26 @@ export class DriveCH implements RoundCounter {
     return MokujiIndex.open(chSource, { residentDictionary: true, ...options });
   }
 
-  constructor(graph: DriveGraph, ch: MokujiIndex) {
+  /** The core of a hierarchy file opened by openFile, read, to be given to
+   * every DriveCH over the file. */
+  static async readCore(ch: MokujiIndex): Promise<CHCore> {
+    const top = topDocOf(ch);
+    const [text] = await ch.payloadSpan([top]);
+    return { file: ch, cell: chCell(text, top) };
+  }
+
+  /** `core`: the hierarchy's core, read by readCore from this file. */
+  constructor(graph: DriveGraph, ch: MokujiIndex, core: CHCore | null = null) {
     const a = attrs(ch);
-    if (!a["drive-ch"]) throw new Error("not a drive-ch file");
-    if (Number(a["drive-ch"]) !== 4) throw new Error("a drive-ch file of another version: build it again");
+    this.topDoc = topDocOf(ch);
     // The hierarchy names drive.mokuji's keys: read with another drive.mokuji,
     // it would name other vertices and give wrong drives without an error.
     if (!graph.index.digest) throw new Error("drive.mokuji has no digest: build it with mokuji 0.4.0 or later, and the hierarchy against it");
     if (!ch.boundTo(graph.index)) throw new Error("this hierarchy was not built against this drive.mokuji (or before mokuji 0.4.0): build it again");
+    if (core && core.file !== ch) throw new Error("a hierarchy's core read from another file");
     this.graph = graph;
     this.ch = ch;
-    this.topDoc = Number(a["top-doc"]);
+    this.core = core;
     this.unit = graph.unit;
     this.precision = Number(a["geohash-precision"]);
     // The levels the hierarchy is over: level 0, or levels 0 and 1. A vertex
@@ -157,50 +226,24 @@ export class DriveCH implements RoundCounter {
     return { requests: a.requests + b.requests, bytes: a.bytes + b.bytes, chBytes: b.bytes, linesBytes: a.linesBytes };
   }
 
+  /** The hierarchy's cells of these documents, read at once. The core is
+   * not read again where the DriveCH was given it (`core`). */
   async loadCH(docs: (number | null)[]): Promise<void> {
     const want = [...new Set(docs)].filter((d): d is number => d !== null && !this.chCells.has(d));
     if (!want.length) return;
-    const texts = await this.ch.payloadSpan(want);
-    want.forEach((d, i) => {
-      // Kept as typed arrays and Groups, as DriveGraph keeps its cells.
-      const { k, p, w, e, u, t, m } = JSON.parse(texts[i]) as CHDoc;
-      const local = new Map<number, number>();
-      k.forEach((key, j) => {
-        local.set(key, j);
-        this.keyDoc.set(key, d);
-      });
-      const edges = e.length / W;
-      const ofKind = (kind: "out" | "into") => {
-        const mine = (j: number) => (e[j * W + 1] === 1) === (kind === "into");
-        const offsets: number[] = [];
-        for (let j = 0; j < edges; j++) if (mine(j)) offsets.push(j * W);
-        return new Groups(offsets.length, (x) => e[offsets[x]], (x) => offsets[x]);
-      };
-      for (let o = 0; o < e.length; o += W) this.keyDoc.set(e[o + 2], e[o + 9]);
-      const ban = new Map<number, Set<string>>();
-      for (let j = 0; j < t.length; j += 3) {
-        if (!ban.has(t[j])) ban.set(t[j], new Set());
-        ban.get(t[j])!.add(`${t[j + 1]},${t[j + 2]}`);
-      }
-      const multi = new Map<number, number[][]>();
-      for (let j = 0; j < m.length; j += 6) {
-        if (!multi.has(m[j])) multi.set(m[j], []);
-        multi.get(m[j])!.push(m.slice(j + 1, j + 6));
-      }
-      this.chCells.set(d, {
-        k: packed(k),
-        p: packed(p),
-        w,
-        e: packed(e),
-        doc: d,
-        local,
-        out: ofKind("out"), // vertex → offsets of its edges up and across the core
-        into: ofKind("into"), // vertex → offsets of the edges down into it
-        up: new Groups(u.length / 2, (j) => u[j * 2], (j) => u[j * 2 + 1]), // vertex → its keys at the drive file's other levels
-        ban,
-        multi,
-      });
-    });
+    const core = this.core?.cell;
+    const read = want.filter((d) => d !== core?.doc);
+    const texts = read.length ? await this.ch.payloadSpan(read) : [];
+    const textOf = new Map(read.map((d, i) => [d, texts[i]]));
+    for (const d of want) this.keep(d === core?.doc ? core : chCell(textOf.get(d)!, d));
+  }
+
+  /** A cell, kept: the documents of the keys it names noted, its vertices'
+   * first, then its edges' other ends', as read. */
+  private keep(c: CHCell): void {
+    for (let j = 0; j < c.k.length; j++) this.keyDoc.set(c.k[j], c.doc);
+    for (let o = 0; o < c.e.length; o += W) this.keyDoc.set(c.e[o + 2], c.e[o + 9]);
+    this.chCells.set(c.doc, c);
   }
 
   /** These unpack documents, read at once: one round. */

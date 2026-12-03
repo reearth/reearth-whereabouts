@@ -1,6 +1,6 @@
 // Reading objects from R2 through the edge cache.
 //
-// R2 is read in aligned 64 KiB chunks, and each chunk is kept in the edge
+// R2 is read in runs of aligned 64 KiB chunks (chunks, readWanted), and each chunk is kept in the edge
 // cache under the object's key and a version of its content: the
 // content_hash a manifest lists it with (dataset.ts), else its ETag. A
 // chunk's key names one content, so it never goes stale and is cached for
@@ -19,6 +19,16 @@ const HEAD_ORIGIN = "https://whereabouts.reearth.land/__head/v2/";
 // A head is the ETag of an object at a key, which a rewrite changes: kept
 // for minutes, so a rewritten file is served as it is within them.
 const HEAD_TTL_S = 300;
+// The most chunks one R2 GET fetches (4 MiB): a routing file opens with 3 MB,
+// and a hierarchy's core is 3 MB stored.
+const RUN_MAX = 64;
+// The most chunks nobody asked for that one R2 GET reads across (512 KiB),
+// rather than be two GETs: a few ms more of transfer, where a GET more is
+// 100 ms or more, and more again queued behind six others.
+const GAP = 8;
+// The most chunks read across that a request keeps (8 MiB), beside the drive
+// it runs in a 128 MB isolate.
+const SPARE_MAX = 128;
 
 /** What a request read and from where: the Server-Timing header
  * (serverTiming) and the demand point (demand.ts) report it. */
@@ -27,6 +37,8 @@ export interface Stats {
   hits: number;
   misses: number;
   r2ms: number;
+  /** R2 range GETs of chunks: a run of missing chunks is one (chunks). */
+  r2reads: number;
   r2meta: number;
   r2metaMs: number;
   open: number;
@@ -35,12 +47,37 @@ export interface Stats {
 }
 
 /** A request as it is seen from code shared by every request: its stats, its
- * ctx, the cache writes a warm run waits for, and the ranges it has read. */
+ * ctx, the cache writes a warm run waits for, the ranges it has read, and
+ * the chunks its reads of this turn want (chunks). */
 export interface RequestStore {
   stats: Stats;
   ctx: ExecutionContext;
   pending?: Promise<unknown>[];
   ranges?: Map<string, Promise<Uint8Array>>;
+  wanted?: Map<string, Wanted>;
+  spare?: Map<string, Uint8Array>;
+}
+
+/** The chunks of one object that the reads of a request in one turn want,
+ * each with what to settle when it is read. */
+interface Wanted {
+  env: BucketEnv;
+  key: string;
+  meta: FileMeta;
+  chunks: Map<number, Deferred>;
+}
+
+/** A chunk's promise, with what settles it. */
+interface Deferred {
+  promise: Promise<Uint8Array>;
+  resolve: (bytes: Uint8Array) => void;
+  reject: (e: unknown) => void;
+}
+
+function deferred(): Deferred {
+  let resolve!: Deferred["resolve"], reject!: Deferred["reject"];
+  const promise = new Promise<Uint8Array>((yes, no) => ((resolve = yes), (reject = no)));
+  return { promise, resolve, reject };
 }
 
 /** An object's size and the version its chunks are cached under: its ETag,
@@ -74,7 +111,7 @@ export function newStats(): Stats {
   // r2meta: R2 heads and manifest reads, which come before any chunk.
   // open: milliseconds this request spent opening a dataset, 0 when the
   // isolate had it open already.
-  return { reads: 0, hits: 0, misses: 0, r2ms: 0, r2meta: 0, r2metaMs: 0, open: 0, answer: null, start: Date.now() };
+  return { reads: 0, hits: 0, misses: 0, r2ms: 0, r2reads: 0, r2meta: 0, r2metaMs: 0, open: 0, answer: null, start: Date.now() };
 }
 
 /** A promise `remember` keeps, and the request that made it. */
@@ -114,8 +151,8 @@ export function remember<K, T>(map: Map<K, Remembered<T>>, key: K, make: () => P
 
 // key -> remember's entry for a head, dropped HEAD_TTL_S after it was made.
 const heads = new Map<string, Remembered<FileMeta>>();
-// cache key -> { promise: Promise<bytes>, owner } for chunks being fetched
-// right now, so that reads of one request landing in one chunk at once
+// cache key -> { promise: Promise<bytes>, owner } for chunks being fetched,
+// held until their cache write lands, so that reads of one request landing in one chunk
 // (neighbouring payload blocks, a warm batch) cost one R2 read rather than
 // one each. Never shared with another request, for the reason `remember`
 // gives: a pending fetch belongs to the request that started it.
@@ -171,54 +208,177 @@ export function head(env: BucketEnv, key: string): Promise<FileMeta | null> {
   });
 }
 
-async function chunk(env: BucketEnv, key: string, meta: FileMeta, i: number): Promise<Uint8Array> {
-  const { stats } = current();
-  const cacheKey = `${CHUNK_ORIGIN}${encodeURIComponent(key)}/${meta.etag}/${i}`;
-  const cache = caches.default;
-
-  const cached = await cache.match(cacheKey);
-  if (cached) {
-    stats.hits += 1;
-    return new Uint8Array(await cached.arrayBuffer());
-  }
-
+/**
+ * Chunks `first` to `last` of the object, for one read of the request.
+ *
+ * What every read of the request asks for in one turn of the event loop is
+ * gathered, by object, and read together (readWanted): a search asks for
+ * all of a round's cells at once, as reads of a chunk or three each, and a
+ * cold drive across Japan's files asked for 223 chunks in 111 reads. Each
+ * chunk is looked for in the edge cache, and the ones missing are read from
+ * R2 in runs, one range GET each, so that a Worker's six connections are
+ * not a queue of single chunks.
+ */
+function chunks(env: BucketEnv, key: string, meta: FileMeta, first: number, last: number): Promise<Uint8Array[]> {
   const store = current();
-  const known = inflight.get(cacheKey);
-  const shared = known?.owner === store ? known.promise : null;
-  if (shared) {
-    // Another read of this request is fetching it: no R2 read of its own,
-    // so it counts with the hits.
+  let wanted = store.wanted;
+  if (!wanted) {
+    const turn = (wanted = store.wanted = new Map());
+    setTimeout(() => {
+      store.wanted = undefined;
+      for (const w of turn.values()) {
+        als.run(store, () => readWanted(store, w)).catch((e: unknown) => {
+          for (const c of w.chunks.values()) c.reject(e);
+        });
+      }
+    }, 0);
+  }
+  const id = `${key}@${meta.etag}`;
+  let file = wanted.get(id);
+  if (!file) wanted.set(id, (file = { env, key, meta, chunks: new Map() }));
+  const { chunks: mine } = file;
+  return Promise.all(
+    Array.from({ length: last - first + 1 }, (_, n) => {
+      const i = first + n;
+      const known = mine.get(i);
+      if (known) {
+        // Another read of this turn wants it too: no read of its own, so it
+        // counts with the hits.
+        store.stats.hits += 1;
+        return known.promise;
+      }
+      const entry = deferred();
+      mine.set(i, entry);
+      return entry.promise;
+    })
+  );
+}
+
+/**
+ * The chunks a request wants of an object in one turn: each from the edge
+ * cache, else from a fetch of this request that has it on the way, else
+ * from R2. Chunks missing from both are read in runs, one R2 range GET
+ * each, of up to RUN_MAX chunks, across up to GAP chunks nobody wants
+ * between two that are wanted: a round's cells lie near one another in the
+ * file but seldom side by side (the first round of a cold drive from 東京
+ * to 横浜 wanted 9 of drive.mokuji's chunks 424 to 445). The chunks wanted
+ * are cut out and cached under their own keys, as if each had been read
+ * alone; the ones between are kept for the request (fetchRun). Japan's drive
+ * file reads 3 MB after its first 256 KiB as it opens: one GET, not 43 in eight turns of six.
+ */
+async function readWanted(store: RequestStore, { env, key, meta, chunks: wanted }: Wanted): Promise<void> {
+  const { stats } = store;
+  const keyOf = (i: number) => `${CHUNK_ORIGIN}${encodeURIComponent(key)}/${meta.etag}/${i}`;
+  // A chunk an earlier turn of this request is fetching, or read across, is
+  // shared, with no R2 read of its own, and so counts with the hits: looked
+  // for before the cache and again after it, when more may be on the way.
+  const shared = (i: number) => {
+    const spare = store.spare?.get(keyOf(i));
+    const known = inflight.get(keyOf(i));
+    if (!spare && known?.owner !== store) return false;
     stats.hits += 1;
-    return shared;
+    if (spare) {
+      // Wanted now, so cached, as a chunk read for a read is.
+      store.spare!.delete(keyOf(i));
+      keep(put(keyOf(i), spare));
+      wanted.get(i)!.resolve(spare);
+    } else known!.promise.then(wanted.get(i)!.resolve, wanted.get(i)!.reject);
+    return true;
+  };
+  const missing: number[] = [];
+  await Promise.all(
+    [...wanted.keys()].map(async (i) => {
+      if (shared(i)) return;
+      const hit = await caches.default.match(keyOf(i));
+      if (!hit) return void missing.push(i);
+      stats.hits += 1;
+      wanted.get(i)!.resolve(new Uint8Array(await hit.arrayBuffer()));
+    })
+  );
+  const runs: number[][] = [];
+  for (const i of missing.sort((a, b) => a - b)) {
+    if (shared(i)) continue;
+    const run = runs[runs.length - 1];
+    if (run && i - run[run.length - 1] <= GAP + 1 && i - run[0] < RUN_MAX) run.push(i);
+    else runs.push([i]);
   }
-
-  stats.misses += 1;
-  const fetching = (async () => {
-    const offset = i * CHUNK;
-    const length = Math.min(CHUNK, meta.size - offset);
-    const t0 = Date.now();
-    const obj = await env.reearth_places.get(key, { range: { offset, length } });
-    if (!obj) throw new Error(`${key} disappeared from the bucket`);
-    if (obj.size !== meta.size) throw new Error(`${key} is ${obj.size} bytes, not the ${meta.size} it was opened at`);
-    const bytes = new Uint8Array(await obj.arrayBuffer());
-    stats.r2ms += Date.now() - t0;
-
-    const put = cache.put(
-      cacheKey,
-      new Response(bytes, {
-        headers: { "Content-Type": "application/octet-stream", "Cache-Control": IMMUTABLE },
-      })
-    );
-    keep(put);
-    return bytes;
-  })();
-  const entry = { promise: fetching, owner: store };
-  inflight.set(cacheKey, entry);
-  try {
-    return await fetching;
-  } finally {
-    if (inflight.get(cacheKey) === entry) inflight.delete(cacheKey);
+  for (const run of runs) {
+    stats.misses += run.length;
+    const fetching = fetchRun(env, key, meta, run, keyOf, (i) => wanted.has(i));
+    for (const i of run) {
+      const cacheKey = keyOf(i);
+      const entry = { promise: fetching.then((pieces) => pieces.get(i)!.bytes), owner: store };
+      inflight.set(cacheKey, entry);
+      entry.promise.then(wanted.get(i)!.resolve, wanted.get(i)!.reject);
+      // Shared until the cache has it, so that no later turn of this
+      // request fetches it again in between.
+      const done = () => {
+        if (inflight.get(cacheKey) === entry) inflight.delete(cacheKey);
+      };
+      fetching.then((pieces) => pieces.get(i)!.put).then(done, done);
+    }
   }
+}
+
+/** Chunks `run[0]` to the last of `run`, in one R2 range GET; of them, the
+ * ones in `run` put in the edge cache under their own keys: each one's
+ * bytes, and its put. */
+async function fetchRun(
+  env: BucketEnv,
+  key: string,
+  meta: FileMeta,
+  run: number[],
+  keyOf: (i: number) => string,
+  /** Chunks this turn asked for, found or fetched otherwise: no spares. */
+  had: (i: number) => boolean = () => false
+): Promise<Map<number, { bytes: Uint8Array; put: Promise<unknown> }>> {
+  const store = current();
+  const { stats } = store;
+  const offset = run[0] * CHUNK;
+  const length = Math.min((run[run.length - 1] + 1) * CHUNK, meta.size) - offset;
+  const t0 = Date.now();
+  const obj = await env.reearth_places.get(key, { range: { offset, length } });
+  if (!obj) throw new Error(`${key} disappeared from the bucket`);
+  if (obj.size !== meta.size) throw new Error(`${key} is ${obj.size} bytes, not the ${meta.size} it was opened at`);
+  const bytes = new Uint8Array(await obj.arrayBuffer());
+  stats.r2ms += Date.now() - t0;
+  stats.r2reads += 1;
+  if (bytes.length !== length) throw new Error(`${key} gave ${bytes.length} bytes at ${offset}, not the ${length} asked for`);
+  // The chunks read across, kept for a later turn of the request (an unpack
+  // round asks for the documents next to the last one's), and cached only
+  // if one asks for them (readWanted): a cache write each is a subrequest.
+  // Not the ones this turn found in the cache, and SPARE_MAX at most.
+  const spare = (store.spare ??= new Map());
+  for (let i = run[0], n = 0; i < run[run.length - 1]; i++) {
+    if (run[n] === i) {
+      n++;
+      continue;
+    }
+    if (had(i) || spare.size >= SPARE_MAX) continue;
+    // A copy, so that the rest of the GET's bytes are not kept for it.
+    spare.set(keyOf(i), bytes.slice(i * CHUNK - offset, (i + 1) * CHUNK - offset));
+  }
+  return new Map(
+    run.map((i) => {
+      const at = i * CHUNK - offset;
+      // A copy, so that the run's whole buffer is not kept for one chunk.
+      const piece = bytes.slice(at, Math.min(at + CHUNK, length));
+      const written = put(keyOf(i), piece);
+      keep(written);
+      return [i, { bytes: piece, put: written }];
+    })
+  );
+}
+
+/** A chunk into the edge cache, for as long as the edge keeps it: its key
+ * names one content. */
+function put(cacheKey: string, bytes: Uint8Array): Promise<void> {
+  return caches.default.put(
+    cacheKey,
+    new Response(bytes, {
+      headers: { "Content-Type": "application/octet-stream", "Cache-Control": IMMUTABLE },
+    })
+  );
 }
 
 /** Bytes [start, end] of the object, inclusive, assembled from cached chunks.
@@ -245,9 +405,7 @@ export async function readRange(env: BucketEnv, key: string, meta: FileMeta, sta
 async function assemble(env: BucketEnv, key: string, meta: FileMeta, start: number, end: number): Promise<Uint8Array> {
   const first = Math.floor(start / CHUNK);
   const last = Math.floor(end / CHUNK);
-  const parts = await Promise.all(
-    Array.from({ length: last - first + 1 }, (_, n) => chunk(env, key, meta, first + n))
-  );
+  const parts = await chunks(env, key, meta, first, last);
   current().stats.reads += 1;
 
   const out = new Uint8Array(end - start + 1);
@@ -288,7 +446,7 @@ export function serverTiming(stats: Stats): string {
     `chunk_hit;desc="${stats.hits}"`,
     `chunk_miss;desc="${stats.misses}"`,
     `reads;desc="${stats.reads}"`,
-    `r2;dur=${stats.r2ms}`,
+    `r2;desc="${stats.r2reads}";dur=${stats.r2ms}`,
     `r2_meta;desc="${stats.r2meta}";dur=${stats.r2metaMs}`,
     `open;dur=${stats.open}`,
     `total;dur=${Date.now() - stats.start}`,
