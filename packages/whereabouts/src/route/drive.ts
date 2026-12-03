@@ -46,8 +46,8 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { Heap, METRES_A_DEGREE, attrs, cellSize, guessLines, metres } from "./shared.ts";
-import type { FileSource, LonLat, ReadStats } from "./shared.ts";
+import { Groups, Heap, METRES_A_DEGREE, attrs, cellSize, guessLines, metres, packed } from "./shared.ts";
+import type { FileSource, LonLat, Numbers, ReadStats } from "./shared.ts";
 
 const rad = Math.PI / 180;
 
@@ -66,9 +66,30 @@ export interface RoadRoute {
 /** A cell of the drive file, as read, with what the search looks up in it. */
 export interface DriveCell {
   /** Vertices as [lon * 1e6, lat * 1e6, flags]. */
-  n: number[];
+  n: Numbers;
   /** Edges as [local from, to key, tenths of a second, decimetres, segment]. */
+  e: Numbers;
+  /** The documents of the eight cells around it at its level. */
+  r: number[];
+  /** How many vertices the cells before it have, at any level. */
+  g?: number;
+  level: number;
+  /** A vertex's edges, by their offsets in `e`. */
+  out: Groups;
+  ban: Map<number, Set<string>>;
+  multi: Map<number, number[][]>;
+  motor: Set<number>;
+  /** A vertex's keys at the other levels. */
+  up: Groups;
+}
+
+/** A cell of the drive file as its JSON has it; `n`, `e`, `r` and `g` are
+ * DriveCell's. Read into a DriveCell and dropped (DriveGraph.load). */
+interface DriveDoc {
+  n: number[];
   e: number[];
+  r: number[];
+  g?: number;
   /** Other levels' keys as [local, key]. */
   u: number[];
   /** Turns not to make as [local, from segment, to segment]. */
@@ -77,16 +98,6 @@ export interface DriveCell {
   m?: number[];
   /** Motorway edges, by their place in `e` (a place every 5 numbers). */
   h?: number[];
-  /** The documents of the eight cells around it at its level. */
-  r: number[];
-  /** How many vertices the cells before it have, at any level. */
-  g?: number;
-  level: number;
-  out: Map<number, number[]>;
-  ban: Map<number, Set<string>>;
-  multi: Map<number, number[][]>;
-  motor: Set<number>;
-  up: Map<number, number[]>;
 }
 
 /** An end snapped to the nearest vertex a car may start or end at. */
@@ -203,9 +214,10 @@ export interface DriveSearchOptions {
   detail?: boolean;
 }
 
-/** Where the line file is, and how to open it. */
+/** Where the line file is, and how to open it; or the line file opened
+ * already (a server keeps it open for every request's DriveGraph). */
 interface LinesSource {
-  source: FileSource | null | undefined;
+  source: FileSource | MokujiIndex | null | undefined;
   guessed?: boolean;
   options?: OpenOptions;
 }
@@ -275,7 +287,7 @@ export class DriveGraph implements RoundCounter {
   openLines(): Promise<MokujiIndex | null> {
     const { source, guessed, options } = this.linesSource;
     if (source === null || source === undefined) return Promise.resolve(null);
-    this.linesOpening ??= MokujiIndex.open(source, options).then(
+    this.linesOpening ??= (source instanceof MokujiIndex ? Promise.resolve(source) : MokujiIndex.open(source, options)).then(
       (lines) => {
         const a = attrs(lines);
         if (!a["drive-lines"] || a["geo-chunk"] === undefined) throw new Error("not a drive-lines file");
@@ -427,31 +439,33 @@ export class DriveGraph implements RoundCounter {
     this.rounds++;
     const texts = await this.index.payloadSpan(want);
     want.forEach((d, i) => {
-      const cell = JSON.parse(texts[i]) as DriveCell;
-      cell.level = this.levelOfDoc(d);
-      cell.out = new Map();
-      for (let j = 0; j < cell.e.length; j += 5) {
-        if (!cell.out.has(cell.e[j])) cell.out.set(cell.e[j], []);
-        cell.out.get(cell.e[j])!.push(j);
+      // The JSON's arrays are kept as typed arrays, and what is looked up by
+      // vertex as Groups: a cell takes a fraction of the heap its arrays did.
+      const doc = JSON.parse(texts[i]) as DriveDoc;
+      const { e, t, u } = doc;
+      const ban = new Map<number, Set<string>>(); // local → "from,to" of the turns not to make there
+      for (let j = 0; j < t.length; j += 3) {
+        if (!ban.has(t[j])) ban.set(t[j], new Set());
+        ban.get(t[j])!.add(`${t[j + 1]},${t[j + 2]}`);
       }
-      cell.ban = new Map(); // local → "from,to" of the turns not to make there
-      for (let j = 0; j < cell.t.length; j += 3) {
-        if (!cell.ban.has(cell.t[j])) cell.ban.set(cell.t[j], new Set());
-        cell.ban.get(cell.t[j])!.add(`${cell.t[j + 1]},${cell.t[j + 2]}`);
-      }
-      cell.multi = new Map(); // local → [rule, step, from, to, last] of the rules of more than one step there
-      const m = cell.m ?? [];
+      const multi = new Map<number, number[][]>(); // local → [rule, step, from, to, last] of the rules of more than one step there
+      const m = doc.m ?? [];
       for (let j = 0; j < m.length; j += 6) {
-        if (!cell.multi.has(m[j])) cell.multi.set(m[j], []);
-        cell.multi.get(m[j])!.push(m.slice(j + 1, j + 6));
+        if (!multi.has(m[j])) multi.set(m[j], []);
+        multi.get(m[j])!.push(m.slice(j + 1, j + 6));
       }
-      cell.motor = new Set((cell.h ?? []).map((x) => x * 5)); // offsets in e of the motorway edges
-      cell.up = new Map();
-      for (let j = 0; j < cell.u.length; j += 2) {
-        if (!cell.up.has(cell.u[j])) cell.up.set(cell.u[j], []);
-        cell.up.get(cell.u[j])!.push(cell.u[j + 1]);
-      }
-      this.cells.set(d, cell);
+      this.cells.set(d, {
+        n: packed(doc.n),
+        e: packed(e),
+        r: doc.r,
+        g: doc.g,
+        level: this.levelOfDoc(d),
+        out: new Groups(e.length / 5, (j) => e[j * 5], (j) => j * 5),
+        ban,
+        multi,
+        motor: new Set((doc.h ?? []).map((x) => x * 5)), // offsets in e of the motorway edges
+        up: new Groups(u.length / 2, (j) => u[j * 2], (j) => u[j * 2 + 1]),
+      });
     });
   }
 
@@ -592,9 +606,10 @@ export class DriveGraph implements RoundCounter {
       const moves: Move[] = [];
       // Other levels of this vertex, at no cost, keeping the segment it came by:
       // upward always, downward only near an end.
-      for (const k of cell.up.get(i) ?? []) moves.push({ next: k, cost: 0, seg, change: true, back, along });
+      const up = cell.up.get(i) ?? [];
+      for (const k of up) moves.push({ next: k, cost: 0, seg, change: true, back, along });
       if (near(p, cell.level)) {
-        const here = [key, ...(cell.up.get(i) ?? [])];
+        const here = [key, ...up];
         const edges: Move[] = [];
         for (const j of cell.out.get(i) ?? []) {
           if (!motorways && cell.motor.has(j)) continue;

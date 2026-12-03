@@ -90,3 +90,55 @@ export interface ReadStats {
   requests: number;
   bytes: number;
 }
+
+/** Numbers of a cell, as kept once read: an Int32Array when every one is an
+ * integer that fits in 32 bits, else a Float64Array, which holds any number
+ * of the JSON exactly. */
+export type Numbers = Int32Array | Float64Array;
+
+/** `values` as Numbers: the same numbers in the same order. */
+export function packed(values: ArrayLike<number>): Numbers {
+  for (let i = 0; i < values.length; i++) {
+    const x = values[i];
+    if (!Number.isInteger(x) || x < -0x80000000 || x > 0x7fffffff) return Float64Array.from(values);
+  }
+  return Int32Array.from(values);
+}
+
+/** Numbers grouped by a vertex's place in its cell, in the order given: what
+ * a Map from the place to an array held, in two typed arrays instead of an
+ * array a vertex. `get` gives a vertex's numbers, or undefined when it has
+ * none, as the Map did. */
+export class Groups {
+  /** Where each place's numbers start in `values`; the next place's start ends them. */
+  private starts: Int32Array;
+  private values: Numbers;
+
+  /** `valueOf(i)` grouped by `keyOf(i)`, a place (a non-negative integer), for i below `count`. */
+  constructor(count: number, keyOf: (i: number) => number, valueOf: (i: number) => number) {
+    let max = -1;
+    for (let i = 0; i < count; i++) {
+      const k = keyOf(i);
+      if (!(Number.isInteger(k) && k >= 0)) throw new Error(`not a vertex of the cell: ${k}`);
+      max = Math.max(max, k);
+    }
+    const starts = new Int32Array(max + 2);
+    for (let i = 0; i < count; i++) starts[keyOf(i) + 1]++;
+    for (let k = 1; k < starts.length; k++) starts[k] += starts[k - 1];
+    const at = starts.slice(0, max + 1);
+    const values: number[] = new Array(count);
+    for (let i = 0; i < count; i++) values[at[keyOf(i)]++] = valueOf(i);
+    this.starts = starts;
+    this.values = packed(values);
+  }
+
+  get(place: number): number[] | undefined {
+    if (!(place >= 0 && place + 1 < this.starts.length)) return undefined;
+    const a = this.starts[place], b = this.starts[place + 1];
+    if (a === b) return undefined;
+    // A small array, which costs the search less than a view of `values`.
+    const out = new Array<number>(b - a);
+    for (let i = a; i < b; i++) out[i - a] = this.values[i];
+    return out;
+  }
+}

@@ -35,7 +35,8 @@ export default defineConfig({
           // east.mokuji as the mokuji CLI wrote it before 0.1.0 (MOKUJIv0),
           // as files in production were until they are rebuilt.
           FIXTURE_LEGACY_EAST: `${fixtures}legacy/east.mokuji`,
-          // The routing files (route/build.sh), read by test/route.test.ts.
+          // The routing files (route/build.sh), read by test/route.test.ts,
+          // and through the Worker by test/route-api.test.ts.
           FIXTURE_DRIVE: `${fixtures}route/drive.mokuji`,
           FIXTURE_DRIVE_LINES: `${fixtures}route/drive-lines.mokuji`,
           FIXTURE_DRIVE_CH: `${fixtures}route/drive-ch.mokuji`,
@@ -48,12 +49,22 @@ export default defineConfig({
           FIXTURE_OTHER_DRIVE_LINES: `${fixtures}route/other/drive-lines.mokuji`,
           FIXTURE_OTHER_WALK_LINES: `${fixtures}route/other/walk-lines.mokuji`,
         },
+        // The route Worker is not run here: the tests run it in their own
+        // isolate as the ROUTE binding (test/route-files.ts routeService).
+        // This stands in for wrangler.jsonc's binding, which names a Worker
+        // the tests do not start.
+        serviceBindings: {
+          ROUTE: () => new Response(JSON.stringify({ error: "the route Worker does not run in the tests" }), { status: 503 }),
+        },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",
           JP_POIS_MANIFEST: "fixtures/pois/manifest.json",
           JP_POSTAL_MANIFEST: "fixtures/jp/postal.manifest.json",
           JP_ADDRESS_MANIFEST: "fixtures/jp/address.manifest.json",
           JP_REVERSE_MANIFEST: "fixtures/jp/reverse.manifest.json",
+          // The routing manifests test/route-files.ts writes over route/'s files.
+          ROUTE_DRIVE_MANIFEST: "fixtures/route/jp-drive-latest.json",
+          ROUTE_WALK_MANIFEST: "fixtures/route/jp-walk-latest.json",
           WARM_SECRET: "test-secret",
         },
       },

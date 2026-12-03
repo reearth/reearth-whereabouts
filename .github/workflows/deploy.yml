@@ -52,6 +52,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The route Worker (route/wrangler.jsonc) first, then the Worker, whose
+      # ROUTE service binding names it (package.json `deploy`).
       - name: Deploy
         run: pnpm run deploy
         env:

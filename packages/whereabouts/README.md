@@ -21,8 +21,10 @@ to the files is in the [README](../../README.md#the-files-from-a-browser).
 ## Routes
 
 `@reearth/whereabouts/route` finds walks and drives in Japan from the
-routing files, read cell by cell as the search reaches them. The files are
-not published yet, and are built by the routing prototypes' scripts
+routing files, read cell by cell as the search reaches them. The Worker's
+`/v1/jp-route` is this, over the files uploaded under `routing/`
+(docs/operations.md, "Routing files"). The files are built by the routing
+prototypes' scripts
 (`proto/drive-route` and `proto/walk-route` on the branch `proto/rail-route`,
 until they move into `pipeline/`). The searches are the prototypes', ported
 to TypeScript with the same results; the prototypes' READMEs say how the
@@ -195,7 +197,12 @@ pavements, and cross wherever ways meet.
 
 A Drive or Walk keeps every cell it reads, so later routes near earlier ones
 read less, and its memory grows with the area it has covered: open a new
-one to start afresh. Legs searched at once share one reader, and `stats`
+one to start afresh. A server that keeps the files open opens them once
+(MokujiIndex.open, DriveCH.openFile) and searches each request with
+`driveOver({ drive, lines, hierarchies })` or `walkOver({ walk, lines })`, a
+Drive or Walk of its own over them that has read nothing, as the Worker
+does: what a search reads is freed with it, and requests at once share no
+search (the files' own byte counts, in `stats`, are still shared). Legs searched at once share one reader, and `stats`
 counts the rounds of every leg.
 
 ### Tests

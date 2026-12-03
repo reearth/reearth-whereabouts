@@ -28,8 +28,8 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { Heap, attrs, cellSize, guessLines, metres } from "./shared.ts";
-import type { FileSource, LonLat, ReadStats } from "./shared.ts";
+import { Groups, Heap, attrs, cellSize, guessLines, metres, packed } from "./shared.ts";
+import type { FileSource, LonLat, Numbers, ReadStats } from "./shared.ts";
 
 /** Bits of an edge's flags. */
 export const STEPS = 1, NO_WHEELCHAIR = 2, INDOOR = 4;
@@ -39,12 +39,13 @@ export interface WalkCell {
   /** The cell, 5 or 6 characters. */
   g: string;
   /** Vertices as [lon * 1e6, lat * 1e6, snap bits]. */
-  n: number[];
+  n: Numbers;
   /** Edges as [local from, to key, decimetres, flags]. */
-  e: number[];
+  e: Numbers;
   /** The documents of the cells around it that have paths. */
   r: number[];
-  adj: Map<number, number[]>;
+  /** A vertex's edges, by their offsets in `e`. */
+  adj: Groups;
 }
 
 /** A cell's line document: an item for each of its edges, and the names. */
@@ -108,8 +109,10 @@ export interface WalkGraphOpenOptions extends OpenOptions {
   lines?: FileSource | null;
 }
 
+/** Where the line file is, and how to open it; or the line file opened
+ * already (a server keeps it open for every request's WalkGraph). */
 interface LineSource {
-  source: FileSource | null | undefined;
+  source: FileSource | MokujiIndex | null | undefined;
   guessed?: boolean;
   options?: OpenOptions;
 }
@@ -161,7 +164,7 @@ export class WalkGraph {
   openLines(): Promise<MokujiIndex | null> {
     const { source, guessed, options } = this.lineSource;
     if (source === null || source === undefined) return Promise.resolve(null);
-    this.lineOpening ??= MokujiIndex.open(source, options).then(
+    this.lineOpening ??= (source instanceof MokujiIndex ? Promise.resolve(source) : MokujiIndex.open(source, options)).then(
       (ix) => {
         if (!attrs(ix)["walk-lines"]) throw new Error("not a walk-lines file");
         if (!this.index.digest || !ix.boundTo(this.index)) throw new Error("this line file was not built against this walk file: build them again together");
@@ -228,14 +231,9 @@ export class WalkGraph {
       for (const d of want) this.pending!.delete(d);
     }
     want.forEach((d, i) => {
-      const cell = JSON.parse(texts[i]) as WalkCell;
-      const adj = new Map<number, number[]>();
-      for (let j = 0; j < cell.e.length; j += 4) {
-        if (!adj.has(cell.e[j])) adj.set(cell.e[j], []);
-        adj.get(cell.e[j])!.push(j);
-      }
-      cell.adj = adj;
-      this.cells.set(d, cell);
+      // Kept as typed arrays and Groups, as DriveGraph keeps its cells.
+      const { g, n, e, r } = JSON.parse(texts[i]) as Omit<WalkCell, "n" | "e" | "adj"> & { n: number[]; e: number[] };
+      this.cells.set(d, { g, n: packed(n), e: packed(e), r, adj: new Groups(e.length / 4, (j) => e[j * 4], (j) => j * 4) });
     });
   }
 

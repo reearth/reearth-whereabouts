@@ -7,8 +7,9 @@ rclone.conf
 # Downloads, normalized records and builds; never in git (docs/datasets.md).
 work/
 build/
-# wrangler deploy --dry-run --outdir dist
+# wrangler deploy --dry-run --outdir dist (and dist-route, the route Worker)
 dist/
+dist-route/
 __pycache__/
 
 # Agent worktrees

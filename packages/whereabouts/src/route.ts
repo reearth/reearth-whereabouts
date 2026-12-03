@@ -20,7 +20,7 @@
 // returned is a Produced Work of the database, and has to say so where its
 // users see it (see the package's README).
 
-import type { OpenOptions } from "mokuji";
+import type { MokujiIndex, OpenOptions } from "mokuji";
 import { DriveCH } from "./route/drive-ch.ts";
 import { DriveGraph } from "./route/drive.ts";
 import type { DriveResult, Junction, RoadRoute } from "./route/drive.ts";
@@ -339,6 +339,25 @@ export async function openDrive(source: FileSource, { lines, hierarchies = [], .
   return new Drive(graph, files.map((ch) => new DriveCH(new DriveGraph(graph.index, graph.linesSource), ch)));
 }
 
+/** A drive file, its line file and its hierarchies, opened already: the
+ * drive file by MokujiIndex.open with `residentDictionary`, a hierarchy by
+ * DriveCH.openFile, the line file by MokujiIndex.open. */
+export interface OpenedDrive {
+  drive: MokujiIndex;
+  lines?: MokujiIndex | null;
+  hierarchies?: MokujiIndex[];
+}
+
+/** A Drive over files opened already, which has read nothing yet: a server
+ * keeps the files open for every request and searches each with a Drive of
+ * its own, so that the cells one drive reads are freed when it ends, and
+ * requests at once share no search. The line file and the hierarchies are
+ * checked as openDrive checks them. */
+export function driveOver({ drive, lines = null, hierarchies = [] }: OpenedDrive): Drive {
+  const graph = new DriveGraph(drive, { source: lines });
+  return new Drive(graph, hierarchies.map((file) => new DriveCH(new DriveGraph(drive, { source: lines }), file)));
+}
+
 /** The longest walk offered, in a straight line (TOWARD-RELEASE, Decided 6). */
 export const MAX_WALK_KM = 20;
 
@@ -429,6 +448,13 @@ function walkLeg(r: WalkResult, detail: boolean): LegPart {
     return { geometry: line, steps, junctions: [], detail, metres: r.metres!, snapped };
   }
   return { geometry: line, steps: stepsOfLine(line, 0), junctions: [], detail: false, metres: r.metres!, snapped };
+}
+
+/** A Walk over a walk file and its line file opened already (MokujiIndex.open,
+ * the walk file with `residentDictionary`), which has read nothing: as
+ * driveOver, for a server. */
+export function walkOver({ walk, lines = null }: { walk: MokujiIndex; lines?: MokujiIndex | null }): Walk {
+  return new Walk(new WalkGraph(walk, { source: lines }));
 }
 
 /** Opens a walk file (walk.mokuji) from a URL, a Blob or a mokuji Source.

@@ -35,8 +35,8 @@ import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
 import { DriveGraph, onward } from "./drive.ts";
 import type { DriveCell, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveSearchOptions, DriveStats, RoundCounter, Snap, State } from "./drive.ts";
-import { Heap, METRES_A_DEGREE, attrs, metres } from "./shared.ts";
-import type { FileSource, LonLat } from "./shared.ts";
+import { Groups, Heap, METRES_A_DEGREE, attrs, metres, packed } from "./shared.ts";
+import type { FileSource, LonLat, Numbers } from "./shared.ts";
 
 const rad = Math.PI / 180;
 
@@ -51,20 +51,32 @@ const W = 10;
 
 /** A cell of the hierarchy, as read, with what the search looks up in it. */
 export interface CHCell {
+  k: Numbers;
+  p: Numbers;
+  w: number;
+  e: Numbers;
+  doc: number;
+  local: Map<number, number>;
+  /** A vertex's edges up and across the core, by their offsets in `e`. */
+  out: Groups;
+  /** A vertex's edges down into it, by their offsets in `e`. */
+  into: Groups;
+  /** A vertex's keys at the drive file's other levels. */
+  up: Groups;
+  ban: Map<number, Set<string>>;
+  multi: Map<number, number[][]>;
+}
+
+/** A hierarchy cell as its JSON has it; `k`, `p`, `w` and `e` are CHCell's.
+ * Read into a CHCell and dropped (DriveCH.loadCH). */
+interface CHDoc {
   k: number[];
   p: number[];
   w: number;
-  u: number[];
   e: number[];
+  u: number[];
   t: number[];
   m: number[];
-  doc: number;
-  local: Map<number, number>;
-  out: Map<number, number[]>;
-  into: Map<number, number[]>;
-  up: Map<number, number[]>;
-  ban: Map<number, Set<string>>;
-  multi: Map<number, number[][]>;
 }
 
 /** What a search needs of a vertex: from its drive cell if read, else from the hierarchy. */
@@ -150,34 +162,44 @@ export class DriveCH implements RoundCounter {
     if (!want.length) return;
     const texts = await this.ch.payloadSpan(want);
     want.forEach((d, i) => {
-      const c = JSON.parse(texts[i]) as CHCell;
-      c.local = new Map(c.k.map((k, j) => [k, j]));
-      for (const k of c.k) this.keyDoc.set(k, d);
-      c.doc = d;
-      c.out = new Map(); // vertex → offsets of its edges up and across the core
-      c.into = new Map(); // vertex → offsets of the edges down into it
-      for (let o = 0; o < c.e.length; o += W) {
-        const m = c.e[o + 1] === 1 ? c.into : c.out;
-        if (!m.has(c.e[o])) m.set(c.e[o], []);
-        m.get(c.e[o])!.push(o);
-        this.keyDoc.set(c.e[o + 2], c.e[o + 9]);
+      // Kept as typed arrays and Groups, as DriveGraph keeps its cells.
+      const { k, p, w, e, u, t, m } = JSON.parse(texts[i]) as CHDoc;
+      const local = new Map<number, number>();
+      k.forEach((key, j) => {
+        local.set(key, j);
+        this.keyDoc.set(key, d);
+      });
+      const edges = e.length / W;
+      const ofKind = (kind: "out" | "into") => {
+        const mine = (j: number) => (e[j * W + 1] === 1) === (kind === "into");
+        const offsets: number[] = [];
+        for (let j = 0; j < edges; j++) if (mine(j)) offsets.push(j * W);
+        return new Groups(offsets.length, (x) => e[offsets[x]], (x) => offsets[x]);
+      };
+      for (let o = 0; o < e.length; o += W) this.keyDoc.set(e[o + 2], e[o + 9]);
+      const ban = new Map<number, Set<string>>();
+      for (let j = 0; j < t.length; j += 3) {
+        if (!ban.has(t[j])) ban.set(t[j], new Set());
+        ban.get(t[j])!.add(`${t[j + 1]},${t[j + 2]}`);
       }
-      c.up = new Map(); // vertex → its keys at the drive file's other levels
-      for (let j = 0; j < c.u.length; j += 2) {
-        if (!c.up.has(c.u[j])) c.up.set(c.u[j], []);
-        c.up.get(c.u[j])!.push(c.u[j + 1]);
+      const multi = new Map<number, number[][]>();
+      for (let j = 0; j < m.length; j += 6) {
+        if (!multi.has(m[j])) multi.set(m[j], []);
+        multi.get(m[j])!.push(m.slice(j + 1, j + 6));
       }
-      c.ban = new Map();
-      for (let j = 0; j < c.t.length; j += 3) {
-        if (!c.ban.has(c.t[j])) c.ban.set(c.t[j], new Set());
-        c.ban.get(c.t[j])!.add(`${c.t[j + 1]},${c.t[j + 2]}`);
-      }
-      c.multi = new Map();
-      for (let j = 0; j < c.m.length; j += 6) {
-        if (!c.multi.has(c.m[j])) c.multi.set(c.m[j], []);
-        c.multi.get(c.m[j])!.push(c.m.slice(j + 1, j + 6));
-      }
-      this.chCells.set(d, c);
+      this.chCells.set(d, {
+        k: packed(k),
+        p: packed(p),
+        w,
+        e: packed(e),
+        doc: d,
+        local,
+        out: ofKind("out"), // vertex → offsets of its edges up and across the core
+        into: ofKind("into"), // vertex → offsets of the edges down into it
+        up: new Groups(u.length / 2, (j) => u[j * 2], (j) => u[j * 2 + 1]), // vertex → its keys at the drive file's other levels
+        ban,
+        multi,
+      });
     });
   }
 
