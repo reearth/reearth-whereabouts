@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check sources/ and indexes/ against schema/ and the license policy
+"""Check sources/, indexes/ and pipeline/routing.json against schema/ and the license policy
 (docs/datasets.md). What CI runs; needs nothing beyond Python 3.
 
     python3 scripts/validate.py              everything but the network
@@ -122,8 +122,11 @@ def main():
         # A postal or address source writes a corpus for pipeline/jp.py
         # (corpus.py) rather than records, and has no sample of them.
         corpus = set(source.get("kind", [])) <= {"postal", "address", "boundary"}
+        # A road or path network is read whole by the routing build
+        # (pipeline/routing.py), which writes no records of it.
+        network = source.get("kind") == ["network"]
         script = "covering.py" if source.get("kind") == ["boundary"] else "corpus.py" if corpus else "normalize.py"
-        for required in ("README.md", "fetch.py", script):
+        for required in ("README.md", "fetch.py") + (() if network else (script,)):
             if not (folder / required).is_file():
                 problems.append(f"{where}: {required} is missing")
         pdf = folder / "LICENSE.pdf"
@@ -132,7 +135,7 @@ def main():
         sample = folder / "sample.ndjson"
         # A source of names alone (kind names) writes records with no
         # place, under the ids of the source it names, and has no sample.
-        if corpus or source.get("kind") == ["names"]:
+        if corpus or network or source.get("kind") == ["names"]:
             pass
         elif not sample.is_file():
             problems.append(f"{where}: sample.ndjson is missing")
@@ -186,6 +189,25 @@ def main():
         for f in index.get("facilities", []):
             if f not in index.get("sources", []):
                 problems.append(f"{where}: facilities {f} is not one of its sources")
+
+    # The routing files (pipeline/routing.json) by the same family rule.
+    routing = load(ROOT / "pipeline" / "routing.json")
+    for kind, d in routing.items():
+        where = f"pipeline/routing.json {kind}"
+        allowed = families.get(d.get("license_family"), [])
+        if not allowed:
+            problems.append(f"{where}: no license family {d.get('license_family')!r}")
+        for s in d.get("sources", []):
+            if s not in sources:
+                problems.append(f"{where}: no source {s}")
+                continue
+            licensed = [(s, sources[s]["license"])]
+            licensed += [(f"{s} dataset {x['dataset']}", x["license"]) for x in sources[s].get("datasets", [])]
+            for what, lic in licensed:
+                if lic not in allowed:
+                    problems.append(f"{where}: {what} is {lic}, outside the {d.get('license_family')} family")
+        if d.get("watch") not in d.get("sources", []):
+            problems.append(f"{where}: watch {d.get('watch')} is not one of its sources")
 
     if args.check_urls:
         for s in sources.values():

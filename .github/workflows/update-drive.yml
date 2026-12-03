@@ -1,0 +1,276 @@
+name: Update the drive files
+
+# Builds the drive files for all of Japan from Overture's latest release
+# (sources/overture-transportation) and OSM's junction names
+# (sources/osm-japan), and uploads them to routing/<date>/drive/ in the
+# bucket, when Overture has released since the last upload or the code that
+# builds them has changed (scripts/publish.py routing-drive --changed). By
+# hand with `force` to build anyway. Nothing serves the files yet: no
+# manifest the Worker reads names them, and /v1/datasets does not list them
+# (docs/operations.md, "Routing files").
+#
+# The steps and their order are the trial's (proto/TOWARD-RELEASE.md,
+# Building; run 46939889793), which fitted GitHub's runner (4 CPUs, 16 GB)
+# with the room made below: the drive file in one job, each of its four
+# hierarchies in a job of its own, one heavy step at a time in each.
+#
+# Nothing is uploaded unless every drive of pipeline/routing.json passes
+# pipeline/routing.py's gate, on the drive file and on each hierarchy. A
+# failure opens an issue.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build and upload even if nothing changed
+        type: boolean
+        default: false
+
+concurrency:
+  group: update-drive
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # As in work/venv when the prototypes were measured.
+  PY_PACKAGES: duckdb==2.0.1 osmium==4.3.2 numpy==2.5.5
+
+jobs:
+  changed:
+    name: Anything new?
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The R2 keys (Object Read & Write on reearth-places alone), as for the
+    # other updates: --changed reads routing/drive-latest.json.
+    environment: production
+    env:
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    outputs:
+      build: ${{ steps.changed.outputs.build }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # rclone's own build, pinned, as in update-jp-pois.yml.
+      - name: Install rclone
+        run: |
+          set -eu
+          v=v1.76.0
+          curl -fsSLo /tmp/rclone.zip "https://downloads.rclone.org/$v/rclone-$v-linux-amd64.zip"
+          echo "b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7  /tmp/rclone.zip" | sha256sum -c -
+          unzip -q -j /tmp/rclone.zip "rclone-$v-linux-amd64/rclone" -d /tmp/rclone
+          sudo install -m 755 /tmp/rclone/rclone /usr/local/bin/rclone
+          rclone version
+      - name: Anything new?
+        id: changed
+        run: |
+          # 0: something changed; 3: nothing has; anything else fails the job
+          # rather than reading as nothing new, unless `force` builds anyway.
+          rc=0; python3 scripts/publish.py routing-drive --changed || rc=$?
+          if [ "$rc" = 0 ] || [ "${{ inputs.force }}" = "true" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" = 3 ]; then
+            echo "Nothing changed since the last upload."
+          else
+            exit "$rc"
+          fi
+
+  drive:
+    name: Drive file
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    # The trial's fetch took 7 min on the runner, the OSM extract about 40;
+    # the limit is 6 h.
+    timeout-minutes: 350
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2
+        with:
+          egress-policy: audit
+      # prepare.py peaked at 6.9 GB on the runner, and fetch.py at 14.8 GB
+      # before DuckDB was held to 4 GB.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          nproc && df -h / && free -m
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: python -m pip install $PY_PACKAGES
+      # Every source of the drive files under ODbL, as the files say they are.
+      - name: Licenses
+        run: python3 pipeline/routing.py licenses drive
+      - name: Fetch Overture's roads
+        run: /usr/bin/time -v python -I sources/overture-transportation/fetch.py --out work/drive
+      # OSM's junction names, joined to Overture's connectors in prepare.py.
+      # The trial went on without them if the download failed; here the
+      # build stops, so that no upload lacks them.
+      - name: Junction names
+        run: |
+          set -eu
+          /usr/bin/time -v python -I sources/osm-japan/fetch.py --out work/osm
+          /usr/bin/time -v python -I proto/drive-route/junctions.py work/osm/japan-latest.osm.pbf work/drive
+          cp work/osm/fetch.lock.json work/drive/osm-japan.fetch.lock.json
+      - name: Prepare
+        run: /usr/bin/time -v python -I proto/drive-route/prepare.py work/drive
+      - name: Build
+        run: /usr/bin/time -v node --max-old-space-size=12288 proto/drive-route/build.ts work/drive work/drive/drive.mokuji
+      # The samples of pipeline/routing.json, by motorway and off them, with
+      # the levels (no hierarchy): the gate for this file, and what each
+      # hierarchy's drives are held to.
+      - name: Gate
+        run: |
+          set -eu -o pipefail
+          python3 pipeline/routing.py samples drive > work/drive/samples.json
+          node --max-old-space-size=8192 proto/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json > work/drive/drives.json
+          python3 pipeline/routing.py gate drive work/drive/drives.json
+          node --max-old-space-size=8192 proto/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json --no-motorways > work/drive/drives-local.json
+          python3 pipeline/routing.py gate drive work/drive/drives-local.json --no-motorways
+      - run: df -h / && ls -l work/drive
+      # What ch.ts reads, not the parquet; and what the upload needs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drive
+          path: |
+            work/drive/drive.mokuji
+            work/drive/drive-lines.mokuji
+            work/drive/nodes.tsv
+            work/drive/edges.tsv
+            work/drive/keys.tsv
+            work/drive/turns.tsv
+            work/drive/multiturns.tsv
+            work/drive/samples.json
+            work/drive/drives.json
+            work/drive/drives-local.json
+            work/drive/fetch.lock.json
+            work/drive/osm-japan.fetch.lock.json
+          if-no-files-found: error
+          retention-days: 1
+
+  hierarchy:
+    name: Hierarchy ${{ matrix.out }}
+    needs: drive
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Over level 0 a hierarchy finds the levels' drive every time
+          # (--same); over levels 0 and 1 it may be quicker.
+          - { out: drive-ch.mokuji, args: "", against: drives.json, gate: "", same: "--same" }
+          - { out: drive-ch-local.mokuji, args: "--no-motorways", against: drives-local.json, gate: "--no-motorways", same: "--same" }
+          - { out: drive-ch2.mokuji, args: "20000 --levels=2", against: drives.json, gate: "", same: "" }
+          - { out: drive-ch2-local.mokuji, args: "20000 --levels=2 --no-motorways", against: drives-local.json, gate: "--no-motorways", same: "" }
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2
+        with:
+          egress-policy: audit
+      # ch.ts over levels 0 and 1 peaked at 8.1 GB on the runner.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a
+          sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          nproc && df -h / && free -m
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drive
+          path: work/drive
+      - name: Contract
+        run: /usr/bin/time -v node --max-old-space-size=12288 proto/drive-route/ch.ts work/drive work/drive/drive.mokuji work/drive/${{ matrix.out }} ${{ matrix.args }}
+      # The same drives with the hierarchy: each found, sane, and no slower
+      # than the levels' drive in the drive job.
+      - name: Gate
+        run: |
+          set -eu -o pipefail
+          node --max-old-space-size=8192 proto/drive-route/cli-ch.ts work/drive/drive.mokuji work/drive/${{ matrix.out }} --only=ch --delay=0 --json \
+            --samples=work/drive/samples.json ${{ matrix.gate }} > work/drive/ch.json
+          python3 pipeline/routing.py gate drive work/drive/ch.json --against work/drive/${{ matrix.against }} ${{ matrix.gate }} ${{ matrix.same }}
+      - run: ls -l work/drive/${{ matrix.out }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.out }}
+          path: work/drive/${{ matrix.out }}
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    name: Upload
+    needs: hierarchy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    env:
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install rclone
+        run: |
+          set -eu
+          v=v1.76.0
+          curl -fsSLo /tmp/rclone.zip "https://downloads.rclone.org/$v/rclone-$v-linux-amd64.zip"
+          echo "b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7  /tmp/rclone.zip" | sha256sum -c -
+          unzip -q -j /tmp/rclone.zip "rclone-$v-linux-amd64/rclone" -d /tmp/rclone
+          sudo install -m 755 /tmp/rclone/rclone /usr/local/bin/rclone
+          rclone version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drive
+          path: work/drive
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: drive-ch*.mokuji
+          merge-multiple: true
+          path: work/drive
+      # manifest.json, sources.lock.json and attribution.json beside the files.
+      - name: Assemble
+        run: python3 pipeline/routing.py assemble drive work/drive --lock work/drive/fetch.lock.json --lock work/drive/osm-japan.fetch.lock.json
+      - name: Upload
+        run: python3 scripts/publish.py routing-drive --build work/drive --label "$(date -u +%F)"
+
+  issue:
+    name: Open an issue
+    needs: [changed, drive, hierarchy, upload]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@e14015d583714f6e62063499dc959a02595150a1 # v2
+        with:
+          egress-policy: audit
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" --title "Update the drive files failed ($(date -u +%F))" \
+            --body "The drive files' update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is uploaded before every gate passes."

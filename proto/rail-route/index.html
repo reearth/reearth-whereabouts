@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>鉄道経路の試作 — Re:Earth Whereabouts</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <script type="importmap">{ "imports": { "mokuji": "/mokuji/index.js" } }</script>
+    <style>
+      :root { color-scheme: light dark; --fg: #1d2421; --muted: #5d6b65; --line: #d5ddd9; --bg: #fbfcfb; --panel: #fff; --accent: #0d7a68; }
+      @media (prefers-color-scheme: dark) { :root { --fg: #e6ece9; --muted: #9aa8a2; --line: #34403b; --bg: #141917; --panel: #1b2220; --accent: #4cc2a9; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 15px/1.6 system-ui, "Hiragino Sans", sans-serif; color: var(--fg); background: var(--bg); display: grid; grid-template-columns: minmax(320px, 420px) 1fr; height: 100vh; }
+      aside { overflow: auto; padding: 20px; border-right: 1px solid var(--line); background: var(--panel); }
+      h1 { font-size: 17px; margin: 0 0 4px; }
+      .lead { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+      label { display: block; font-size: 13px; color: var(--muted); margin-top: 10px; }
+      .field { position: relative; }
+      input, select, button { font: inherit; color: inherit; }
+      input[type="search"], select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+      .picked { font-size: 12px; color: var(--muted); min-height: 1.4em; }
+      ul.suggest { position: absolute; z-index: 2; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px #0002; }
+      ul.suggest:empty { display: none; }
+      ul.suggest li { padding: 6px 10px; cursor: pointer; }
+      ul.suggest li[aria-selected="true"], ul.suggest li:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+      ul.suggest small { display: block; color: var(--muted); font-size: 12px; }
+      .row { display: flex; gap: 8px; margin-top: 14px; }
+      .row > * { flex: 1; }
+      button { padding: 9px 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+      button:disabled { opacity: .5; cursor: default; }
+      #result { margin-top: 18px; }
+      .summary { font-size: 20px; font-weight: 700; }
+      .summary small { font-size: 13px; font-weight: 400; color: var(--muted); }
+      ol.legs { list-style: none; padding: 0; margin: 12px 0; }
+      ol.legs li { border-left: 4px solid var(--c, var(--accent)); padding: 4px 0 8px 12px; }
+      ol.legs li.walk { border-left-style: dotted; --c: var(--muted); }
+      ol.legs .st { font-weight: 600; }
+      ol.legs .meta { font-size: 13px; color: var(--muted); }
+      .cost { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+      .note { font-size: 12px; color: var(--muted); margin-top: 18px; }
+      #map { height: 100vh; }
+      @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: auto 50vh; height: auto; } #map { height: 50vh; } aside { border-right: 0; } }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>鉄道経路の試作</h1>
+      <p class="lead">国土数値情報の鉄道データから作った駅のつながりを、mokuji ファイルとしてブラウザで読み、経路を探します。駅は Whereabouts の <code>/v1/jp-pois</code> で探します。</p>
+
+      <label for="from">出発駅</label>
+      <div class="field"><input id="from" type="search" placeholder="新宿" autocomplete="off" /><ul class="suggest" id="from-list"></ul></div>
+      <div class="picked" id="from-picked"></div>
+
+      <label for="to">到着駅</label>
+      <div class="field"><input id="to" type="search" placeholder="浅草" autocomplete="off" /><ul class="suggest" id="to-list"></ul></div>
+      <div class="picked" id="to-picked"></div>
+
+      <div class="row">
+        <div>
+          <label for="mode">優先すること</label>
+          <select id="mode"><option value="8">早さ</option><option value="30">乗り換えの少なさ</option></select>
+        </div>
+        <div>
+          <label for="read">ファイルの読み方</label>
+          <select id="read"><option value="blob">全体を1回で取る</option><option value="range">range request で少しずつ</option></select>
+        </div>
+      </div>
+      <div class="row"><button id="go" disabled>経路を探す</button></div>
+
+      <div id="result"></div>
+
+      <p class="note">所要時間は時刻表のない目安です。路線の種類ごとの平均速度（新幹線 200 km/h、在来線 50 km/h、地下鉄 33 km/h、路面電車 15 km/h など）と、1駅ごとに停車の 0.5 分、乗り換えに 8 分（乗り換えの少なさを優先すると 30 分）、500 m 以内の別の駅へは徒歩で計算しています。快速や特急、直通運転は区別していません。</p>
+      <p class="note" id="credit"></p>
+    </aside>
+    <div id="map"></div>
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script type="module" src="/page.js"></script>
+  </body>
+</html>

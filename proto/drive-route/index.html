@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>車の経路の試作 — Re:Earth Whereabouts</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <script type="importmap">{ "imports": { "mokuji": "/mokuji/index.js" } }</script>
+    <style>
+      :root { color-scheme: light dark; --fg: #1d2421; --muted: #5d6b65; --line: #d5ddd9; --bg: #fbfcfb; --panel: #fff; --accent: #0d7a68; }
+      @media (prefers-color-scheme: dark) { :root { --fg: #e6ece9; --muted: #9aa8a2; --line: #34403b; --bg: #141917; --panel: #1b2220; --accent: #4cc2a9; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 15px/1.6 system-ui, "Hiragino Sans", sans-serif; color: var(--fg); background: var(--bg); display: grid; grid-template-columns: minmax(300px, 380px) 1fr; height: 100vh; }
+      aside { overflow: auto; padding: 20px; border-right: 1px solid var(--line); background: var(--panel); }
+      h1 { font-size: 17px; margin: 0 0 4px; }
+      .lead, .note { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+      .ends { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 14px; margin-bottom: 12px; }
+      .ends b { color: var(--muted); font-weight: 500; }
+      .local { display: block; font-size: 14px; margin: 0 0 8px; }
+      .samples { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
+      .samples button { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: inherit; cursor: pointer; }
+      .summary { font-size: 20px; font-weight: 700; }
+      .summary small { font-size: 13px; font-weight: 400; color: var(--muted); }
+      .cost { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+      #map { height: 100vh; cursor: crosshair; }
+      @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh; height: auto; } #map { height: 60vh; } }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>車の経路の試作</h1>
+      <p class="lead">関東の道路（Overture）を、道路の格ごとの3段のセル（高速・国道、主要道、生活道路）にした mokuji ファイルから、range request で読みます。生活道路と主要道は両端の近くだけ、途中は高速・国道だけを読みます。地図を2回クリックすると、出発地と到着地になります。</p>
+      <div class="ends"><b>出発</b><span id="from">地図をクリック</span><b>到着</b><span id="to">—</span></div>
+      <label class="local"><input type="checkbox" id="local" /> 下道だけ（高速道路を使わない）</label>
+      <div class="samples" id="samples"></div>
+      <div id="result"></div>
+      <p class="note" style="margin-top:18px">所要時間は目安です。道路の格ごとの平均速度（高速道路 80 km/h、国道など 40 km/h、生活道路 15 km/h など。制限速度がそれより低ければそちら）で計算し、信号や渋滞は見ていません。一方通行と右左折の禁止（中央分離帯の切れ目での2〜3区間をまたぐUターン禁止なども）は守ります。</p>
+      <p class="note">道路: © OpenStreetMap contributors, Overture Maps Foundation, TomTom（ODbL）</p>
+    </aside>
+    <div id="map"></div>
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script type="module" src="/page.js"></script>
+  </body>
+</html>

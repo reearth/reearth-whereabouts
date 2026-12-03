@@ -35,6 +35,18 @@ export default defineConfig({
           // east.mokuji as the mokuji CLI wrote it before 0.1.0 (MOKUJIv0),
           // as files in production were until they are rebuilt.
           FIXTURE_LEGACY_EAST: `${fixtures}legacy/east.mokuji`,
+          // The routing files (route/build.sh), read by test/route.test.ts.
+          FIXTURE_DRIVE: `${fixtures}route/drive.mokuji`,
+          FIXTURE_DRIVE_LINES: `${fixtures}route/drive-lines.mokuji`,
+          FIXTURE_DRIVE_CH: `${fixtures}route/drive-ch.mokuji`,
+          FIXTURE_DRIVE_CH_LOCAL: `${fixtures}route/drive-ch-local.mokuji`,
+          FIXTURE_DRIVE_CH2: `${fixtures}route/drive-ch2.mokuji`,
+          FIXTURE_DRIVE_CH2_LOCAL: `${fixtures}route/drive-ch2-local.mokuji`,
+          FIXTURE_WALK: `${fixtures}route/walk.mokuji`,
+          FIXTURE_WALK_LINES: `${fixtures}route/walk-lines.mokuji`,
+          FIXTURE_OTHER_DRIVE: `${fixtures}route/other/drive.mokuji`,
+          FIXTURE_OTHER_DRIVE_LINES: `${fixtures}route/other/drive-lines.mokuji`,
+          FIXTURE_OTHER_WALK_LINES: `${fixtures}route/other/walk-lines.mokuji`,
         },
         bindings: {
           PLACES_MANIFEST: "fixtures/manifest.json",

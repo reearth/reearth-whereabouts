@@ -1,0 +1,16 @@
+{
+  "id": "osm-japan",
+  "name": "OpenStreetMap, Geofabrik's extract of Japan",
+  "producer": "OpenStreetMap contributors; the extract by Geofabrik",
+  "website": "https://download.geofabrik.de/asia/japan.html",
+  "license": "ODbL-1.0",
+  "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "attribution": "© OpenStreetMap contributors",
+  "kind": ["network"],
+  "coverage": ["JP"],
+  "fetch": [
+    "https://download.geofabrik.de/asia/japan/japan-latest.osm.pbf"
+  ],
+  "update": "daily",
+  "accessed": "2026-12-03"
+}

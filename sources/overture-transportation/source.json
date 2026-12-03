@@ -1,0 +1,21 @@
+{
+  "id": "overture-transportation",
+  "name": "Overture Maps Transportation",
+  "producer": "Overture Maps Foundation",
+  "website": "https://docs.overturemaps.org/guides/transportation/",
+  "license": "ODbL-1.0",
+  "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "attribution": "© OpenStreetMap contributors. Available under the Open Database License. Data from TomTom. Overture Maps Foundation, overturemaps.org",
+  "datasets": [
+    { "dataset": "OpenStreetMap", "code": "o", "license": "ODbL-1.0", "attribution": "© OpenStreetMap contributors. Available under the Open Database License." },
+    { "dataset": "TomTom", "code": "t", "license": "ODbL-1.0", "attribution": "Data from TomTom." }
+  ],
+  "kind": ["network"],
+  "coverage": ["JP"],
+  "fetch": [
+    "https://stac.overturemaps.org/catalog.json",
+    "https://docs.overturemaps.org/attribution/"
+  ],
+  "update": "monthly",
+  "accessed": "2026-12-03"
+}

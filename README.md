@@ -75,7 +75,10 @@ await lookupPrefix(town, q, 5, [q]);   // 丸の内1丁目, 2丁目, 3丁目
 
 Each dataset's `query` in the catalog says how its files are asked.
 [`packages/whereabouts`](packages/whereabouts) (`@reearth/whereabouts`, in this repository)
-asks them as the API does, and is what the Worker runs.
+asks them as the API does, and is what the Worker runs. Its
+[`@reearth/whereabouts/route`](packages/whereabouts/README.md#routes) finds walks
+and drives in Japan from the routing files, which are not published yet;
+a route carries their credit (ODbL), to be shown with it.
 
 ## Offline
 
