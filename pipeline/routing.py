@@ -3,12 +3,12 @@
 proto/drive-route and proto/walk-route, which stay where they are while the
 routers are prototypes (proto/TOWARD-RELEASE.md).
 
-    python3 pipeline/routing.py licenses drive
-    python3 pipeline/routing.py samples drive > work/drive/samples.json
-    python3 pipeline/routing.py gate drive work/drive/drives.json [--no-motorways]
-    python3 pipeline/routing.py gate drive work/drive/ch.json --against work/drive/drives.json [--same]
-    python3 pipeline/routing.py gate walk work/walk/walks.json
-    python3 pipeline/routing.py assemble drive work/drive --lock work/drive/fetch.lock.json --lock work/osm/fetch.lock.json
+    python3 pipeline/routing.py licenses jp-drive
+    python3 pipeline/routing.py samples jp-drive > work/drive/samples.json
+    python3 pipeline/routing.py gate jp-drive work/drive/drives.json [--no-motorways]
+    python3 pipeline/routing.py gate jp-drive work/drive/ch.json --against work/drive/drives.json [--same]
+    python3 pipeline/routing.py gate jp-walk work/walk/walks.json
+    python3 pipeline/routing.py assemble jp-drive work/drive --lock work/drive/fetch.lock.json --lock work/osm/fetch.lock.json
 
 What each kind is made of, and what its drives or walks should come to, is
 pipeline/routing.json. The steps:
@@ -105,8 +105,8 @@ def gate_drive(results, motorways, against, same=False):
     hierarchy over level 0 finds the levels' drive every time
     (proto/drive-route/README.md, All of Japan), so a quicker one there is a
     wrong shortcut."""
-    d = definitions()["drive"]
-    sources = sources_of("drive")
+    d = definitions()["jp-drive"]
+    sources = sources_of("jp-drive")
     runs = {r["name"]: r for r in results if r.get("run") in ("levels", "ch") and r.get("turns", True)}
     levels = {r["name"]: r for r in (against or []) if r.get("run") == "levels" and r.get("turns", True)}
     problems = []
@@ -151,8 +151,8 @@ def gate_walk(results):
     runs, whose tags are often missing): found, or refused when routing.json
     says so; within TOLERANCE of its km; the same length whether the ring is
     read ahead or not (A*'s cost), since both are exact; credited to OSM."""
-    expect = definitions()["walk"]["expect"]
-    sources = sources_of("walk")
+    expect = definitions()["jp-walk"]["expect"]
+    sources = sources_of("jp-walk")
     problems = []
     for name, e in expect.items():
         runs = [r for r in results if r.get("name") == name and not r.get("wheelchair")]
@@ -179,7 +179,7 @@ def gate_walk(results):
 
 def gate(kind, path, motorways=True, against=None, same=False):
     results = json.loads(pathlib.Path(path).read_text())
-    if kind == "drive":
+    if kind == "jp-drive":
         levels = json.loads(pathlib.Path(against).read_text()) if against else None
         problems = gate_drive(results, motorways, levels, same)
     else:
@@ -227,18 +227,18 @@ def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="step", required=True)
     s = sub.add_parser("licenses")
-    s.add_argument("kind", choices=["drive", "walk"])
+    s.add_argument("kind", choices=["jp-drive", "jp-walk"])
     s = sub.add_parser("samples")
-    s.add_argument("kind", choices=["drive"])
+    s.add_argument("kind", choices=["jp-drive"])
     s = sub.add_parser("gate")
-    s.add_argument("kind", choices=["drive", "walk"])
+    s.add_argument("kind", choices=["jp-drive", "jp-walk"])
     s.add_argument("results", help="cli.ts's or cli-ch.ts's --json output")
     s.add_argument("--no-motorways", action="store_true", help="the drives kept off motorways")
     s.add_argument("--against", help="cli.ts's results over the same drive file, for a hierarchy's")
     s.add_argument("--same", action="store_true", help="with --against: as quick as the levels, not only no slower "
                    "(a hierarchy over level 0)")
     s = sub.add_parser("assemble")
-    s.add_argument("kind", choices=["drive", "walk"])
+    s.add_argument("kind", choices=["jp-drive", "jp-walk"])
     s.add_argument("dir")
     s.add_argument("--lock", action="append", default=[], help="a source's fetch.lock.json; one for each source")
     a = p.parse_args()
@@ -246,7 +246,7 @@ def main():
         for s in licenses(a.kind):
             print(f"{s['id']}: {s['license']}", file=sys.stderr)
     elif a.step == "samples":
-        print(json.dumps([[s["name"], s["from"], s["to"]] for s in definitions()["drive"]["samples"]], ensure_ascii=False))
+        print(json.dumps([[s["name"], s["from"], s["to"]] for s in definitions()["jp-drive"]["samples"]], ensure_ascii=False))
     elif a.step == "gate":
         gate(a.kind, a.results, not a.no_motorways, a.against, a.same)
     else:
