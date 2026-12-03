@@ -50,7 +50,11 @@ or switch. Their layout:
 
 Steps 1 and 2 are as above (the sizes held to the last upload's); then
 `routing/<kind>-latest.json` is replaced, and a kind's folders beyond the KEEP
-newest are deleted, the other kind's left alone. /files serves every key
+newest are deleted, the other kind's left alone. Then, as a one-off migration
+(drop_legacy, to be removed later), the kind's objects from before the jp-
+rename: routing/<date>/drive/ (or walk/) and routing/drive-latest.json (or
+walk-latest.json), all of them: the new manifest names only jp- folders, and a
+copy of the old manifest it replaces no longer reads them. /files serves every key
 outside _private/, so the files can be read by anyone who knows their keys.
 
 A second publish on one day writes the same folder again: a build found
@@ -410,6 +414,7 @@ def publish_routing(name, build, label, dry_run, resized=False):
     print(json.dumps(new[key], ensure_ascii=False), file=sys.stderr)
     if dry_run:
         print(json.dumps(new, indent=2, ensure_ascii=False))
+        drop_legacy(prefix, kind, new, dry_run=True)
         return
 
     dest = f"{REMOTE}/{prefix}/{folder}"
@@ -435,6 +440,48 @@ def publish_routing(name, build, label, dry_run, resized=False):
     for old in labels[:-KEEP]:
         print(f"deleting {prefix}/{old}/{kind}/", file=sys.stderr)
         rclone("purge", f"{REMOTE}/{prefix}/{old}/{kind}")
+
+    drop_legacy(prefix, kind, new)
+
+
+# One-off migration, to be removed once each kind has had a jp- upload:
+# before the jp- rename the kinds were drive and walk, uploaded to
+# routing/<date>/drive/ and routing/drive-latest.json (and walk's). Until
+# that upload, jp-<kind>-latest.json may be a copy of the old manifest,
+# naming the old folders.
+LEGACY_KINDS = {"jp-drive": "drive", "jp-walk": "walk"}
+
+
+def drop_legacy(prefix, kind, latest, dry_run=False):
+    """After routing/<kind>-latest.json is written with `latest`, the same
+    kind's objects under its name from before the jp- rename: every
+    routing/<date>/<old>/ folder and routing/<old>-latest.json, and nothing
+    else; never a folder `latest` lists a file in (a guard: an upload's
+    manifest names only its jp- folder). --dry-run lists them, and says so
+    when the bucket cannot be listed."""
+    old = LEGACY_KINDS[kind]
+    named = {e["path"].rsplit("/", 1)[0] for e in latest["files"]}
+    try:
+        dirs = rclone("lsf", "--dirs-only", "-R", "--max-depth", "2", f"{REMOTE}/{prefix}", capture=True).split()
+        keys = rclone("lsf", "--files-only", "--max-depth", "1", f"{REMOTE}/{prefix}", capture=True).split()
+    except subprocess.CalledProcessError:
+        if not dry_run:
+            raise
+        print(f"could not list {prefix}/: the objects from before the jp- rename are not listed", file=sys.stderr)
+        return
+    folders = sorted(p.rstrip("/") for p in dirs if re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}/{old}/?", p))
+    verb = "would delete" if dry_run else "deleting"
+    for f in folders:
+        if f in named:
+            print(f"keeping {prefix}/{f}/: {prefix}/{kind}-latest.json names it", file=sys.stderr)
+            continue
+        print(f"{verb} {prefix}/{f}/ (from before the jp- rename)", file=sys.stderr)
+        if not dry_run:
+            rclone("purge", f"{REMOTE}/{prefix}/{f}")
+    if f"{old}-latest.json" in keys:
+        print(f"{verb} {prefix}/{old}-latest.json (from before the jp- rename)", file=sys.stderr)
+        if not dry_run:
+            rclone("deletefile", f"{REMOTE}/{prefix}/{old}-latest.json")
 
 
 def main():

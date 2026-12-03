@@ -333,7 +333,16 @@ The scripts stay in proto/, unchanged, while the routers are prototypes;
    `routing/<date>/<kind>/`, their sizes checked in the bucket and held to
    within 15% of the last upload's (`--resized` skips that), then
    `routing/<kind>-latest.json`; the kind's folders beyond the three newest
-   are deleted.
+   are deleted. A one-off migration, to be removed once each kind has had
+   a jp- upload: the kind's objects from before the jp- rename,
+   `routing/<date>/drive/` (or `walk/`) for every date and
+   `routing/drive-latest.json` (or `walk-latest.json`), are then deleted
+   too (never a folder the new `jp-<kind>-latest.json` names, which only
+   names its `jp-<kind>/` folder); with
+   `--dry-run`, listed. Until that upload, `jp-<kind>-latest.json` may be a
+   copy of the old manifest naming the old folders: the size check matches
+   files by name, `--changed` reads only `build_inputs`, and the pruning
+   above counts only `jp-<kind>/` folders.
 
 Each workflow first asks `scripts/publish.py routing-<kind> --changed`
 whether Overture's latest release (drives) or Geofabrik's extract (walks),
