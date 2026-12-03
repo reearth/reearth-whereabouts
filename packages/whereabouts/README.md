@@ -126,7 +126,7 @@ interface Route {
   detail: boolean;             // the line file was read
   attribution: string | null;  // to be shown with the route
   license: string | null;
-  stats: { rounds; requests; bytes };
+  stats: { rounds; requests; bytes; phases };   // phases: milliseconds by phase (RouteStats)
 }
 ```
 

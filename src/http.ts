@@ -10,7 +10,12 @@ export const CORS = {
 };
 
 export function json(body: unknown, status: number, extra: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
+  return jsonText(JSON.stringify(body), status, extra);
+}
+
+/** A JSON answer from its text, written already (as a route's is, to time it). */
+export function jsonText(text: string, status: number, extra: Record<string, string> = {}): Response {
+  return new Response(text, {
     status,
     headers: { ...CORS, "Content-Type": "application/json; charset=utf-8", ...extra },
   });

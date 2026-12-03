@@ -22,12 +22,13 @@
 
 import type { MokujiIndex } from "mokuji";
 import { DriveCH, driveOver, walkOver } from "@reearth/whereabouts/route";
-import type { CHCore, Drive, LonLat, NoRoute, Route, Walk } from "@reearth/whereabouts/route";
+import type { CHCore, Drive, LonLat, NoRoute, Phases, Route, Walk } from "@reearth/whereabouts/route";
 import type { ListedFile } from "@reearth/whereabouts/complete";
 import type { Refused } from "@reearth/whereabouts/jp";
 import { DatasetError, isRecord, loadManifest, messageOf, openListed } from "./dataset.ts";
 import { current, remember, serverTiming } from "./read.ts";
 import type { BucketEnv, Remembered } from "./read.ts";
+import { jsonText } from "./http.ts";
 import type { Json } from "./http.ts";
 
 /** The route Worker's bindings (route/wrangler.jsonc): the bucket, and the
@@ -239,19 +240,27 @@ async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode:
  * The search waits for `admit`, and one there is no room for in time is a
  * 503 to try again. */
 export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admit): Promise<Response> {
+  // Each phase's milliseconds, for Server-Timing (timings).
+  const phases: Phases = {};
+  let t = Date.now();
   const input = parseRoute(url.searchParams);
   if ("error" in input) return json({ error: input.error }, 400);
   const key = manifestKey(env, input.mode);
+  t = lap(phases, "request", t);
   const { manifest, etag } = await loadManifest(env, key, routingManifest(input.mode));
+  t = lap(phases, "manifest", t);
   const release = await admit(input.mode);
+  t = lap(phases, "admit", t);
   if (!release) return json({ error: "too many routes are being searched here; try again" }, 503, { "Retry-After": "1" });
   let found: Route | NoRoute;
   try {
     const router = await open(env, key, manifest, input.mode, !input.avoidMotorways);
+    t = lap(phases, "prepare", t);
     found =
       input.mode === "drive"
         ? await (router as Drive).route(input.points, { motorways: !input.avoidMotorways, detail: input.detail })
         : await (router as Walk).route(input.points, { detail: input.detail });
+    t = lap(phases, "route", t);
   } finally {
     release();
   }
@@ -265,11 +274,35 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
     dataset: { name: key, version: manifest.build_inputs?.label ?? etag },
     cost: { range_reads: current().stats.reads, bytes: current().stats.bytes, rounds: stats.rounds },
   };
+  t = lap(phases, "body", t);
+  const text = JSON.stringify(value);
+  lap(phases, "stringify", t);
   // The manifest's ETag, by which the Worker keeps the answer (index.ts
   // forwardRoute): its own copy of the manifest may be a minute newer or older.
-  return json(value, 200, {
+  return jsonText(text, 200, {
     "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`,
-    "Server-Timing": serverTiming(current().stats),
+    "Server-Timing": serverTiming(current().stats, timings(phases, stats.phases ?? {})),
     [MANIFEST_ETAG]: etag,
   });
+}
+
+/** Adds the milliseconds since `since` to `phase`, by Date.now(); gives the time now. */
+function lap(phases: Phases, phase: string, since: number): number {
+  const now = Date.now();
+  phases[phase] = (phases[phase] ?? 0) + (now - since);
+  return now;
+}
+
+/** A route's phases as Server-Timing entries: this Worker's (request,
+ * manifest, admit; prepare, the files opened and a hierarchy's core read;
+ * route, the search; body; stringify), then the search's own (RouteStats'
+ * phases) as route_<phase>. In a Worker the clock moves only with I/O
+ * (Phases): a phase of CPU alone, after the last I/O, reads 0, and its CPU
+ * is in neither its phase nor `total`. */
+function timings(mine: Phases, search: Phases): string[] {
+  const dur = (ms: number) => Math.round(ms * 10) / 10;
+  return [
+    ...Object.entries(mine).map(([name, ms]) => `${name};dur=${dur(ms)}`),
+    ...Object.entries(search).map(([name, ms]) => `route_${name};dur=${dur(ms)}`),
+  ];
 }

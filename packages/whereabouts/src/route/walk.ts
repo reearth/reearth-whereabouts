@@ -28,8 +28,8 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { Groups, Heap, attrs, cellSize, guessLines, metres, packed } from "./shared.ts";
-import type { FileSource, LonLat, Numbers, ReadStats } from "./shared.ts";
+import { Groups, Heap, attrs, cellSize, guessLines, lap, metres, packed } from "./shared.ts";
+import type { FileSource, LonLat, Numbers, Phases, ReadStats } from "./shared.ts";
 
 /** Bits of an edge's flags. */
 export const STEPS = 1, NO_WHEELCHAIR = 2, INDOOR = 4;
@@ -132,6 +132,8 @@ export class WalkGraph {
   lines = new Map<number, LineDoc>();
   /** Rounds of payload reads, after opening the file. */
   rounds = 0;
+  /** What its searches spent, by phase. */
+  phases: Phases = {};
   pending: Map<number, Promise<void>> | undefined;
 
   static async open(source: FileSource, { lines, ...options }: WalkGraphOpenOptions = {}): Promise<WalkGraph> {
@@ -225,16 +227,19 @@ export class WalkGraph {
     // A failed read is forgotten, so that the next search reads the cells
     // again rather than waiting on the failure (the prototype kept it).
     let texts: string[];
+    const t = performance.now();
     try {
       texts = await this.index.payloadSpan(want);
     } finally {
       for (const d of want) this.pending!.delete(d);
     }
+    const parse = lap(this.phases, "io", t);
     want.forEach((d, i) => {
       // Kept as typed arrays and Groups, as DriveGraph keeps its cells.
       const { g, n, e, r } = JSON.parse(texts[i]) as Omit<WalkCell, "n" | "e" | "adj"> & { n: number[]; e: number[] };
       this.cells.set(d, { g, n: packed(n), e: packed(e), r, adj: new Groups(e.length / 4, (j) => e[j * 4], (j) => j * 4) });
     });
+    lap(this.phases, "parse", parse);
   }
 
   point(key: number): LonLat {
@@ -360,9 +365,11 @@ export class WalkGraph {
     // The line file opens while the search runs, so that it costs no round.
     const opening = lines ? this.openLines() : null;
     opening?.catch(() => {}); // follow reports it, if it is needed
+    const t0 = performance.now();
     // Both ends' blocks in one round: they often share cells.
     const [ba, bb] = await Promise.all([this.block(from[0], from[1]), this.block(to[0], to[1])]);
     await this.load([...ba, ...bb]);
+    const t1 = lap(this.phases, "ends", t0);
     const bit = wheelchair ? 2 : 1;
     const a = this.nearest(from[0], from[1], ba, bit);
     const b = this.nearest(to[0], to[1], bb, bit);
@@ -414,6 +421,7 @@ export class WalkGraph {
         heap.push([ng + bound(next), ng, next]);
       }
     }
+    const t2 = lap(this.phases, "search", t1);
     const result: WalkResult = { found, expanded, cellsRead: this.cells.size, rounds: this.rounds, stats: { ...this.stats }, ends: [a.key, b.key], snapped: [a.m, b.m], ...credit };
     if (!found) return { ...result, reason };
     const path = [b.key], via: number[] = [];
@@ -432,8 +440,13 @@ export class WalkGraph {
     const walk: WalkResult = { ...result, metres: Math.round(length), cost: Math.round(cost), costExact: cost, steps, indoorMetres: Math.round(indoor), keys: path, via };
     // The search's own reads, apart from the round for the line.
     walk.search = { rounds: this.rounds, bytes: this.index.stats.bytes, requests: this.index.stats.requests };
-    if (!lines) return { ...walk, line: path.map((k) => this.point(k)) };
+    if (!lines) {
+      const line = path.map((k) => this.point(k));
+      lap(this.phases, "detail", t2);
+      return { ...walk, line };
+    }
     const { line, edges } = await this.follow(path, via);
+    lap(this.phases, "detail", t2);
     return { ...walk, line, edges, rounds: this.rounds, stats: { ...this.stats } };
   }
 

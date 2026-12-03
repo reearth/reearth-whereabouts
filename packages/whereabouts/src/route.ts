@@ -27,8 +27,8 @@ import { DriveGraph } from "./route/drive.ts";
 import type { DriveResult, Junction, RoadRoute } from "./route/drive.ts";
 import { instructions } from "./route/instructions.ts";
 import type { Instruction, InstructionStep } from "./route/instructions.ts";
-import { metres } from "./route/shared.ts";
-import type { FileSource, LonLat, ReadStats } from "./route/shared.ts";
+import { lap, metres, phasesSince } from "./route/shared.ts";
+import type { FileSource, LonLat, Phases, ReadStats } from "./route/shared.ts";
 import { STEPS, WalkGraph } from "./route/walk.ts";
 import type { WalkResult } from "./route/walk.ts";
 
@@ -40,7 +40,7 @@ export type {
 } from "./route/drive.ts";
 export type { CHCell, CHCore } from "./route/drive-ch.ts";
 export type { WalkCell, WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";
-export type { FileSource, LonLat, ReadStats } from "./route/shared.ts";
+export type { FileSource, LonLat, Phases, ReadStats } from "./route/shared.ts";
 
 /** A piece of a route: an edge driven or walked, with its road or way. */
 export interface RouteStep extends InstructionStep {
@@ -82,6 +82,15 @@ export interface RouteLeg {
  * after opening the files. Legs searched at once each count their rounds. */
 export interface RouteStats extends ReadStats {
   rounds: number;
+  /** Milliseconds by phase: `ends` (the cells around the points), `climb`
+   * (a hierarchy's way down to the destination), `search`, `unpack` (a
+   * hierarchy's shortcuts), `detail` (the line file), `join` (the legs into
+   * one route, with its `instructions`), and within them `io` (waiting
+   * for the cells' reads: not the index lookups or the line file's) and
+   * `parse` (reading the cells' JSON); each the sum over the legs. See
+   * Phases for what they measure in a Cloudflare Worker. Optional for a
+   * RouteStats made elsewhere; a route searched here always has it. */
+  phases?: Phases;
 }
 
 /** A route found. */
@@ -180,6 +189,7 @@ function join(
   credit: { attribution: string | null; license: string | null },
   stats: RouteStats,
 ): Route {
+  const t0 = performance.now();
   const geometry: LonLat[] = [];
   const legs: RouteLeg[] = [];
   const steps: RouteStep[] = [];
@@ -219,6 +229,11 @@ function join(
   });
   for (const r of roads) r.metres = Math.round(r.metres * 10) / 10;
   const seconds = mode === "drive" ? legs.reduce((t, l) => t + (l.seconds ?? 0), 0) : undefined;
+  const t1 = performance.now();
+  const told = instructions(geometry, legSteps, junctions);
+  stats.phases ??= {};
+  lap(stats.phases, "instructions", t1);
+  lap(stats.phases, "join", t0);
   return {
     found: true,
     mode,
@@ -229,7 +244,7 @@ function join(
     steps,
     roads,
     junctions,
-    instructions: instructions(geometry, legSteps, junctions),
+    instructions: told,
     detail: parts.every((p) => p.detail),
     ...credit,
     stats,
@@ -299,11 +314,16 @@ export class Drive {
     const points = checkPoints(given);
     const ch = hierarchy ? (motorways ? this.onMotorways : this.offMotorways) : null;
     const reader = ch ?? this.graph;
-    const before = { rounds: reader.rounds, ...reader.stats };
+    const before = { rounds: reader.rounds, ...reader.stats, phases: { ...reader.phases } };
     const legs = points.slice(1).map((to, i) => [points[i], to] as const);
     const results = await Promise.all(legs.map(([a, b]) => (ch ? ch.route(a, b, { motorways, detail }) : this.graph.route(a, b, { motorways, detail }))));
     const after = reader.stats;
-    const stats = { rounds: reader.rounds - before.rounds, requests: after.requests - before.requests, bytes: after.bytes - before.bytes };
+    const stats = {
+      rounds: reader.rounds - before.rounds,
+      requests: after.requests - before.requests,
+      bytes: after.bytes - before.bytes,
+      phases: phasesSince(reader.phases, before.phases),
+    };
     const credit = { attribution: this.attribution, license: this.license };
     const missed = results.findIndex((r) => !r.found);
     if (missed >= 0) {
@@ -411,10 +431,10 @@ export class Walk {
     const points = checkPoints(given);
     const maxKm = Math.min(asked, MAX_WALK_KM);
     const g = this.graph;
-    const before = { rounds: g.rounds, ...g.stats };
+    const before = { rounds: g.rounds, ...g.stats, phases: { ...g.phases } };
     const statsNow = (): RouteStats => {
       const after = g.stats;
-      return { rounds: g.rounds - before.rounds, requests: after.requests - before.requests, bytes: after.bytes - before.bytes };
+      return { rounds: g.rounds - before.rounds, requests: after.requests - before.requests, bytes: after.bytes - before.bytes, phases: phasesSince(g.phases, before.phases) };
     };
     const credit = { attribution: this.attribution, license: this.license };
     // Every leg is measured before any is searched: nothing is read for a walk too long.

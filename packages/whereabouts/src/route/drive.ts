@@ -46,8 +46,8 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { Groups, Heap, METRES_A_DEGREE, attrs, cellSize, guessLines, metres, packed } from "./shared.ts";
-import type { FileSource, LonLat, Numbers, ReadStats } from "./shared.ts";
+import { Groups, Heap, METRES_A_DEGREE, attrs, cellSize, guessLines, lap, metres, packed } from "./shared.ts";
+import type { FileSource, LonLat, Numbers, Phases, ReadStats } from "./shared.ts";
 
 const rad = Math.PI / 180;
 
@@ -250,6 +250,8 @@ export class DriveGraph implements RoundCounter {
   cells = new Map<number, DriveCell>();
   levelStarts: number[];
   rounds = 0;
+  /** What the searches over it spent, by phase (a hierarchy's included). */
+  phases: Phases = {};
   linesSource: LinesSource;
   linesIndex: MokujiIndex | null = null;
   linesOpening: Promise<MokujiIndex | null> | null = null;
@@ -437,7 +439,9 @@ export class DriveGraph implements RoundCounter {
     if (!missing(docs).length) return;
     const want = [...new Set([...missing(docs), ...missing(extra)])];
     this.rounds++;
+    const t = performance.now();
     const texts = await this.index.payloadSpan(want);
+    const parse = lap(this.phases, "io", t);
     want.forEach((d, i) => {
       // The JSON's arrays are kept as typed arrays, and what is looked up by
       // vertex as Groups: a cell takes a fraction of the heap its arrays did.
@@ -467,6 +471,7 @@ export class DriveGraph implements RoundCounter {
         up: new Groups(u.length / 2, (j) => u[j * 2], (j) => u[j * 2 + 1]),
       });
     });
+    lap(this.phases, "parse", parse);
   }
 
   levelOfDoc(d: number): number {
@@ -522,6 +527,7 @@ export class DriveGraph implements RoundCounter {
     to: LonLat,
     { prefetch = "ring", radius = [Infinity, 10000, 3000], maxCells = 3000, turns = true, motorways = true, detail = true }: DriveSearchOptions = {},
   ): Promise<DriveResult> {
+    const t0 = performance.now();
     // The line file is opened while the search runs, if wanted.
     if (detail && this.hasDetail) this.openLines().catch(() => {});
     const [da, db] = await Promise.all([this.snap(from[0], from[1]), this.snap(to[0], to[1])]);
@@ -530,12 +536,15 @@ export class DriveGraph implements RoundCounter {
     await this.load([...da, ...db, ...(allowed ?? [])]);
     const a = this.nearest(from[0], from[1], da, motorways);
     const b = this.nearest(to[0], to[1], db, motorways);
+    lap(this.phases, "ends", t0);
     if (!a || !b) return { found: false, reason: "no road near a point", rounds: this.rounds, cellsRead: this.cells.size, stats: { ...this.stats } };
     let r = await this.search(a, b, { from, to, prefetch, radius, maxCells, allowed, turns, motorways, detail });
     if (!r.found && !r.reason!.startsWith("gave up") && Number.isFinite(radius[2])) {
       const wider = radius.map((x) => x * 3);
+      const t1 = performance.now();
       const allowed2 = await this.allowedNear([from, to], wider);
       await this.load(allowed2 ?? []);
+      lap(this.phases, "ends", t1);
       r = { ...(await this.search(a, b, { from, to, prefetch, radius: wider, maxCells, allowed: allowed2, turns, motorways, detail })), retried: true };
     }
     return { ...r, snapped: [a.m, b.m], ...this.credit };
@@ -556,6 +565,7 @@ export class DriveGraph implements RoundCounter {
       from: LonLat; to: LonLat; prefetch: string; radius: number[]; maxCells: number; allowed: number[] | null; turns: boolean; motorways?: boolean; detail?: boolean;
     },
   ): Promise<DriveResult> {
+    const t0 = performance.now();
     const allowedSet = allowed ? new Set(allowed) : null;
     // maxCells counts the cells read as the search goes, not those read for the ends.
     const before = this.cells.size;
@@ -663,6 +673,7 @@ export class DriveGraph implements RoundCounter {
         heap.push([ng + bound([nc.n[ni * 3] / 1e6, nc.n[ni * 3 + 1] / 1e6]), ng, m.next, m.seg, ns, m.back, m.along]);
       }
     }
+    const t1 = lap(this.phases, "search", t0);
     const result: DriveResult = { found: found !== null, motorways, expanded, banned, uturns, cellsRead: this.cells.size, rounds: this.rounds, stats: { ...this.stats }, ends: [a.key, b.key] };
     if (found === null) return { ...result, reason };
     const keyOf = (st: State) => (typeof st === "number" ? st : Number(st.split(":")[0]));
@@ -699,6 +710,7 @@ export class DriveGraph implements RoundCounter {
       }
       Object.assign(out, await this.detail(pieces), { rounds: this.rounds, stats: { ...this.stats } });
     }
+    lap(this.phases, "detail", t1);
     return out;
   }
 }
