@@ -36,7 +36,7 @@ export type RouteEnv = BucketEnv & { ROUTE_DRIVE_MANIFEST?: string; ROUTE_WALK_M
  * when it is done; null when there was none in time (route-worker.ts). */
 export type Admit = (mode: Mode) => Promise<(() => void) | null>;
 
-/** How a route is travelled, and the kind of routing files it reads. */
+/** How a route is travelled; it reads the routing files of kind jp-<mode>. */
 export type Mode = "drive" | "walk";
 
 /** What /v1/jp-route takes, checked (parseRoute). */

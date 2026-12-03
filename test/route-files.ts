@@ -1,6 +1,6 @@
 // The routing fixtures (test/fixtures/route) put in the local bucket as
 // scripts/publish.py uploads routing files: each kind's files under a dated
-// folder, and routing/<kind>-latest.json, here fixtures/route/<kind>-latest.json
+// folder, and routing/jp-<kind>-latest.json, here fixtures/route/jp-<kind>-latest.json
 // (vitest.config.ts ROUTE_DRIVE_MANIFEST, ROUTE_WALK_MANIFEST), naming them
 // with their paths under that folder (pipeline/routing.py assemble).
 
