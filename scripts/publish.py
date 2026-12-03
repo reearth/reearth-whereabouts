@@ -7,7 +7,7 @@ manifest: its files under a dated folder, then that manifest pointed at them.
     python3 scripts/publish.py jp-address --build build/jp-address --label 2026-11-21
     python3 scripts/publish.py jp-pois --inputs    # what the next build would be made from, as JSON
     python3 scripts/publish.py jp-pois --changed   # exit 0 if that differs from what is served, 3 if not
-    python3 scripts/publish.py routing-drive --build work/drive --label 2026-12-07   # uploaded, not served
+    python3 scripts/publish.py routing-jp-drive --build work/drive --label 2026-12-07   # uploaded, not served
 
 The layout, for each collection's prefix (jp-pois, jp-postal, jp-address;
 README.md, "Data"):
@@ -37,7 +37,7 @@ Steps, each stopping the publish when it fails:
    put back.
 5. Dated folders beyond the KEEP newest are deleted.
 
-The routing files (routing-drive, routing-walk; pipeline/routing.py) are
+The routing files (routing-jp-drive, routing-jp-walk; pipeline/routing.py) are
 uploaded the same way but served by nothing yet: no manifest the Worker reads
 names them, /v1/datasets does not list them, and there is no smoke test or
 switch. Their layout:
@@ -221,12 +221,12 @@ _abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullse
 # pipeline/routing.py and routing.json check a build rather than make it,
 # and are left out, so that a new expectation does not rebuild.
 ROUTING_CODE = {
-    "drive": [".github/workflows/update-drive.yml", "package.json",
-              "proto/drive-route/fetch.py", "proto/drive-route/junctions.py", "proto/drive-route/prepare.py",
-              "proto/drive-route/build.ts", "proto/drive-route/ch.ts",
-              "sources/overture-transportation", "sources/osm-japan"],
-    "walk": [".github/workflows/update-walk.yml", "package.json",
-             "proto/walk-route/prepare.py", "proto/walk-route/build.ts", "sources/osm-japan"],
+    "jp-drive": [".github/workflows/update-jp-drive.yml", "package.json",
+                 "proto/drive-route/fetch.py", "proto/drive-route/junctions.py", "proto/drive-route/prepare.py",
+                 "proto/drive-route/build.ts", "proto/drive-route/ch.ts",
+                 "sources/overture-transportation", "sources/osm-japan"],
+    "jp-walk": [".github/workflows/update-jp-walk.yml", "package.json",
+                "proto/walk-route/prepare.py", "proto/walk-route/build.ts", "sources/osm-japan"],
 }
 
 
@@ -241,7 +241,7 @@ def routing_inputs(kind):
     Geofabrik's extract for the walks) and its code, now and as a build read
     them."""
     def now():
-        if kind == "drive":
+        if kind == "jp-drive":
             version = json.loads(get("https://stac.overturemaps.org/catalog.json"))["latest"]
         else:
             version = subprocess.run([sys.executable, str(ROOT / "sources" / "osm-japan" / "fetch.py"), "--version"],
@@ -255,8 +255,8 @@ def routing_inputs(kind):
 
 
 ROUTING_PREFIX = "routing"
-_drive = routing_inputs("drive")
-_walk = routing_inputs("walk")
+_drive = routing_inputs("jp-drive")
+_walk = routing_inputs("jp-walk")
 
 
 def manual_of(source):
@@ -288,10 +288,10 @@ DATASETS = {
     "jp-reverse": {"prefix": "jp-reverse", "listed": ["jp_reverse_municipalities"], "inputs_key": "build_inputs",
                    "inputs": not_watched, "inputs_of": manual_of("jp-estat-boundaries")},
     # Uploaded, not served (above): `served` is the last upload's manifest.
-    "routing-drive": {"prefix": ROUTING_PREFIX, "routing": "drive", "inputs_key": "build_inputs",
-                      "served": f"{ROUTING_PREFIX}/drive-latest.json", "inputs": _drive[0], "inputs_of": _drive[1]},
-    "routing-walk": {"prefix": ROUTING_PREFIX, "routing": "walk", "inputs_key": "build_inputs",
-                     "served": f"{ROUTING_PREFIX}/walk-latest.json", "inputs": _walk[0], "inputs_of": _walk[1]},
+    "routing-jp-drive": {"prefix": ROUTING_PREFIX, "routing": "jp-drive", "inputs_key": "build_inputs",
+                         "served": f"{ROUTING_PREFIX}/jp-drive-latest.json", "inputs": _drive[0], "inputs_of": _drive[1]},
+    "routing-jp-walk": {"prefix": ROUTING_PREFIX, "routing": "jp-walk", "inputs_key": "build_inputs",
+                        "served": f"{ROUTING_PREFIX}/jp-walk-latest.json", "inputs": _walk[0], "inputs_of": _walk[1]},
 }
 
 

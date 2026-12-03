@@ -1,5 +1,5 @@
 {
-  "drive": {
+  "jp-drive": {
     "sources": ["overture-transportation", "osm-japan"],
     "license_family": "odbl",
     "watch": "overture-transportation",
@@ -17,7 +17,7 @@
       { "name": "県庁前駅 → 名護市役所", "from": [127.6795, 26.2137], "to": [127.9775, 26.5917] }
     ]
   },
-  "walk": {
+  "jp-walk": {
     "sources": ["osm-japan"],
     "license_family": "odbl",
     "watch": "osm-japan",

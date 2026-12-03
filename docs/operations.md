@@ -70,7 +70,7 @@ jp-address/<date>/fuzzy.mokuji  the same as bigrams, for the fuzzy search, 17.6 
 jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/v1/jp-reverse), into one dated folder (since 2026-11-24), the municipalities under jp_reverse_municipalities
 jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB; 95.3 MB keyed by their codes too, with their counts
 jp-reverse/<date>/municipality.mokuji  the municipalities and prefectures, each the union of its areas, 10.2 MB
-routing/<date>/drive/, routing/<date>/walk/  the routing files, uploaded but not served (Routing files, below)
+routing/<date>/jp-drive/, routing/<date>/jp-walk/  the routing files, uploaded but not served (Routing files, below)
 ```
 
 Builds are no longer numbered: each collection's manifest points into a
@@ -271,16 +271,16 @@ every key outside `_private/`, so anyone who knows a file's key can read it.
 
 | Kind | Files | From | Built by | Rebuilt |
 |---|---|---|---|---|
-| drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names from `sources/osm-japan` | `.github/workflows/update-drive.yml` | asked every Tuesday: built when Overture has released (monthly) or the code changed |
-| walk | walk.mokuji, walk-lines.mokuji | `sources/osm-japan` (Geofabrik's extract) | `.github/workflows/update-walk.yml` | every Wednesday, when the extract (daily) or the code changed |
+| jp-drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names from `sources/osm-japan` | `.github/workflows/update-jp-drive.yml` | asked every Tuesday: built when Overture has released (monthly) or the code changed |
+| jp-walk | walk.mokuji, walk-lines.mokuji | `sources/osm-japan` (Geofabrik's extract) | `.github/workflows/update-jp-walk.yml` | every Wednesday, when the extract (daily) or the code changed |
 
 The bucket:
 
 ```
-routing/<date>/drive/*.mokuji      the files, with manifest.json (each file's size and sha256, and the sources' credits),
-routing/<date>/walk/*.mokuji       sources.lock.json (what was read, and the commit) and attribution.json
-routing/drive-latest.json          the manifest of the last upload, its paths under <date>/,
-routing/walk-latest.json           and build_inputs: what the next run compares with
+routing/<date>/jp-drive/*.mokuji   the files, with manifest.json (each file's size and sha256, and the sources' credits),
+routing/<date>/jp-walk/*.mokuji    sources.lock.json (what was read, and the commit) and attribution.json
+routing/jp-drive-latest.json       the manifest of the last upload, its paths under <date>/,
+routing/jp-walk-latest.json        and build_inputs: what the next run compares with
 ```
 
 The scripts stay in proto/, unchanged, while the routers are prototypes;
@@ -308,7 +308,7 @@ The scripts stay in proto/, unchanged, while the routers are prototypes;
    kenro's loadable extension built, and peaked at 13 GB.
 4. `assemble`: manifest.json, sources.lock.json and attribution.json beside
    the files.
-5. `scripts/publish.py routing-drive` (or `routing-walk`): the files to
+5. `scripts/publish.py routing-jp-drive` (or `routing-jp-walk`): the files to
    `routing/<date>/<kind>/`, their sizes checked in the bucket and held to
    within 15% of the last upload's (`--resized` skips that), then
    `routing/<kind>-latest.json`; the kind's folders beyond the three newest
