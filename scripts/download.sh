@@ -59,7 +59,8 @@ get() { curl -fsSL --retry 3 "$@"; }
 
 mkdir -p "$out"
 get -o "$out/catalog.json.part" "$base/v1/datasets"
-# The collections the catalog lists, by the folder their manifest is in.
+# The collections the catalog lists, by the folder their manifest is in; the
+# routing files' manifest is not one (site/app.js FETCHED tells them so too).
 known=$(grep -o '"manifest":"/files/[^"/]*/manifest.json"' "$out/catalog.json.part" | sed 's|.*"/files/||; s|/manifest.json"||')
 if [ "$1" = all ]; then
   set -- $known

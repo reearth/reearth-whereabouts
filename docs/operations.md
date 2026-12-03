@@ -279,8 +279,10 @@ built for all of Japan and uploaded. `/v1/jp-route` (docs/api.md) reads
 the last upload of each kind, by the manifest `ROUTE_DRIVE_MANIFEST` and
 `ROUTE_WALK_MANIFEST` name (`routing/jp-drive-latest.json`,
 `routing/jp-walk-latest.json`; src/route.ts), re-checked every minute as the
-collections' manifests are. They are not a collection: `/v1/datasets` does
-not list them. `/files` serves every key outside `_private/`, so anyone who
+collections' manifests are. They are not a collection, but `/v1/datasets`
+lists them after the collections, as `jp-drive` and `jp-walk`, by the same
+manifests (src/catalog.ts, ROUTINGS), so the landing page and `/attribution`
+show them; `scripts/download.sh` does not fetch them. `/files` serves every key outside `_private/`, so anyone who
 knows a file's key can read them.
 
 An upload is therefore served within two minutes, with no smoke test and

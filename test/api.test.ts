@@ -74,7 +74,8 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/reverse.mokuji", env.FIXTURE_JP_REVERSE);
   await env.reearth_places.put("fixtures/jp/municipality.mokuji", env.FIXTURE_JP_MUNICIPALITY);
   await env.reearth_places.put("fixtures/blob.bin", blob);
-  // /v1/jp-route's probe below walks over them.
+  // /v1/jp-route's probe below walks over them, and the catalog lists them.
+  await uploadRouting("drive");
   await uploadRouting("walk");
 });
 
@@ -248,8 +249,10 @@ describe("/v1/datasets", () => {
     const res = await call("/v1/datasets");
     expect(res.status).toBe(200);
     const { datasets } = await res.json<Answer>();
-    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]);
-    expect(datasets.map((d: Answer) => d.endpoint)).toEqual(["/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse"]);
+    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse", "jp-drive", "jp-walk"]);
+    expect(datasets.map((d: Answer) => d.endpoint)).toEqual([
+      "/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse", "/v1/jp-route", "/v1/jp-route",
+    ]);
     const places = datasets[0];
     expect(places).toMatchObject({ coverage: "world", sources: ["geonames"], updates: "by hand", built: null });
     // No lock beside the fixtures: a place is two documents, so no count;
@@ -446,6 +449,35 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect((await call(`/v1/search?q=na&datasets=${ids}`)).status).toBe(200);
     expect((await call(`/v1/search?q=na&datasets=${ids},places`)).status).toBe(400);
   });
+
+  it("lists the routing files in /v1/datasets, by their manifests, credited as their graph files are", async () => {
+    const { datasets }: Answer = await (await call("/v1/datasets")).json();
+    const drive = datasets.find((d: Answer) => d.id === "jp-drive");
+    const walk = datasets.find((d: Answer) => d.id === "jp-walk");
+    expect(drive).toMatchObject({
+      endpoint: "/v1/jp-route", coverage: "JP", sources: ["overture-transportation", "osm-japan"], built: "2026-12-03", count: null,
+      manifest: "/files/fixtures/route/jp-drive-latest.json", license: ["ODbL-1.0"],
+    });
+    expect(drive.licenses.map((l: Answer) => l.name_ja)).toEqual(["ODbL 1.0"]);
+    // The drive file's own credit, as a route's (route-api.test.ts), not the manifest's.
+    const route: Answer = await (await call("/v1/jp-route?mode=drive&points=139.6,35.614368;139.636465,35.614368")).json();
+    expect(route.found).toBe(true);
+    expect(drive.attribution).toEqual([route.attribution]);
+    expect(drive.files.map((f: Answer) => f.role)).toEqual(["graph", "lines", "hierarchy", "hierarchy", "hierarchy", "hierarchy"]);
+    expect(drive.files[0]).toMatchObject({ url: `/files/fixtures/route/2026-12-03/jp-drive/drive.mokuji` });
+    expect(drive.files[0].content_hash).toMatch(/^sha2-256:[0-9a-f]{64}$/);
+    expect(walk.files.map((f: Answer) => f.role)).toEqual(["graph", "lines"]);
+    expect(walk.updates_ja).toMatch(/^毎週/);
+  });
+
+  it("leaves out a routing upload it cannot read, and lists the rest", async () => {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://whereabouts.test/v1/datasets"), envWith({ ROUTE_WALK_MANIFEST: "fixtures/route/none.json" }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    const { datasets }: Answer = await res.json();
+    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse", "jp-drive"]);
+  });
 });
 
 describe("/attribution", () => {
@@ -457,14 +489,16 @@ describe("/attribution", () => {
     for (const id of ["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]) expect(page).toContain(`id="${id}"`);
     expect(page).toContain("GeoNames (geonames.org), CC BY 4.0");
     expect(page).toContain('<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>');
-    // The routes, which are not a dataset of the catalog, under their own heading.
-    expect(page).toContain('id="route"');
-    expect(page).toContain("Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.");
+    // The routing files, from the catalog too, after what a route shown credits.
+    expect(page.indexOf('id="route"')).toBeGreaterThan(page.indexOf('id="jp-reverse"'));
+    expect(page.indexOf('id="jp-drive"')).toBeGreaterThan(page.indexOf('id="route"'));
+    expect(page).toContain('id="jp-walk"');
+    expect(page).toContain("Overture Maps Foundation");
     expect(page).toContain('<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>');
     const ja = await (await call("/ja/attribution")).text();
     expect(ja).toContain('<html lang="ja"');
     expect(ja).toContain("世界の地名");
-    expect(ja).toContain("徒歩: © OpenStreetMap contributors");
+    expect(ja).toContain("日本の徒歩の経路");
   });
 
   it("gives a dataset's credits as text, and 404 for none", async () => {

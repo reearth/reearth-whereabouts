@@ -6,17 +6,16 @@
 // the files' own (SPEC.md §6), the licenses' names and terms src/licenses.ts.
 // It uses the landing page's stylesheet and the shared nav bar (site/).
 //
-// The routing files /v1/jp-route reads are not in the catalog, and are credited
-// below it, in words written here (ROUTING): their credit is the sources'
-// (sources/overture-transportation, sources/osm-japan), which every answer
-// of /v1/jp-route carries as the files give it.
+// The routing files /v1/jp-route reads (jp-drive, jp-walk) are in the
+// catalog too, after the collections, credited as their graph files are, as
+// every answer of /v1/jp-route is; what a route shown has to credit, which
+// differs, is said once before them (routingAbout).
 //
 // GET /attribution/<id>.txt is a dataset's credits as text, to keep with a
 // copy of its files: scripts/download.sh saves it as ATTRIBUTION.txt.
 
 import { catalogOf } from "./catalog.ts";
 import type { DatasetEntry } from "./catalog.ts";
-import { LICENSES } from "./licenses.ts";
 
 /** The languages the page is in. */
 export type Lang = "en" | "ja";
@@ -34,18 +33,8 @@ interface Words {
   credits: string;
   json: string;
   about: "about" | "about_ja";
-  routing: string;
   routingAbout: string;
-  drives: string;
-  walks: string;
 }
-
-/** The routing files' credits, as their sources give them, and their license. */
-const ROUTING = {
-  drive: "© OpenStreetMap contributors. Available under the Open Database License. Data from TomTom. Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.",
-  walk: "© OpenStreetMap contributors",
-  license: "ODbL-1.0",
-};
 
 const ESCAPED: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ESCAPED[c]);
@@ -62,10 +51,7 @@ const TEXT: Record<Lang, Words> = {
     credits: "Credits",
     json: `The same, for a program: <a href="/v1/datasets"><code>/v1/datasets</code></a> (<code>attribution</code>, <code>licenses</code>).`,
     about: "about",
-    routing: "Routes",
     routingAbout: `Walking and driving routes in Japan (<code>/v1/jp-route</code>) are made from OpenStreetMap and Overture Maps, under the Open Database License. A route is a Produced Work of that database: wherever one is shown, show its credit (the answer's <code>attribution</code>) where its users see it, near the map or the directions, without a click, with a link to <a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a>. A link to this page alone is not enough for routes.`,
-    drives: "Drives",
-    walks: "Walks",
   },
   ja: {
     title: "出典 — Re:Earth Whereabouts",
@@ -78,17 +64,13 @@ const TEXT: Record<Lang, Words> = {
     credits: "出典",
     json: `プログラムから読むなら同じものが <a href="/v1/datasets"><code>/v1/datasets</code></a> にあります（<code>attribution</code>、<code>licenses</code>）。`,
     about: "about_ja",
-    routing: "経路",
     routingAbout: `日本の徒歩と車の経路（<code>/v1/jp-route</code>）は、OpenStreetMap と Overture Maps から Open Database License のもとで作っています。経路はそのデータベースの「生成物」（Produced Work）にあたります。経路を表示するときは、その出典（答えの <code>attribution</code>）を、地図や道順の近くの、クリックしなくても見える場所に表示し、<a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a> へのリンクを付けてください。経路については、このページへのリンクだけでは足りません。`,
-    drives: "車",
-    walks: "徒歩",
   },
 };
 
 export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
   const t = TEXT[lang];
-  const sections = datasets
-    .map((d) => {
+  const section = (d: DatasetEntry) => {
       const licenses = d.licenses
         .map((l) => (l.url ? `<a href="${esc(l.url)}">${esc(lang === "ja" ? l.name_ja : l.name)}</a>` : esc(l.id)))
         .join(lang === "ja" ? "、" : ", ");
@@ -102,8 +84,14 @@ export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
         <ul class="sources">${credits}</ul>
         <p class="text"><a href="/attribution/${esc(d.id)}.txt" download="ATTRIBUTION-${esc(d.id)}.txt">${esc(t.text)}（${esc(d.id)}.txt）</a><span>${esc(t.textNote)}</span></p>
       </section>`;
-    })
-    .join("\n");
+  };
+  // The routing files after the collections, with what a route shown credits.
+  const isRouting = (d: DatasetEntry) => d.endpoint === "/v1/jp-route";
+  const routing = datasets.filter(isRouting);
+  const sections = [
+    ...datasets.filter((d) => !isRouting(d)).map(section),
+    ...(routing.length ? [`<p class="section-lede routing" id="route">${t.routingAbout}</p>`, ...routing.map(section)] : []),
+  ].join("\n");
   return `<!doctype html>
 <html lang="${lang}" data-lang="${lang}">
 <head>
@@ -133,24 +121,11 @@ export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
   <h1>${esc(t.h1)}</h1>
   <p class="section-lede">${t.lede}</p>
   ${sections}
-  ${routingSection(lang)}
   <p class="json">${t.json}</p>
 </main>
 </body>
 </html>
 `;
-}
-
-/** The routing files' credits, apart from the catalog's datasets. */
-function routingSection(lang: Lang): string {
-  const t = TEXT[lang];
-  const odbl = LICENSES[ROUTING.license];
-  return `<section class="credit-set" id="route">
-        <h2><code>route</code> — ${esc(t.routing)}</h2>
-        <p class="about">${t.routingAbout}</p>
-        <p class="licenses"><span class="label">${t.license}</span> <a href="${esc(odbl.url)}">${esc(lang === "ja" ? odbl.name_ja : odbl.name)}</a></p>
-        <ul class="sources"><li>${esc(t.drives)}: ${esc(ROUTING.drive)}</li><li>${esc(t.walks)}: ${esc(ROUTING.walk)}</li></ul>
-      </section>`;
 }
 
 /** A dataset's credits as text: what it is, its licenses and their terms,

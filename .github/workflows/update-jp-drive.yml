@@ -6,8 +6,8 @@ name: Update Japan's drive files
 # bucket, when Overture has released since the last upload or the code that
 # builds them has changed (scripts/publish.py routing-jp-drive --changed).
 # Asked every Tuesday, so a monthly release is built within a week of it; by
-# hand with `force` to build anyway. Nothing serves the files yet: no
-# manifest the Worker reads names them, and /v1/datasets does not list them
+# hand with `force` to build anyway. /v1/jp-route reads the last upload
+# (routing/jp-drive-latest.json), and /v1/datasets lists it as jp-drive
 # (docs/operations.md, "Routing files").
 #
 # The steps and their order are the trial's (proto/TOWARD-RELEASE.md,
