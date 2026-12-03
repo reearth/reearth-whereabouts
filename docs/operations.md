@@ -390,7 +390,11 @@ custom domains are the only routes.
 
 The route Worker, `whereabouts-jp-route` (`route/wrangler.jsonc`,
 `src/route-worker.ts`), answers `/v1/jp-route`: the Worker forwards it there
-through its `ROUTE` service binding, and passes its answer on. A route
+through its `ROUTE` service binding, and passes its answer on, keeping a
+200 in its answer cache for a day (docs/api.md, `/v1/jp-route`). The key
+names the routing manifest's ETag but not the code: after a deploy that
+changes what a route answers, a route asked before it is answered as it
+was until its day is up, or new files are uploaded. A route
 search holds tens of MB, and an isolate that goes over 128 MB is killed
 with every request in it, so routes are searched in isolates of their own,
 one drive or up to three walks at a time in each (`src/admit.ts`), the
@@ -403,7 +407,8 @@ since the Worker's binding names it. To roll back, roll back each Worker
 route Worker); the Worker of the version before this one did not forward
 routes and needs no route Worker. Whether the Cache API keeps its chunks when
 it is reached only through a service binding is not documented: after its
-first deploy, ask the same route twice and check the second answer's
+first deploy, ask the same route twice with `Cache-Control: no-cache` (or
+the second would be the Worker's kept answer) and check the second answer's
 `Server-Timing` for `chunk_miss;desc="0"`. If it is not 0, every read is
 an R2 read, and the route Worker needs a route of its own on the custom
 domain (or `/v1/jp-route` back in the Worker).

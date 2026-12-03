@@ -85,6 +85,9 @@ export type RouteBody = (Omit<Route, "stats" | "attribution" | "license"> | Omit
 // share their reader's cells: a drive of four legs across 関東 held 39 MB
 // of the isolate's 128 (docs/api.md, "What a route costs").
 export const POINTS_MAX = 5;
+/** The header a route's answer names its manifest's ETag in, for the
+ * Worker, which takes it off before passing the answer on. */
+export const MANIFEST_ETAG = "X-Manifest-Etag";
 const CLIENT_MAX_AGE_S = 300;
 const COORDINATE = /^-?\d{1,3}(\.\d+)?$/;
 const FLAGS = ["", "0", "1", "true", "false"];
@@ -262,5 +265,11 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
     dataset: { name: key, version: manifest.build_inputs?.label ?? etag },
     cost: { range_reads: current().stats.reads, bytes: current().stats.bytes, rounds: stats.rounds },
   };
-  return json(value, 200, { "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`, "Server-Timing": serverTiming(current().stats) });
+  // The manifest's ETag, by which the Worker keeps the answer (index.ts
+  // forwardRoute): its own copy of the manifest may be a minute newer or older.
+  return json(value, 200, {
+    "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`,
+    "Server-Timing": serverTiming(current().stats),
+    [MANIFEST_ETAG]: etag,
+  });
 }

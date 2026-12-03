@@ -55,7 +55,9 @@ export interface RequestStore {
   stats: Stats;
   ctx: ExecutionContext;
   pending?: Promise<unknown>[];
-  ranges?: Map<string, Promise<Uint8Array>>;
+  /** The ranges read, kept to the end of the request; null keeps none (a
+   * route's reads, which keep what they read as cells: see readRange). */
+  ranges?: Map<string, Promise<Uint8Array>> | null;
   wanted?: Map<string, Wanted>;
   spare?: Map<string, Uint8Array>;
 }
@@ -391,8 +393,13 @@ export async function readRange(env: BucketEnv, key: string, meta: FileMeta, sta
   if (start > end) return new Uint8Array(0);
   // The same range twice in one request is read once: an exact lookup and a
   // prefix walk start at the same dictionary block, and exact and prefix
-  // hits often share a payload block.
+  // hits often share a payload block. A request with `ranges` null keeps
+  // none: a route keeps every cell it reads, so the bytes kept would be dead
+  // weight, 18 MB on a long drive. What it does read twice (the legs of a
+  // route through a point, each reading the cells there) is read from the
+  // chunk cache again, and counted again.
   const store = current();
+  if (store.ranges === null) return assemble(env, key, meta, start, end);
   const seen = (store.ranges ??= new Map());
   const id = `${key}@${meta.etag}:${start}-${end}`;
   let p = seen.get(id);

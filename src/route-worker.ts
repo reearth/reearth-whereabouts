@@ -21,7 +21,9 @@ import type { RouteEnv } from "./route.ts";
 
 export default {
   async fetch(request, env, ctx) {
-    return als.run({ stats: newStats(), ctx }, async () => {
+    // A search keeps what it reads as cells, and the bytes they were read
+    // from are not kept for it (read.ts readRange).
+    return als.run({ stats: newStats(), ctx, ranges: null }, async () => {
       try {
         const url = new URL(request.url);
         if (url.pathname !== "/v1/jp-route") return json({ error: "not found" }, 404);
