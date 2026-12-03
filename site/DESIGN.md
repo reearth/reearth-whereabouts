@@ -83,6 +83,12 @@ explain; this page links there.
 - **Licenses are shown by name, linked to their terms,** and what to credit
   is on `/attribution` (src/attribution.ts), which the table's note links to:
   no one is sent to the JSON for it.
+- **Who runs it, and that nothing is guaranteed, is said once, small, in the
+  footer** (`notice`): after reearth-papers' operating policy, and as
+  README.md, docs/api.md and docs/openapi.json (`info.description`) say it;
+  change the four together. On a
+  phone it is two lines until 詳しく opens it, rather than taking the
+  screen. The OpenAPI definition (`/openapi.json`) is in the docs, not here.
 - **The headline is provisional.**
 - **Light and dark, phone and desktop,** each checked by looking before a
   change is called done. No horizontal scroll at 390px.

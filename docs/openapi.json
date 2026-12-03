@@ -1,0 +1,2335 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Re:Earth Whereabouts API",
+    "version": "1",
+    "summary": "Open search for places and addresses: place names of the world, and Japan's addresses, postal codes, points of interest, 町丁目 and routes.",
+    "description": "Free, with no key or sign-up. Every answer carries the credits of what it returns, to be shown where it is used. What each parameter does and how results are ranked is in docs/api.md: https://github.com/reearth/reearth-whereabouts/blob/main/docs/api.md\n\nOperated by Eukarya Inc. as part of the Re:Earth ecosystem. This is a best-effort community service: no SLA, no uptime guarantee, no support commitment. The endpoints and the data may change or stop without notice; use it at your own risk, and for production, keep a copy of your own (https://github.com/reearth/reearth-whereabouts#offline).",
+    "contact": {
+      "name": "Re:Earth Whereabouts",
+      "url": "https://github.com/reearth/reearth-whereabouts"
+    }
+  },
+  "externalDocs": {
+    "description": "docs/api.md",
+    "url": "https://github.com/reearth/reearth-whereabouts/blob/main/docs/api.md"
+  },
+  "servers": [
+    {
+      "url": "https://whereabouts.reearth.land"
+    }
+  ],
+  "tags": [
+    {
+      "name": "search",
+      "description": "Names, addresses and postal codes to places"
+    },
+    {
+      "name": "reverse",
+      "description": "Points to the 町丁目 they are in, and the polygons of an address or a code"
+    },
+    {
+      "name": "route",
+      "description": "Drives and walks in Japan"
+    },
+    {
+      "name": "files",
+      "description": "The catalog, the files themselves and their credits"
+    }
+  ],
+  "paths": {
+    "/v1/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "search",
+        "summary": "One query asked of several collections at once",
+        "description": "Each collection answers as its own endpoint does, under its id in `sections`, with its `status` and its own credits; nothing ranks one collection's answers against another's. The other parameters of each collection's endpoint (`limit`, `countries`, `prefer`, `lang`, `near`, `order`) are passed to it, and one it refuses is a 400 in its section.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/q"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "name": "datasets",
+            "in": "query",
+            "description": "Collection ids, comma separated: `places`, `jp-pois`, `jp-postal`, `jp-address`. By default `places,jp-pois,jp-address`, and `jp-postal` too when `q` is a postal code. An id listed twice is asked once.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "places,jp-address"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each collection's answer, or its error, by id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/autocomplete": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "autocomplete",
+        "summary": "Place names, and with types=poi Japan's POIs, completed as typed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/q"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/countries"
+          },
+          {
+            "$ref": "#/components/parameters/prefer"
+          },
+          {
+            "$ref": "#/components/parameters/lang"
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "description": "`place` (the default), `poi`, or `place,poi`: place names, POIs, or both, merged.",
+            "schema": {
+              "type": "string",
+              "default": "place"
+            },
+            "example": "place,poi"
+          },
+          {
+            "$ref": "#/components/parameters/near"
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "description": "For measurement: reads one mokuji file by its R2 key instead of the manifest. A key `/files` does not serve answers 404.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Completion"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/places": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "places",
+        "summary": "Place names of the world, completed as typed",
+        "description": "`/v1/autocomplete` with `types=place`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/q"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/countries"
+          },
+          {
+            "$ref": "#/components/parameters/prefer"
+          },
+          {
+            "$ref": "#/components/parameters/lang"
+          },
+          {
+            "$ref": "#/components/parameters/near"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Completion"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/jp-pois": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "jpPois",
+        "summary": "Japan's points of interest, completed as typed, also near a point",
+        "description": "`/v1/autocomplete` with `types=poi`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/q"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/countries"
+          },
+          {
+            "name": "prefer",
+            "in": "query",
+            "description": "Taken and checked, as by `/v1/autocomplete`; a POI file is one country's, so it changes nothing here.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/lang"
+          },
+          {
+            "$ref": "#/components/parameters/near"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Completion"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/jp-postal": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "jpPostal",
+        "summary": "Japan's postal codes, both ways",
+        "description": "A code, or its first digits, to the addresses it is for; an address to its codes.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "At most 100 characters. Digits with separators (`100-0001`, `〒１００－０００１`) are a code, at most 7 digits; anything else is an address, prefecture first.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "example": "100-0001"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "Taken, as by `/v1/jp-address`, and checked; it changes nothing here.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "address",
+                "households"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The codes or addresses found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostalAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/jp-address": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "jpAddress",
+        "summary": "Japan's addresses to the town (町字) or the municipality, with a point",
+        "description": "The towns `q` begins, else the longest one it begins with (`within`), else those most like it (`fuzzy`). Send `q` URL-encoded.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "At most 100 characters. An address, best written prefecture first.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "example": "東京都千代田区丸の内1-9-1"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`address`: what `q` begins, in dictionary order. `households`: most households first.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "address",
+                "households"
+              ],
+              "default": "address"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The towns and municipalities found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/jp-reverse": {
+      "get": {
+        "tags": [
+          "reverse"
+        ],
+        "operationId": "jpReverse",
+        "summary": "The 町丁目 a point is in; or the polygons of an address or a code",
+        "description": "Ask by `lat` and `lon`, or by `address`, or by `area_code`: one of the three.",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "description": "With `lon`: the point's latitude, in decimal degrees.",
+            "schema": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "example": 35.6586
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "description": "With `lat`: the point's longitude, in decimal degrees.",
+            "schema": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "example": 139.7454
+          },
+          {
+            "name": "address",
+            "in": "query",
+            "description": "In place of `lat` and `lon`: an address, as `/v1/jp-address` writes one or with more after it. At most 100 characters.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "example": "東京都渋谷区宇田川町"
+          },
+          {
+            "name": "area_code",
+            "in": "query",
+            "description": "In place of `lat` and `lon`: a census `KEY_CODE` (9 or 11 digits), a municipality's code (5 digits) or a prefecture's (2); or up to 200 of them, comma separated.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "13113"
+          },
+          {
+            "name": "geometry",
+            "in": "query",
+            "description": "`1` (or `rings`, or empty) adds each result's polygon as `rings`; `geojson` adds it as `geometry`, a GeoJSON Polygon or MultiPolygon; `0`, the default, neither.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "0",
+                "1",
+                "true",
+                "false",
+                "rings",
+                "geojson"
+              ],
+              "default": "0"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "With `address` or `area_code`: the most results given.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The 町丁目 holding the point (by `lat` and `lon`), or the areas named (by `address` or `area_code`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReverseAnswer"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AreaAnswer"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/jp-route": {
+      "get": {
+        "tags": [
+          "route"
+        ],
+        "operationId": "jpRoute",
+        "summary": "A drive or a walk in Japan through two points or more",
+        "description": "A route is a Produced Work of the routing files (ODbL): show its `attribution` where its users see it, without a click.",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": true,
+            "description": "`drive`, the quickest by the roads' speeds, or `walk`, the shortest.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "drive",
+                "walk"
+              ]
+            }
+          },
+          {
+            "name": "points",
+            "in": "query",
+            "required": true,
+            "description": "2 to 5 points, `lon,lat` in decimal degrees (GeoJSON's order), separated by `;`: the start, the points on the way, the end.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "139.7671,35.6812;139.6223,35.4658"
+          },
+          {
+            "name": "avoid",
+            "in": "query",
+            "description": "Drives only. `motorways` keeps off motorways and their links.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "motorways"
+              ]
+            }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "description": "`1`, the default: the line along the roads, their names and numbers, the named junctions, and instructions that name them. `0`: the graph's vertices joined straight, nameless.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "default": "1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A route, or why there is none (`found: false`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Route"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoRoute"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/datasets": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "datasets",
+        "summary": "The catalog: each collection and the routing files, with their files, licenses and credits",
+        "responses": {
+          "200": {
+            "description": "The catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/files/{key}": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "file",
+        "summary": "An object in the bucket, by its key, as /v1/datasets lists it",
+        "description": "The key may hold slashes (`jp-address/2026-11-20/town.mokuji`). A mokuji file is served in ranges (206 for a range, 416 for one past the end, 200 whole); a `.json` object, a manifest above all, is served whole with its ETag, and `If-None-Match` is answered 304. A key ending `/SHA256SUMS` is answered as `/files/{id}/SHA256SUMS`.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The object's key.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "jp-postal/manifest.json"
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "description": "A single byte range.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "bytes=0-65535"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole object",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (a `.json` object)"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "416": {
+            "description": "The range starts past the end"
+          }
+        }
+      }
+    },
+    "/files/{id}/SHA256SUMS": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "sha256sums",
+        "summary": "The SHA-256 of a collection's manifest and of every file it lists, for sha256sum -c",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "A collection's id.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "jp-postal"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`<hex>  <path>` a line, `manifest.json` last",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/attribution": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "attribution",
+        "summary": "Each dataset's credits and licenses, as a page",
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ja/attribution": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "attributionJa",
+        "summary": "Each dataset's credits and licenses, as a page in Japanese",
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/attribution/{id}.txt": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "attributionText",
+        "summary": "A dataset's credits, as text",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "A dataset's id, as /v1/datasets lists it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]+$"
+            },
+            "example": "places"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The credits",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No dataset of that id",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "q": {
+        "name": "q",
+        "in": "query",
+        "required": true,
+        "description": "What was typed. At most 100 characters.",
+        "schema": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "example": "東京タワー"
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "How many results.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 10
+        }
+      },
+      "countries": {
+        "name": "countries",
+        "in": "query",
+        "description": "ISO 3166-1 alpha-2 codes, comma separated, at most 50: only places in these countries.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "JP"
+      },
+      "prefer": {
+        "name": "prefer",
+        "in": "query",
+        "description": "Up to 3 ISO 3166-1 alpha-2 codes, comma separated: places in these countries rank higher; places elsewhere still appear.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "JP"
+      },
+      "lang": {
+        "name": "lang",
+        "in": "query",
+        "description": "A BCP 47 tag: the language to show names in (`ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`). Without it, the first of `Accept-Language` that is one of these.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "ja"
+      },
+      "near": {
+        "name": "near",
+        "in": "query",
+        "description": "`lat,lon` in decimal degrees: POIs near this point rank higher, and every result says how far it is (`distance_m`).",
+        "schema": {
+          "type": "string"
+        },
+        "example": "35.658,139.7016"
+      }
+    },
+    "responses": {
+      "Completion": {
+        "description": "The places or POIs completed",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CompletionAnswer"
+            }
+          }
+        }
+      },
+      "BadRequest": {
+        "description": "The query is not one this endpoint takes",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "The data is not uploaded, or a route search found no room (`Retry-After`)",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before asking again",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Credits": {
+        "type": "array",
+        "description": "Each distinct credit or SPDX license expression of what answered: show them with the results.",
+        "items": {
+          "type": "string"
+        }
+      },
+      "Cost": {
+        "type": "object",
+        "required": [
+          "range_reads"
+        ],
+        "properties": {
+          "range_reads": {
+            "type": "integer",
+            "description": "Range reads this request made"
+          }
+        }
+      },
+      "DatasetRef": {
+        "type": "object",
+        "description": "The manifest that answered, and its version",
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "CompletionDataset": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "segments"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "planet": {
+            "type": "string",
+            "description": "The planet, when it answered for the segments"
+          }
+        }
+      },
+      "Point": {
+        "type": "object",
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          }
+        }
+      },
+      "LonLat": {
+        "type": "array",
+        "description": "[lon, lat]",
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "Bbox": {
+        "type": "array",
+        "description": "[west, south, east, north]",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4
+      },
+      "Span": {
+        "type": "array",
+        "description": "[first, last], indices into the route's `geometry`",
+        "items": {
+          "type": "integer"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "Rings": {
+        "type": "array",
+        "description": "[lon, lat] rings, closed; a point is in the polygon when it is inside an odd number of them",
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/LonLat"
+          }
+        }
+      },
+      "Geometry": {
+        "type": "object",
+        "description": "A GeoJSON Polygon or MultiPolygon",
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "Polygon",
+              "MultiPolygon"
+            ]
+          },
+          "coordinates": {
+            "type": "array",
+            "items": {
+              "type": "array"
+            }
+          }
+        }
+      },
+      "PlaceResult": {
+        "type": "object",
+        "required": [
+          "source",
+          "name",
+          "name_default",
+          "name_lang",
+          "lat",
+          "lon",
+          "population",
+          "match"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "place",
+            "description": "When POIs were asked for too"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`<source id>:<upstream id>`"
+          },
+          "name": {
+            "type": "string",
+            "description": "In the language asked for when the place has a name in it, else `name_default`"
+          },
+          "name_default": {
+            "type": "string"
+          },
+          "name_lang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "distance_m": {
+            "type": "integer",
+            "description": "With `near`: metres from the point"
+          },
+          "population": {
+            "type": "integer"
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "prefix",
+              "code"
+            ]
+          },
+          "segment": {
+            "type": "string",
+            "description": "The file it was found in"
+          }
+        }
+      },
+      "PoiResult": {
+        "type": "object",
+        "required": [
+          "type",
+          "source",
+          "name",
+          "name_default",
+          "name_lang",
+          "lat",
+          "lon",
+          "category",
+          "city",
+          "match"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "poi"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "name_default": {
+            "type": "string"
+          },
+          "name_lang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "distance_m": {
+            "type": "integer"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Overture's taxonomy: `convenience_store`, `train_station`"
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "description": "A station's lines, with the company running each",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "operator"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "operator": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "prefix",
+              "code"
+            ]
+          },
+          "segment": {
+            "type": "string"
+          }
+        }
+      },
+      "CompletionAnswer": {
+        "type": "object",
+        "required": [
+          "q",
+          "normalized",
+          "results",
+          "lang",
+          "prefer",
+          "attribution",
+          "license",
+          "cost"
+        ],
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "normalized": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PlaceResult"
+                },
+                {
+                  "$ref": "#/components/schemas/PoiResult"
+                }
+              ]
+            }
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "place",
+                "poi"
+              ]
+            }
+          },
+          "near": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "prefer": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "license": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/CompletionDataset"
+          },
+          "pois_dataset": {
+            "$ref": "#/components/schemas/CompletionDataset"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost"
+          }
+        }
+      },
+      "PostalAnswer": {
+        "type": "object",
+        "required": [
+          "q",
+          "normalized",
+          "by",
+          "results",
+          "attribution",
+          "license",
+          "dataset",
+          "cost"
+        ],
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "normalized": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "code",
+              "address"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "address",
+                "match"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "match": {
+                  "type": "string",
+                  "enum": [
+                    "exact",
+                    "prefix",
+                    "within"
+                  ]
+                }
+              }
+            }
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "license": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost"
+          }
+        }
+      },
+      "AddressAnswer": {
+        "type": "object",
+        "required": [
+          "q",
+          "normalized",
+          "results",
+          "attribution",
+          "license",
+          "dataset",
+          "cost"
+        ],
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "normalized": {
+            "type": "string"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "address",
+                "lat",
+                "lon",
+                "position_from",
+                "match"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "lat": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "lon": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "position_from": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "self",
+                    "oaza_cho",
+                    "municipality",
+                    null
+                  ]
+                },
+                "match": {
+                  "type": "string",
+                  "enum": [
+                    "exact",
+                    "prefix",
+                    "within",
+                    "fuzzy"
+                  ]
+                },
+                "score": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "A fuzzy result's score"
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "town",
+                    "municipality"
+                  ]
+                },
+                "municipality_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "area_codes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The census small areas the town is drawn as, for /v1/jp-reverse?area_code="
+                },
+                "bbox": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Bbox"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "population": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "households": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "license": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost"
+          }
+        }
+      },
+      "Area": {
+        "type": "object",
+        "description": "A 町丁目 (census small area), a municipality or a prefecture, with its extent, and its polygon as `geometry=` asks",
+        "required": [
+          "address",
+          "bbox"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "address_from": {
+            "type": "string",
+            "enum": [
+              "registry",
+              "census"
+            ]
+          },
+          "prefecture": {
+            "type": "string"
+          },
+          "municipality": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "municipality_code": {
+            "type": "string"
+          },
+          "area_code": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "area",
+              "municipality",
+              "prefecture"
+            ]
+          },
+          "population": {
+            "type": "integer"
+          },
+          "households": {
+            "type": "integer"
+          },
+          "bbox": {
+            "$ref": "#/components/schemas/Bbox"
+          },
+          "rings": {
+            "$ref": "#/components/schemas/Rings"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry"
+          }
+        }
+      },
+      "ReverseAnswer": {
+        "type": "object",
+        "required": [
+          "lat",
+          "lon",
+          "cell",
+          "results",
+          "candidates",
+          "attribution",
+          "license",
+          "dataset",
+          "cost"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "cell": {
+            "type": "string",
+            "description": "The point's geohash cell"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Area"
+            }
+          },
+          "candidates": {
+            "type": "integer"
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "license": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost"
+          }
+        }
+      },
+      "AreaAnswer": {
+        "type": "object",
+        "required": [
+          "normalized",
+          "by",
+          "match",
+          "matched",
+          "results",
+          "attribution",
+          "license",
+          "dataset",
+          "cost"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "area_code": {
+            "type": "string"
+          },
+          "normalized": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "address",
+              "code"
+            ]
+          },
+          "match": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "exact",
+              "within",
+              null
+            ]
+          },
+          "matched": {
+            "type": "integer",
+            "description": "How many areas there were, of which `limit` are given"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Area"
+            }
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "license": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost"
+          }
+        }
+      },
+      "RoadRoute": {
+        "type": "object",
+        "description": "A route number: 国道1号 is network `JP:national`, ref `1`",
+        "required": [
+          "name",
+          "network",
+          "ref"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "network": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RouteCost": {
+        "type": "object",
+        "required": [
+          "range_reads",
+          "bytes",
+          "rounds"
+        ],
+        "properties": {
+          "range_reads": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "rounds": {
+            "type": "integer",
+            "description": "Rounds of reads, one after another"
+          }
+        }
+      },
+      "Route": {
+        "type": "object",
+        "required": [
+          "found",
+          "mode",
+          "metres",
+          "geometry",
+          "legs",
+          "steps",
+          "roads",
+          "junctions",
+          "instructions",
+          "detail",
+          "attribution",
+          "license",
+          "dataset",
+          "cost"
+        ],
+        "properties": {
+          "found": {
+            "type": "boolean",
+            "const": true
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "drive",
+              "walk"
+            ]
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Drives: the time by the file's speeds, with no traffic, lights or tolls"
+          },
+          "metres": {
+            "type": "number"
+          },
+          "geometry": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LonLat"
+            },
+            "description": "A GeoJSON LineString's coordinates"
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "from",
+                "to",
+                "metres",
+                "line",
+                "snapped"
+              ],
+              "properties": {
+                "from": {
+                  "$ref": "#/components/schemas/LonLat"
+                },
+                "to": {
+                  "$ref": "#/components/schemas/LonLat"
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "metres": {
+                  "type": "number"
+                },
+                "line": {
+                  "$ref": "#/components/schemas/Span"
+                },
+                "snapped": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "Metres from each point to the vertex it was snapped to"
+                }
+              }
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "line",
+                "metres",
+                "name",
+                "routes"
+              ],
+              "properties": {
+                "line": {
+                  "$ref": "#/components/schemas/Span"
+                },
+                "metres": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "routes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoadRoute"
+                  }
+                },
+                "stairs": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "roads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "routes",
+                "metres",
+                "line"
+              ],
+              "properties": {
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "routes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoadRoute"
+                  }
+                },
+                "metres": {
+                  "type": "number"
+                },
+                "line": {
+                  "$ref": "#/components/schemas/Span"
+                }
+              }
+            }
+          },
+          "junctions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "kind",
+                "at"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "signals",
+                    "motorway_junction",
+                    "junction"
+                  ]
+                },
+                "at": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "instructions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "at",
+                "point",
+                "name",
+                "routes",
+                "junction",
+                "metres"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "depart",
+                    "turn",
+                    "keep",
+                    "continue",
+                    "waypoint",
+                    "arrive"
+                  ]
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "straight",
+                    "slight right",
+                    "right",
+                    "sharp right",
+                    "uturn",
+                    "sharp left",
+                    "left",
+                    "slight left"
+                  ]
+                },
+                "angle": {
+                  "type": "number",
+                  "description": "Degrees, right positive"
+                },
+                "at": {
+                  "type": "integer"
+                },
+                "point": {
+                  "$ref": "#/components/schemas/LonLat"
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "routes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoadRoute"
+                  }
+                },
+                "junction": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "metres": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "detail": {
+            "type": "boolean"
+          },
+          "attribution": {
+            "type": "string",
+            "description": "To be shown with the route, as it is (ODbL)"
+          },
+          "license": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/RouteCost"
+          }
+        }
+      },
+      "NoRoute": {
+        "type": "object",
+        "required": [
+          "found",
+          "mode",
+          "reason",
+          "message",
+          "leg",
+          "attribution",
+          "license",
+          "dataset",
+          "cost"
+        ],
+        "properties": {
+          "found": {
+            "type": "boolean",
+            "const": false
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "drive",
+              "walk"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "too-far",
+              "no-road-near",
+              "not-connected",
+              "gave-up"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "leg": {
+            "type": "integer",
+            "description": "The leg, from points[leg] to points[leg + 1], without a route"
+          },
+          "attribution": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/RouteCost"
+          }
+        }
+      },
+      "SearchAnswer": {
+        "type": "object",
+        "required": [
+          "q",
+          "sections"
+        ],
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "sections": {
+            "type": "object",
+            "description": "By collection id, those asked: its HTTP `status`, and its endpoint's answer or error",
+            "properties": {
+              "places": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "status"
+                    ],
+                    "properties": {
+                      "status": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/CompletionAnswer"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Error"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "jp-pois": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "status"
+                    ],
+                    "properties": {
+                      "status": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/CompletionAnswer"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Error"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "jp-postal": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "status"
+                    ],
+                    "properties": {
+                      "status": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/PostalAnswer"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Error"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "jp-address": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "status"
+                    ],
+                    "properties": {
+                      "status": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/AddressAnswer"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Error"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "License": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "name_ja",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "SPDX id, or LicenseRef-…"
+          },
+          "name": {
+            "type": "string"
+          },
+          "name_ja": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "FileEntry": {
+        "type": "object",
+        "required": [
+          "role",
+          "url",
+          "length",
+          "content_hash"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "segment",
+              "codes",
+              "planet",
+              "country",
+              "near",
+              "fuzzy",
+              "municipalities",
+              "graph",
+              "lines",
+              "hierarchy"
+            ]
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scheme": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "search": {
+            "type": "object",
+            "description": "The options mokuji's search() takes for this file",
+            "additionalProperties": true
+          },
+          "url": {
+            "type": "string",
+            "description": "A /files URL"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "content_hash": {
+            "type": "string"
+          }
+        }
+      },
+      "DatasetEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "endpoint",
+          "about",
+          "about_ja",
+          "coverage",
+          "sources",
+          "updates",
+          "updates_ja",
+          "query",
+          "built",
+          "count",
+          "manifest",
+          "tokenizer",
+          "attribution",
+          "license",
+          "licenses",
+          "files"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`places`, `jp-pois`, `jp-postal`, `jp-address`, `jp-reverse`; the routing files `jp-drive` and `jp-walk`"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "about": {
+            "type": "string"
+          },
+          "about_ja": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "string",
+            "description": "`world` or a country"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updates": {
+            "type": "string"
+          },
+          "updates_ja": {
+            "type": "string"
+          },
+          "query": {
+            "type": "object",
+            "description": "How a client holding only mokuji asks the files",
+            "required": [
+              "method"
+            ],
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "ranked": {
+                "type": "string"
+              },
+              "near": {
+                "type": "string"
+              },
+              "fallback": {
+                "type": "string"
+              },
+              "then": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "string"
+              },
+              "also": {
+                "type": "string"
+              }
+            }
+          },
+          "built": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "manifest": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer",
+            "description": "Not given for the routing files"
+          },
+          "tokenizer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "license": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "licenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/License"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileEntry"
+            }
+          }
+        }
+      },
+      "Catalog": {
+        "type": "object",
+        "required": [
+          "datasets"
+        ],
+        "properties": {
+          "datasets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatasetEntry"
+            }
+          }
+        }
+      }
+    }
+  }
+}

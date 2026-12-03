@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Write the site into dist-site/, which wrangler serves as static assets
 (wrangler.jsonc "assets"): the page at / in English and at /ja/ in Japanese,
-with its stylesheet, script, icon and the shared navigation bar, and the
-downloader (scripts/download.sh) at /download.sh.
+with its stylesheet, script, icon and the shared navigation bar, the
+downloader (scripts/download.sh) at /download.sh, and the API's OpenAPI
+definition (docs/openapi.json) at /openapi.json, which a page elsewhere may
+fetch (_headers).
 
     python3 scripts/build-site.py
 
@@ -49,6 +51,10 @@ def main():
         if f.name not in SKIP and f.is_file():
             shutil.copy2(f, OUT / f.name)
     shutil.copy2(ROOT / "scripts" / "download.sh", OUT / "download.sh")
+    shutil.copy2(ROOT / "docs" / "openapi.json", OUT / "openapi.json")
+    # Read by the static assets, not served: an API viewer on another origin
+    # reads the definition by its URL.
+    (OUT / "_headers").write_text("/openapi.json\n  Access-Control-Allow-Origin: *\n")
     page = (SITE / "index.html").read_text()
     ja = page
     for old, new, count in JA:

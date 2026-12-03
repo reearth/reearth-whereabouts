@@ -732,6 +732,28 @@ html[data-lang="en"] .ends input {
   color: var(--ink-dim);
   font-size: 0.85rem;
 }
+.footer p {
+  margin: 0;
+}
+/* Who runs it and what is not promised: small, and on a phone two lines
+   until 詳しく opens it (app.js, notice; whole without the script). */
+.footer .notice {
+  max-width: 52rem;
+  margin-bottom: 12px;
+  line-height: 1.6;
+}
+.footer .notice:focus {
+  outline: none;
+}
+.notice-more {
+  margin: -12px 0 6px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--pin);
+  cursor: pointer;
+}
 
 @media (max-width: 860px) {
   .hero {
@@ -774,6 +796,17 @@ html[data-lang="en"] .ends input {
   }
   section + section {
     margin-top: 64px;
+  }
+  .footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .footer .notice.foldable:not(.open) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 }
 

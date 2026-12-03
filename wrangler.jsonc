@@ -18,7 +18,8 @@
   // The site (site/, built into dist-site/ by scripts/build-site.py): / in
   // English, /ja/ in Japanese, and their files. Asked for first; what is not
   // a file (/v1/*, /files/*) goes to the Worker. /download.sh is
-  // scripts/download.sh, copied in by the same script.
+  // scripts/download.sh, and /openapi.json docs/openapi.json, copied in by
+  // the same script.
   "assets": { "directory": "./dist-site", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
   "vars": {
     // The collection /v1/autocomplete answers from, as a key in the bucket.

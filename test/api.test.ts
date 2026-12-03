@@ -11,6 +11,7 @@ import { als, CHUNK, newStats, parseRange, readRange, remember } from "../src/re
 import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
+import openapiText from "../docs/openapi.json?raw";
 import { MokujiIndex } from "mokuji";
 import { routeService, settleRoutes, uploadRouting } from "./route-files.ts";
 
@@ -1624,5 +1625,184 @@ describe("operations.snapshot.tsv", () => {
     const missing = await call(withKey(probe, "_private/tools/none.mokuji"), NO_CACHE);
     expect(hidden.status).toBe(missing.status);
     if (probe.includes("{key}")) expect(await hidden.text()).toBe(await missing.text());
+  });
+});
+
+// docs/openapi.json, served at /openapi.json (scripts/build-site.py), kept in
+// step with the code: it has every public route and every query parameter of
+// operations.snapshot.tsv, which check-operations.ts reads from the code, and
+// what the Worker answers is what it describes.
+describe("docs/openapi.json", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Schema = any;
+  const spec: Schema = JSON.parse(openapiText);
+  const rows = operations.split("\n").slice(1).filter(Boolean).map((line) => line.split("\t"));
+  const publicRows = rows.filter(([, cls]) => cls === "public").map(([op]) => op.split(" "));
+
+  // A route row as the definition's paths, for the rows not written as one.
+  const PATHS_OF: Record<string, string[]> = {
+    "/files/": ["/files/{key}", "/files/{id}/SHA256SUMS"],
+    "/^\\/attribution\\/([a-z0-9-]+)\\.txt$/": ["/attribution/{id}.txt"],
+  };
+  // The functions whose parameters each path reads (src/index.ts route, ask
+  // and search; src/jp.ts; src/route.ts), and the parameters its own
+  // function reads that it does not take: /v1/places and /v1/jp-pois set
+  // types= and drop file= (ask).
+  const READS: Record<string, { own: string[]; also?: string[]; not?: string[] }> = {
+    "/v1/autocomplete": { own: ["parseAutocomplete"] },
+    "/v1/places": { own: ["parseAutocomplete"], not: ["types", "file"] },
+    "/v1/jp-pois": { own: ["parseAutocomplete"], not: ["types", "file"] },
+    "/v1/search": { own: ["search"], also: ["parseAutocomplete", "parseJp"] },
+    "/v1/jp-postal": { own: ["parseJp"] },
+    "/v1/jp-address": { own: ["parseJp"] },
+    "/v1/jp-reverse": { own: ["parseReverse"] },
+    "/v1/jp-route": { own: ["parseRoute"] },
+  };
+  // A parameter read by a name held in a variable (parseReverse).
+  const NAMES: Record<string, string[]> = { "(name)": ["lat", "lon"], "(by[0])": ["address", "area_code"] };
+
+  const paramRows = publicRows
+    .filter(([kind]) => kind === "param")
+    .map(([, fn, name]) => ({ fn, name, names: name.startsWith("(") ? NAMES[name] : [name] }));
+
+  function resolve(s: Schema): Schema {
+    while (s?.$ref) {
+      const ref: string = s.$ref;
+      s = ref.slice(2).split("/").reduce((o: Schema, k: string) => o?.[k], spec);
+      if (!s) throw new Error(`unresolved ${ref}`);
+    }
+    return s;
+  }
+  const queryParams = (path: string): string[] =>
+    (spec.paths[path]?.get?.parameters ?? []).map(resolve).filter((p: Schema) => p.in === "query").map((p: Schema) => p.name);
+
+  it("has a path for every public route, and none other", () => {
+    const routes = publicRows.filter(([kind]) => kind === "route").map(([, path]) => path);
+    expect(routes.filter((r) => !r.startsWith("/") || (r.includes("^") && !PATHS_OF[r]))).toEqual([]);
+    const expected = routes.flatMap((r) => PATHS_OF[r] ?? [r]).sort();
+    expect(Object.keys(spec.paths).sort()).toEqual(expected);
+  });
+
+  it("knows which parameters each path reads", () => {
+    const fns = new Set(Object.values(READS).flatMap((r) => [...r.own, ...(r.also ?? [])]));
+    expect(paramRows.filter((r) => !fns.has(r.fn) || !r.names).map((r) => `${r.fn} ${r.name}`)).toEqual([]);
+  });
+
+  it.each(Object.keys(READS))("lists the query parameters %s takes, and no others", (path) => {
+    const { own, also = [], not = [] } = READS[path];
+    const listed = queryParams(path);
+    const taken = paramRows.filter((r) => own.includes(r.fn)).flatMap((r) => r.names).filter((n) => !not.includes(n));
+    expect(taken.filter((n) => !listed.includes(n))).toEqual([]);
+    const known = paramRows.filter((r) => own.includes(r.fn) || also.includes(r.fn)).flatMap((r) => r.names).filter((n) => !not.includes(n));
+    expect(listed.filter((n) => !known.includes(n))).toEqual([]);
+  });
+
+  /** Where `value` differs from `schema`: its type, enum or const, a
+   * required field missing, or a field the schema does not declare (stricter
+   * than OpenAPI, so that a field the Worker adds is described too); a oneOf
+   * that more than one alternative matches. `extra` are the fields an
+   * allOf's other branches declare. */
+  function differences(value: unknown, schema: Schema, at: string, extra: Set<string> = new Set()): string[] {
+    const s = resolve(schema);
+    if (s.allOf) {
+      const props = (b: Schema): string[] => {
+        const r = resolve(b);
+        return [...Object.keys(r.properties ?? {}), ...(r.oneOf ?? r.anyOf ?? []).flatMap(props)];
+      };
+      return s.allOf.flatMap((b: Schema, i: number) =>
+        differences(value, b, at, new Set([...extra, ...s.allOf.filter((_: Schema, j: number) => j !== i).flatMap(props)])),
+      );
+    }
+    const alternatives: Schema[] | undefined = s.oneOf ?? s.anyOf;
+    if (alternatives) {
+      const each = alternatives.map((b) => differences(value, b, at, extra));
+      const matched = each.filter((d) => d.length === 0).length;
+      if (s.oneOf && matched > 1) return [`${at}: ${matched} alternatives of oneOf match`];
+      return matched ? [] : [`${at}: none of the alternatives (${each.map((d) => d[0]).join("; ")})`];
+    }
+    if ("const" in s && value !== s.const) return [`${at}: not ${JSON.stringify(s.const)}`];
+    if (s.enum && !s.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not in the enum`];
+    if (s.type) {
+      const types: string[] = Array.isArray(s.type) ? s.type : [s.type];
+      const is = (t: string) =>
+        t === "null" ? value === null
+        : t === "integer" ? Number.isInteger(value)
+        : t === "array" ? Array.isArray(value)
+        : t === "object" ? typeof value === "object" && value !== null && !Array.isArray(value)
+        : typeof value === t;
+      if (!types.some(is)) return [`${at}: ${JSON.stringify(value)?.slice(0, 40)} is not ${types.join(" or ")}`];
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap((v, i) => {
+        const item = s.prefixItems?.[i] ?? s.items;
+        return item ? differences(v, item, `${at}[${i}]`) : [];
+      });
+    }
+    if (typeof value === "object" && value !== null) {
+      const o = value as Record<string, unknown>;
+      const missing = (s.required ?? []).filter((k: string) => !(k in o)).map((k: string) => `${at}.${k}: missing`);
+      return [
+        ...missing,
+        ...Object.entries(o).flatMap(([k, v]) => {
+          if (s.properties?.[k]) return differences(v, s.properties[k], `${at}.${k}`);
+          if (typeof s.additionalProperties === "object") return differences(v, s.additionalProperties, `${at}.${k}`);
+          if (s.additionalProperties === true || extra.has(k) || !s.properties) return [];
+          return [`${at}.${k}: not in the definition`];
+        }),
+      ];
+    }
+    return [];
+  }
+
+  const e = encodeURIComponent;
+  const ASKED: [string, number][] = [
+    ["/v1/autocomplete?q=na", 200],
+    [`/v1/autocomplete?q=${e("東京")}&types=place,poi&near=35.68,139.76&lang=en`, 200],
+    ["/v1/places?q=na&prefer=JP", 200],
+    [`/v1/jp-pois?q=${e("東京")}&near=35.68,139.76`, 200],
+    ["/v1/jp-postal?q=1000001", 200],
+    [`/v1/jp-postal?q=${e("東京都千代田区")}`, 200],
+    [`/v1/jp-address?q=${e("東京")}`, 200],
+    [`/v1/jp-address?q=${e("東京都千代田区丸の内1-9-1")}&order=households`, 200],
+    [`/v1/jp-address?q=${e("千代田区丸の内")}`, 200],
+    ["/v1/jp-reverse?lat=35.681236&lon=139.767125&geometry=1", 200],
+    ["/v1/jp-reverse?lat=35.681236&lon=139.767125&geometry=geojson", 200],
+    [`/v1/jp-reverse?address=${e("東京都渋谷区宇田川町")}&geometry=geojson`, 200],
+    ["/v1/jp-reverse?area_code=131130180&geometry=1", 200],
+    [`/v1/jp-reverse?address=${e("東京都渋谷区")}`, 200],
+    [`/v1/search?q=${e("東京")}`, 200],
+    ["/v1/search?q=1000001&datasets=jp-postal,jp-address", 200],
+    ["/v1/datasets", 200],
+    ["/v1/jp-route?mode=walk&points=139.7,35.66;139.7028,35.6618", 200],
+    ["/v1/jp-route?mode=drive&points=139.6,35.614368;139.636465,35.614368", 200],
+    ["/v1/jp-route?mode=walk&points=139.7,35.66;139.9,35.9", 200],
+    ["/v1/places", 400],
+    ["/v1/jp-route?mode=fly&points=0,0;1,1", 400],
+    ["/v1/search?q=9999999&datasets=jp-postal,jp-address", 200],
+    ["/v1/autocomplete?q=na&file=fixtures/none.mokuji", 404],
+    ["/files/fixtures/none.mokuji", 404],
+    ["/files/fixtures/SHA256SUMS", 200],
+    ["/attribution", 200],
+    ["/ja/attribution", 200],
+    ["/attribution/places.txt", 200],
+    ["/attribution/none.txt", 404],
+  ];
+
+  // The path a request is answered at: of the templates it fits, the one
+  // with the most written out (/files/{id}/SHA256SUMS before /files/{key}).
+  const templateOf = (pathname: string) =>
+    Object.keys(spec.paths)
+      .filter((p) => new RegExp(`^${p.split(/\{[^}]+\}/).map((s) => s.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join(".+")}$`).test(pathname))
+      .sort((a, b) => b.replace(/\{[^}]+\}/g, "").length - a.replace(/\{[^}]+\}/g, "").length)[0];
+
+  it.each(ASKED)("describes what %s answers (%i)", async (path, status) => {
+    const res = await call(path, NO_CACHE);
+    expect(res.status).toBe(status);
+    const template = templateOf(path.split("?")[0]);
+    expect(template).toBeDefined();
+    const response = resolve(spec.paths[template].get.responses[String(status)]);
+    const [type, { schema }] = Object.entries<Schema>(response.content)[0];
+    expect(res.headers.get("Content-Type")).toMatch(new RegExp(`^${type}`));
+    if (type === "application/json") expect(differences(await res.json(), schema, "$")).toEqual([]);
   });
 });
