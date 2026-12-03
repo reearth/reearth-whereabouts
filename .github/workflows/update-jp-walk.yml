@@ -1,9 +1,9 @@
-name: Update the walk files
+name: Update Japan's walk files
 
 # Builds the walk files for all of Japan from Geofabrik's latest OSM extract
-# (sources/osm-japan), and uploads them to routing/<date>/walk/ in the
+# (sources/osm-japan), and uploads them to routing/<date>/jp-walk/ in the
 # bucket, when the extract is newer than the last upload's or the code that
-# builds them has changed (scripts/publish.py routing-walk --changed); since
+# builds them has changed (scripts/publish.py routing-jp-walk --changed); since
 # Geofabrik cuts it every day, nearly every run builds. By hand with `force`
 # to build anyway. Nothing serves the files yet: no manifest the Worker reads names
 # them, and /v1/datasets does not list them (docs/operations.md, "Routing
@@ -24,7 +24,7 @@ on:
         default: false
 
 concurrency:
-  group: update-walk
+  group: update-jp-walk
   cancel-in-progress: false
 
 permissions:
@@ -80,7 +80,7 @@ jobs:
         run: |
           # 0: something changed; 3: nothing has; anything else fails the job
           # rather than reading as nothing new, unless `force` builds anyway.
-          rc=0; python3 scripts/publish.py routing-walk --changed || rc=$?
+          rc=0; python3 scripts/publish.py routing-jp-walk --changed || rc=$?
           if [ "$rc" = 0 ] || [ "${{ inputs.force }}" = "true" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           elif [ "$rc" = 3 ]; then
@@ -103,7 +103,7 @@ jobs:
       # Every source of the walk files under ODbL, as the files say they are.
       - name: Licenses
         if: steps.changed.outputs.build == 'true'
-        run: python3 pipeline/routing.py licenses walk
+        run: python3 pipeline/routing.py licenses jp-walk
       - name: Fetch OSM's Japan extract
         if: steps.changed.outputs.build == 'true'
         run: /usr/bin/time -v python -I sources/osm-japan/fetch.py --out work/osm
@@ -118,24 +118,24 @@ jobs:
         run: |
           set -eu -o pipefail
           node --max-old-space-size=8192 proto/walk-route/cli.ts work/walk/walk.mokuji --delay=0 --json > work/walk/walks.json
-          python3 pipeline/routing.py gate walk work/walk/walks.json
+          python3 pipeline/routing.py gate jp-walk work/walk/walks.json
       - if: steps.changed.outputs.build == 'true'
         run: df -h / && ls -l work/walk
       # manifest.json, sources.lock.json and attribution.json beside the files.
       - name: Assemble
         if: steps.changed.outputs.build == 'true'
-        run: python3 pipeline/routing.py assemble walk work/walk --lock work/osm/fetch.lock.json
+        run: python3 pipeline/routing.py assemble jp-walk work/walk --lock work/osm/fetch.lock.json
       - name: Upload
         if: steps.changed.outputs.build == 'true'
         env:
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 scripts/publish.py routing-walk --build work/walk --label "$(date -u +%F)"
+        run: python3 scripts/publish.py routing-jp-walk --build work/walk --label "$(date -u +%F)"
 
       - name: Open an issue
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh issue create --title "Update the walk files failed ($(date -u +%F))" \
+          gh issue create --title "Update Japan's walk files failed ($(date -u +%F))" \
             --body "The walk files' update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is uploaded before the gate passes."

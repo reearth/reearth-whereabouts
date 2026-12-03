@@ -12,7 +12,7 @@ name the routing scripts expect (proto/walk-route/prepare.py and
 proto/drive-route/junctions.py write it into the files' metadata), checked
 against Geofabrik's MD5 of it, and recorded in <out>/fetch.lock.json with its
 sha256, size and Last-Modified; its day is the upstream_version
-(scripts/publish.py routing-walk --changed compares it).
+(scripts/publish.py routing-jp-walk --changed compares it).
 
 A broken connection is resumed with a Range request, a few times. Standard
 library only.
