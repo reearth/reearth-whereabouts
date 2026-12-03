@@ -159,8 +159,11 @@ describe("GET /v1/jp-route", () => {
     const st = first.headers.get("Server-Timing") ?? "";
     expect(st).toContain(`answer;desc="miss"`);
     expect(st).toMatch(/forward;dur=\d+/);
-    // The route Worker's own timing, passed on.
+    // The route Worker's own timing, passed on, with its phases and the search's.
     expect(st).toMatch(/total;dur=\d+/);
+    for (const phase of ["request", "manifest", "admit", "prepare", "route", "body", "stringify", "route_ends", "route_search", "route_detail", "route_join", "route_instructions"]) {
+      expect(st).toMatch(new RegExp(`(^|, )${phase};dur=[\\d.]+(,|$)`));
+    }
     const searched: Answer = await first.json();
     expect(searched.cost.rounds).toBeGreaterThan(0);
     // The same parameters in another order are the same request.

@@ -449,7 +449,9 @@ export function parseRange(header: string, size: number): [start: number, end: n
   return [start, end];
 }
 
-export function serverTiming(stats: Stats): string {
+/** The Server-Timing of an answer: what it read, and `phases` (a route's:
+ * route.ts findRoute) before its total. */
+export function serverTiming(stats: Stats, phases: string[] = []): string {
   return [
     // `hit` when the whole answer came from the answer cache (index.ts).
     ...(stats.answer ? [`answer;desc="${stats.answer}"`] : []),
@@ -459,6 +461,7 @@ export function serverTiming(stats: Stats): string {
     `r2;desc="${stats.r2reads}";dur=${stats.r2ms}`,
     `r2_meta;desc="${stats.r2meta}";dur=${stats.r2metaMs}`,
     `open;dur=${stats.open}`,
+    ...phases,
     `total;dur=${Date.now() - stats.start}`,
   ].join(", ");
 }

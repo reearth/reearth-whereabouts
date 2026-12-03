@@ -31,6 +31,14 @@ export function metres(lon1: number, lat1: number, lon2: number, lat2: number): 
   return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
 }
 
+/** Whether two points at these latitudes are surely more than `m` metres
+ * apart by metres(), whatever their longitudes: the distance on the sphere
+ * is never less than the difference in latitude (with a margin for rounding).
+ * A cheap test before metres() over many points. */
+export function apartByLatitude(lat1: number, lat2: number, m: number): boolean {
+  return Math.abs(lat2 - lat1) * rad * 6371008.8 > m * (1 + 1e-9) + 1e-6;
+}
+
 /** Metres in a degree of latitude, near enough for covering cells. */
 export const METRES_A_DEGREE = 111320;
 
@@ -40,33 +48,39 @@ export class Heap<T extends [number, ...unknown[]]> {
   get size(): number {
     return this.a.length;
   }
+  // Sifting moves the entries past the one sifted and puts it once where it
+  // stops: the same places as swapping it along, without the swaps.
   push(item: T): void {
     const a = this.a;
+    let i = a.length;
     a.push(item);
-    let i = a.length - 1;
+    const v = item[0];
     while (i > 0) {
       const p = (i - 1) >> 1;
-      if (a[p][0] <= a[i][0]) break;
-      [a[p], a[i]] = [a[i], a[p]];
+      if (a[p][0] <= v) break;
+      a[i] = a[p];
       i = p;
     }
+    a[i] = item;
   }
   pop(): T {
     const a = this.a;
     const top = a[0];
     const last = a.pop()!;
-    if (a.length) {
-      a[0] = last;
+    const n = a.length;
+    if (n) {
+      const v = last[0];
       let i = 0;
       for (;;) {
         const l = 2 * i + 1, r = l + 1;
-        let m = i;
-        if (l < a.length && a[l][0] < a[m][0]) m = l;
-        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        let m = i, mv = v;
+        if (l < n && a[l][0] < mv) (m = l), (mv = a[l][0]);
+        if (r < n && a[r][0] < mv) m = r;
         if (m === i) break;
-        [a[m], a[i]] = [a[i], a[m]];
+        a[i] = a[m];
         i = m;
       }
+      a[i] = last;
     }
     return top;
   }
@@ -89,6 +103,31 @@ export function guessLines(source: FileSource): string | null {
 export interface ReadStats {
   requests: number;
   bytes: number;
+}
+
+/** Milliseconds a route spent, by phase, as performance.now() counts them:
+ * in a browser or Node, the time each took; in a Cloudflare Worker, where
+ * the clock moves only with I/O, the time to the last I/O within it, so that
+ * a phase of CPU alone reads 0. Legs searched at once each add theirs, and
+ * the cells' reads (`io`, `parse`) are within the phase that made them; two
+ * reads at once (of the drive file's cells and the hierarchy's, or of two
+ * legs) each count their wait, so `io` may be more than its phase. */
+export type Phases = Record<string, number>;
+
+/** Adds the milliseconds since `since` to `phase`, and gives the time now. */
+export function lap(phases: Phases, phase: string, since: number): number {
+  const now = performance.now();
+  phases[phase] = (phases[phase] ?? 0) + (now - since);
+  return now;
+}
+
+/** What `after` adds to `before`, phase by phase: every phase `after` has
+ * that `before` has not, or that took time since, 0 ms included where
+ * `before` had none (a Worker's clock may not have moved in it). */
+export function phasesSince(after: Phases, before: Phases): Phases {
+  const out: Phases = {};
+  for (const [k, v] of Object.entries(after)) if (!(k in before) || v !== before[k]) out[k] = v - (before[k] ?? 0);
+  return out;
 }
 
 /** Numbers of a cell, as kept once read: an Int32Array when every one is an

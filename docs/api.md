@@ -1045,8 +1045,20 @@ or `no-store` is searched, and its answer kept; a HEAD is searched.
 `Server-Timing` on an answer from there is `answer;desc="hit"` and the
 Worker's own timings; on a search, the route Worker's timings (as
 `/v1/autocomplete`'s), then `answer;desc="miss"`, then `forward`, the time
-the Worker waited for the route Worker's answer: `forward` less `total` is
-the hop between the two.
+the Worker waited for the route Worker's answer. Before its `total`, the
+route Worker gives each phase of a search: its own (`request`, `manifest`,
+`admit`, `prepare` for the files opened and a hierarchy's core read,
+`route` for the search, `body`, `stringify`), and the search's within
+`route` (`route_ends`, the cells around the points; `route_climb`;
+`route_search`; `route_unpack`; `route_detail`, the line file;
+`route_join` with `route_instructions`; and within those `route_io` and
+`route_parse`, the waits for the cells' reads and the reading of their
+JSON), each summed over the legs searched at once, so that `route_io` may
+be more than the phase it is in. In a Worker the clock moves only with
+I/O: a phase is the time to the last I/O within it, a phase of CPU alone
+reads 0, and CPU after the last I/O of the request is in no phase and not
+in `total`, but is in `forward` less `total`, with the hop between the two
+Workers.
 
 ### Credit
 

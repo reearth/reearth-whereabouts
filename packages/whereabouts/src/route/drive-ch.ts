@@ -35,9 +35,9 @@ import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
 import { DriveGraph, onward } from "./drive.ts";
 import type { DriveCell, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveSearchOptions, DriveStats, RoundCounter, Snap } from "./drive.ts";
-import { Groups, Heap, METRES_A_DEGREE, attrs, metres, packed } from "./shared.ts";
+import { Groups, Heap, METRES_A_DEGREE, apartByLatitude, attrs, lap, metres, packed } from "./shared.ts";
 import { States } from "./states.ts";
-import type { FileSource, LonLat, Numbers } from "./shared.ts";
+import type { FileSource, LonLat, Numbers, Phases } from "./shared.ts";
 
 const rad = Math.PI / 180;
 
@@ -221,6 +221,11 @@ export class DriveCH implements RoundCounter {
     this.motorways = Boolean(a.motorways ?? true);
   }
 
+  /** What its searches spent, by phase: its graph's. */
+  get phases(): Phases {
+    return this.graph.phases;
+  }
+
   get stats(): DriveStats {
     const a = this.graph.stats, b = this.ch.stats;
     return { requests: a.requests + b.requests, bytes: a.bytes + b.bytes, chBytes: b.bytes, linesBytes: a.linesBytes };
@@ -233,9 +238,12 @@ export class DriveCH implements RoundCounter {
     if (!want.length) return;
     const core = this.core?.cell;
     const read = want.filter((d) => d !== core?.doc);
+    const t = performance.now();
     const texts = read.length ? await this.ch.payloadSpan(read) : [];
+    const parse = lap(this.phases, "io", t);
     const textOf = new Map(read.map((d, i) => [d, texts[i]]));
     for (const d of want) this.keep(d === core?.doc ? core : chCell(textOf.get(d)!, d));
+    lap(this.phases, "parse", parse);
   }
 
   /** A cell, kept: the documents of the keys it names noted, its vertices'
@@ -251,7 +259,9 @@ export class DriveCH implements RoundCounter {
     const want = [...new Set(docs)].filter((d) => !this.unpackCells.has(d));
     if (!want.length) return;
     this.rounds++;
+    const t = performance.now();
     const texts = await this.ch.payloadSpan(want);
+    const parse = lap(this.phases, "io", t);
     want.forEach((d, i) => {
       const { s, o } = JSON.parse(texts[i]) as { s: number[]; o: number[] };
       const byId = new Map<number, Unpacked>();
@@ -259,6 +269,7 @@ export class DriveCH implements RoundCounter {
       for (let j = 0; j < o.length; j += 9) byId.set(o[j], { original: o.slice(j + 1, j + 9) });
       this.unpackCells.set(d, byId);
     });
+    lap(this.phases, "parse", parse);
   }
 
   /** Drive cells and hierarchy cells, read at once: one round. */
@@ -387,6 +398,7 @@ export class DriveCH implements RoundCounter {
     { radius, turns = true, maxCells = 3000, motorways = true, detail = true }: Omit<DriveSearchOptions, "prefetch" | "radius"> & { radius: number[] },
   ): Promise<DriveResult> {
     const g = this.graph;
+    const t0 = performance.now();
     const reach = radius[1];
     if (detail && g.hasDetail) g.openLines().catch(() => {});
     const [da, db] = await Promise.all([g.snap(from[0], from[1]), g.snap(to[0], to[1])]);
@@ -400,6 +412,7 @@ export class DriveCH implements RoundCounter {
     await this.load([...da, ...db, ...allowed], [...nearCH, this.topDoc]);
     const a = g.nearest(from[0], from[1], da, motorways);
     const b = g.nearest(to[0], to[1], db, motorways);
+    const t1 = lap(this.phases, "ends", t0);
     if (!a || !b) return { found: false, reason: "no road near a point", rounds: this.rounds, stats: this.stats };
 
     // The way down: from the level-0 vertices near the destination, up, and
@@ -408,7 +421,10 @@ export class DriveCH implements RoundCounter {
     const entries: number[] = [];
     for (const d of [...nearCH, this.topDoc]) {
       const c = this.chCells.get(d)!;
-      for (let i = 0; i < c.k.length; i++) if (metres(c.p[i * 3] / 1e6, c.p[i * 3 + 1] / 1e6, to[0], to[1]) <= reach) entries.push(c.k[i]);
+      for (let i = 0; i < c.k.length; i++) {
+        const lat = c.p[i * 3 + 1] / 1e6;
+        if (!apartByLatitude(lat, to[1], reach) && metres(c.p[i * 3] / 1e6, lat, to[0], to[1]) <= reach) entries.push(c.k[i]);
+      }
     }
     const seen = new Set(entries);
     let frontier = entries;
@@ -440,7 +456,8 @@ export class DriveCH implements RoundCounter {
     for (const d of [...nearCH, this.topDoc]) {
       const c = this.chCells.get(d)!;
       for (let i = 0; i < c.k.length; i++) {
-        if (metres(c.p[i * 3] / 1e6, c.p[i * 3 + 1] / 1e6, from[0], from[1]) > reach) continue;
+        const lat = c.p[i * 3 + 1] / 1e6;
+        if (apartByLatitude(lat, from[1], reach) || metres(c.p[i * 3] / 1e6, lat, from[0], from[1]) > reach) continue;
         for (const o of c.into.get(i) ?? []) {
           const higher = c.e[o + 2];
           if (!downNear.has(higher)) downNear.set(higher, []);
@@ -448,6 +465,7 @@ export class DriveCH implements RoundCounter {
         }
       }
     }
+    lap(this.phases, "climb", t1);
 
     const r = await this.search(a, b, { from, to, radius, allowed: new Set(allowed), down, downNear, turns, maxCells, motorways, detail });
     return { ...r, snapped: [a.m, b.m], climbRounds, downVertices: seen.size, rounds: this.rounds, stats: this.stats, ...g.credit };
@@ -463,6 +481,7 @@ export class DriveCH implements RoundCounter {
     },
   ): Promise<Omit<DriveResult, "rounds" | "stats">> {
     const g = this.graph;
+    const t0 = performance.now();
     const unit = this.unit;
     const goalInfo = this.info(b.key)!;
     const goal = goalInfo.p;
@@ -611,7 +630,8 @@ export class DriveCH implements RoundCounter {
         // Descending is allowed only where the lower level may be used.
         if (m.change && nf.level > f.level && !near(nf.p, nf.level)) continue;
         const ng = gc + m.cost;
-        const ns = stateOf(m.next, m.seg, m.back, m.along, phaseOf(m), true);
+        const nextPhase = phaseOf(m);
+        const ns = stateOf(m.next, m.seg, m.back, m.along, nextPhase, true);
         if (ng >= states.best[ns]) continue;
         states.best[ns] = ng;
         states.prev[ns] = state;
@@ -621,9 +641,10 @@ export class DriveCH implements RoundCounter {
         states.prevId[ns] = m.ch ? m.ch.id : -1;
         states.prevLevel[ns] = nf.level;
         states.prevChange[ns] = m.change ? 1 : 0;
-        heap.push([ng + bound(nf.p), ng, m.next, m.seg, ns, m.back, m.along, phaseOf(m)]);
+        heap.push([ng + bound(nf.p), ng, m.next, m.seg, ns, m.back, m.along, nextPhase]);
       }
     }
+    const t1 = lap(this.phases, "search", t0);
     const result = { found: found !== null, motorways, expanded, banned, uturns, cellsRead: g.cells.size + this.chCells.size, ends: [a.key, b.key] as [number, number] };
     if (found === null) return { ...result, reason };
 
@@ -660,6 +681,7 @@ export class DriveCH implements RoundCounter {
       first = false;
       todo = next;
     }
+    const t2 = lap(this.phases, "unpack", t1);
     // An original edge is named by the keys of the level it is on, its
     // segment and points from its record; the drive file's steps as found.
     type Flat = { from: number; to: number; seg: number; dm: number; level: number; geo?: number; change?: boolean };
@@ -716,6 +738,7 @@ export class DriveCH implements RoundCounter {
       }
       Object.assign(out, await g.detail(pieces, this));
     }
+    lap(this.phases, "detail", t2);
     return out;
   }
 
