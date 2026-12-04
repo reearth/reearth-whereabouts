@@ -827,8 +827,9 @@ $("to").placeholder = t("Yokohama Station", "横浜駅");
 function setTravel(how) {
   travel = how;
   for (const b of document.querySelectorAll("[data-travel]")) b.setAttribute("aria-pressed", String(b.dataset.travel === how));
-  // Motorways are for drives.
-  $("avoid-label").hidden = how !== "drive";
+  // Motorways are for drives. A walk keeps the checkbox's room, so that
+  // nothing below it moves.
+  $("avoid-label").style.visibility = how === "drive" ? "" : "hidden";
 }
 for (const b of document.querySelectorAll("[data-travel]")) {
   b.addEventListener("click", () => {
