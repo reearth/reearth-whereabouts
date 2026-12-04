@@ -23,8 +23,8 @@ SITE = ROOT / "site"
 OUT = ROOT / "dist-site"
 SKIP = {"DESIGN.md"}
 
-TITLE_EN = "Re:Earth Whereabouts — open search for places and addresses"
-TITLE_JA = "Re:Earth Whereabouts — 場所と住所を、オープンに検索"
+TITLE_EN = "Re:Earth Whereabouts — open search for places and routes"
+TITLE_JA = "Re:Earth Whereabouts — 場所と経路を、オープンに検索"
 DESC_EN = ("Place names, Japan's addresses, postal codes, points of interest and routes, from open data: "
            "a free API, or files you download and use offline.")
 DESC_JA = "世界の地名と、日本の住所・郵便番号・施設・経路を、オープンデータから。無料の API でも、ダウンロードしてオフラインでも使えます。"

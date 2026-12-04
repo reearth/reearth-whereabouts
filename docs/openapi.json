@@ -3,7 +3,7 @@
   "info": {
     "title": "Re:Earth Whereabouts API",
     "version": "1",
-    "summary": "Open search for places and addresses: place names of the world, and Japan's addresses, postal codes, points of interest, 町丁目 and routes.",
+    "summary": "Open search for places and routes: place names of the world, and Japan's addresses, postal codes, points of interest, 町丁目 and routes.",
     "description": "Free, with no key or sign-up. Every answer carries the credits of what it returns, to be shown where it is used. What each parameter does and how results are ranked is in docs/api.md: https://github.com/reearth/reearth-whereabouts/blob/main/docs/api.md\n\nOperated by Eukarya Inc. as part of the Re:Earth ecosystem. This is a best-effort community service: no SLA, no uptime guarantee, no support commitment. The endpoints and the data may change or stop without notice; use it at your own risk, and for production, keep a copy of your own (https://github.com/reearth/reearth-whereabouts#offline).",
     "contact": {
       "name": "Re:Earth Whereabouts",
