@@ -33,8 +33,9 @@ explain; this page links there.
   two, 出発 and 到着, each suggesting places as the box finds them
   (`/v1/search`, those in Japan with a point), with 車 / 徒歩 and, for
   drives, 高速・有料道路をなるべく使わない (Avoid motorways and tolls;
-  `avoid=motorways,motorroads,tolls`) beside the switch, below it where the
-  row is too narrow. A route is asked once both ends
+  `avoid=motorways,motorroads,tolls`) on a row of their own under the
+  switch, the checkbox's room kept for a walk, so that nothing moves
+  between 車 and 徒歩. A route is asked once both ends
   are chosen, and again when an option changes. In routes a click on the
   map places the start, then the end, the field showing the point as
   lat, lon (as on Mokuji's page), and a click with both placed starts
