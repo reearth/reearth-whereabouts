@@ -22,7 +22,7 @@ explain; this page links there.
 ## Rules
 
 - **The search is real.** The box asks `/v1/search` (and `/v1/jp-pois?near=`,
-  below), a route asks `/v1/jp-route`, a click on the map asks
+  below), a route asks `/v1/jp-route`, a click on the map among places asks
   `/v1/jp-reverse`, and the datasets and sources are read from
   `/v1/datasets`, so the page lists what is served. Nothing is a recording.
 - **One click to try, under the box** (`EXAMPLES`, as on Mokuji's page): one
@@ -35,8 +35,10 @@ explain; this page links there.
   drives, 高速・有料道路をなるべく使わない (Avoid motorways and tolls;
   `avoid=motorways,motorroads,tolls`) beside the switch, below it where the
   row is too narrow. A route is asked once both ends
-  are chosen, and again when an option changes. A click on the map still
-  shows its 町丁目; it does not place an end.
+  are chosen, and again when an option changes. In routes a click on the
+  map places the start, then the end, the field showing the point as
+  lat, lon (as on Mokuji's page), and a click with both placed starts
+  again; in places it shows its 町丁目. A line under the map says which.
 - **A route is drawn along its roads** in the accent, its ends dots as a
   search's are, the map moved to show it; a road hovered says its name.
   Under the box: its time and distance (a walk, its distance alone), the

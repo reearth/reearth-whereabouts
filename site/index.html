@@ -113,13 +113,20 @@
           <div class="examples" id="examples"></div>
           <div class="route-result" id="route-result" aria-live="polite" hidden></div>
           <ol class="results" id="results" aria-live="polite"></ol>
-          <p class="hint">
+          <p class="credits" id="credits"></p>
+        </div>
+        <div>
+          <div class="map" id="map" aria-label="Map"></div>
+          <!-- What a click on the map does, by mode (app.js setMode). -->
+          <p class="hint" id="hint-places">
             <span lang="en">Click the map in Japan for the town block there.</span>
             <span lang="ja">地図をクリックすると、その地点の町丁目を表示します。</span>
           </p>
-          <p class="credits" id="credits"></p>
+          <p class="hint" id="hint-routes" hidden>
+            <span lang="en">Click the map for the start, then for the end.</span>
+            <span lang="ja">地図をクリックして、出発地と到着地を選んでください。</span>
+          </p>
         </div>
-        <div class="map" id="map" aria-label="Map"></div>
       </section>
 
       <section class="ways" id="use">
