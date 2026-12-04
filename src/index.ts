@@ -648,16 +648,21 @@ async function forwardRoute(request: Request, env: Env): Promise<Response> {
   }
 }
 
-/** A route's answer from the answer cache, with its cost 0; null if there is
- * none, or it cannot be read (and the route is searched). */
+/** A route's answer from the answer cache, with its cost 0 and the cost of
+ * the search that made it as `searched_cost`; null if there is none, or it
+ * cannot be read (and the route is searched). */
 async function fromRouteCache(key: string, stats: Stats): Promise<Response | null> {
   try {
     const cached = await caches.default.match(key);
     if (!cached) return null;
     // What forwardRoute put there: the route Worker's answer, whose cost is
-    // what that search read; this one read nothing.
-    const body = await cached.json<{ cost?: Record<string, number> }>();
-    if (body.cost) body.cost = { range_reads: 0, bytes: 0, rounds: 0 };
+    // what that search read; this one read nothing. The landing page shows
+    // the search's (site/app.js, routeCost).
+    const body = await cached.json<{ cost?: Record<string, number>; searched_cost?: Record<string, number> }>();
+    if (body.cost) {
+      body.searched_cost = body.cost;
+      body.cost = { range_reads: 0, bytes: 0, rounds: 0 };
+    }
     stats.answer = "hit";
     return json(body, 200, { "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`, "Server-Timing": serverTiming(stats) });
   } catch (e) {

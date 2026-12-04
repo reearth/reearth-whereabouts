@@ -1014,7 +1014,8 @@ with `dataset` and `cost` as every answer here has them in place of its
   cache, `cost.bytes` their bytes, `cost.rounds` the rounds of reads one
   after another. Neither counts what opening the files read, which an
   isolate does once. An answer from the answer cache (below) read nothing:
-  its `cost` is all 0.
+  its `cost` is all 0, and `searched_cost` is the `cost` of the search
+  that made it.
 
 No route is still an answer, 200, with `found: false`, `reason`, the
 package's `message`, and `leg`, the leg (from `points[leg]` to

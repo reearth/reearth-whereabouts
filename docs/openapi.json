@@ -1932,6 +1932,14 @@
           },
           "cost": {
             "$ref": "#/components/schemas/RouteCost"
+          },
+          "searched_cost": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RouteCost"
+              }
+            ],
+            "description": "On an answer from the answer cache, whose cost is 0: the cost of the search that made it"
           }
         }
       },
@@ -1987,6 +1995,14 @@
           },
           "cost": {
             "$ref": "#/components/schemas/RouteCost"
+          },
+          "searched_cost": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RouteCost"
+              }
+            ],
+            "description": "On an answer from the answer cache, whose cost is 0: the cost of the search that made it"
           }
         }
       },
