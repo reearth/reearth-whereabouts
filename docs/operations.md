@@ -103,7 +103,10 @@ and municipality keys of `jp-reverse`, its payload's `MUNICIPALITY_CODE`,
 new column a Worker before ignores (`wikidata`, v4 and pois-v7) waits too:
 the answer cache keys an answer by the manifest's ETag, not by the Worker
 (`answerKey`), so what the Worker before answered from the new files, with
-no `wikidata`, the new one would serve for up to seven days.
+no `wikidata`, the new one would serve for up to seven days. The weekly POI
+update rebuilds on its own when `pipeline/pois.py` or `policy.py` changes
+(`--changed`), so the deploy of the commit that adds such a column has to
+land before the next Monday's run.
 
 Every collection is uploaded by `scripts/publish.py <collection>` (above,
 "Monthly POIs, postal codes and addresses"): with rclone, through R2's S3

@@ -339,7 +339,9 @@ export function parsePlace(payload: string, { code = false, idPrefix = null }: {
     source: expandId(source, idPrefix) || null,
     labels: parseLabels(labelsAt >= 0 ? cols[labelsAt] : undefined),
   };
-  if (wikidataAt >= 0 && cols[wikidataAt]) place.wikidata = cols[wikidataAt];
+  // Only an item id: a planet or code file before v4 read without `code`
+  // (autocomplete file=) has its country in the eighth column.
+  if (wikidataAt >= 0 && /^Q[1-9][0-9]*$/.test(cols[wikidataAt] ?? "")) place.wikidata = cols[wikidataAt];
   if (code && cols.length >= 7) place.country = cols[cols.length - 1] || null;
   if (!code && cols.length >= POI_COLUMNS) {
     // A POI file (pipeline/pois.py): the place columns, with population
@@ -645,6 +647,7 @@ export async function complete(dataset: Dataset, q: string, limit: number, {
     seen.rank = Math.max(seen.rank, p.rank);
     seen.order = Math.min(seen.order, p.order);
     seen.country ??= p.country;
+    seen.wikidata ??= p.wikidata;
   }
   const longEnough = !/^[\x00-\x7f]*$/.test(normalized) || normalized.length >= exactAsciiMin;
   // Among them, places shown under that very name first: Red Fort is also

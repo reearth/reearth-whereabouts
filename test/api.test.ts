@@ -1210,6 +1210,9 @@ describe("helpers", () => {
     expect(parsePlace(`${v2}\t\tJP`, { code: true })).not.toHaveProperty("wikidata");
     for (const old of [v0, v1, v2]) expect(parsePlace(old)).not.toHaveProperty("wikidata");
     for (const old of [`${v1}\tJP`, `${v2}\tJP`]) expect(parsePlace(old, { code: true })).not.toHaveProperty("wikidata");
+    // A planet or code file before v4 read as a segment (autocomplete file=):
+    // its eighth column is the country, not an item id.
+    expect(parsePlace(`${v2}\tJP`)).not.toHaveProperty("wikidata");
 
     const poi = "東京タワー\t139.7454376\t35.6585808\t\t1989\tgeonames:8030107\tja:\tobservatory\t港区\tg";
     const poiV6 = `${poi}\t`;

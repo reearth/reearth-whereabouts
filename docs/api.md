@@ -369,10 +369,10 @@ have closed and copies filed far from the place (the table below, and the
   each, as the data names them:
   `[{ "name": "山手線", "operator": "東日本旅客鉄道" }, …]`. Other POIs have
   no `lines`.
-- From pois-v7 a POI built from a GeoNames record has `wikidata`, as a
-  place does, when GeoNames links it. Other POIs have no `wikidata`.
   `name` follows `lang` as for places, from the names the record has in
   `ja`, `en`, `ko` and Chinese; few records in Japan have them.
+- From pois-v7 a POI built from a GeoNames record has `wikidata`, as a
+  place does, when GeoNames links it. Other POIs have no `wikidata`.
 - `attribution` and `license` are those of **the POIs returned**, not of
   the whole file: Overture's credit when an Overture record is among them,
   then the credit of each dataset the results came from, as Overture words it (`Data from Meta. Available
