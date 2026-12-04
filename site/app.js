@@ -593,12 +593,20 @@ function routeCredit(body) {
 }
 
 // What the search read (cost): its bytes, and the rounds of reads one after
-// another, as a page reading the files itself would read them.
-function routeCost(cost) {
+// another, as a page reading the files itself would read them. An answer
+// kept from an earlier search read nothing, and says what that search read
+// (searched_cost).
+function routeCost(body) {
+  const cost = body.searched_cost ?? body.cost;
   if (!cost) return "";
   const rounds = cost.rounds ?? 0;
-  if (cost.bytes == null) return t(`Read in ${rounds} rounds`, `読み込み ${rounds} 回`);
-  const read = size(cost.bytes);
+  const read = cost.bytes == null ? null : size(cost.bytes);
+  if (body.searched_cost) {
+    return read == null
+      ? t(`Kept from an earlier search, which read in ${rounds} rounds`, `前に探した答えです（読み込み ${rounds} 回）`)
+      : t(`Kept from an earlier search, which read ${read} in ${rounds} rounds`, `前に探した答えです（読んだのは ${read}・${rounds} 回）`);
+  }
+  if (read == null) return t(`Read in ${rounds} rounds`, `読み込み ${rounds} 回`);
   return t(`Read ${read} in ${rounds} rounds`, `読んだのは ${read}・${rounds} 回`);
 }
 
@@ -620,7 +628,7 @@ function showRouteResult(body) {
     ${names.length ? `<p class="roads" title="${escape(names.join(" → "))}">${names.map((n) => `<span>${escape(n)}</span>`).join("")}</p>` : ""}
     ${steps.length ? `<details class="steps"><summary>${escape(t("Directions", "道順"))}</summary><ol>${steps.map(instruction).join("")}</ol></details>` : ""}
     <p class="credits">${routeCredit(body)}</p>
-    <p class="credits">${escape(routeCost(body.cost))}</p>`;
+    <p class="credits">${escape(routeCost(body))}</p>`;
 }
 
 // The route on the map: its line, each named road for a hover, the two ends

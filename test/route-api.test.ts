@@ -188,7 +188,8 @@ describe("GET /v1/jp-route", () => {
     expect(again.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const kept: Answer = await again.json();
     expect(kept.cost).toEqual({ range_reads: 0, bytes: 0, rounds: 0 });
-    expect({ ...kept, cost: null }).toEqual({ ...searched, cost: null });
+    expect(kept.searched_cost).toEqual(searched.cost);
+    expect({ ...kept, cost: null, searched_cost: undefined }).toEqual({ ...searched, cost: null });
     // Asked not to be answered from a cache, it is searched again.
     const fresh = await call(q, env, true);
     expect(fresh.headers.get("Server-Timing")).toContain("forward");
