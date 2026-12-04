@@ -385,8 +385,24 @@ export function driveOver({ drive, lines = null, hierarchies = [], cores = [] }:
   );
 }
 
-/** The longest walk offered, in a straight line (TOWARD-RELEASE, Decided 6). */
-export const MAX_WALK_KM = 20;
+/** The longest walk offered, in a straight line (20 in TOWARD-RELEASE, Decided 6). */
+export const MAX_WALK_KM = 40;
+/** A walk with a leg longer than this in a straight line is long: its
+ * search may read 1,200 cells rather than 400. Over Japan's files a 39 km
+ * leg read 866, and one that gives up at 1,200 holds 30 to 60 MB in Node. */
+export const LONG_WALK_KM = 20;
+
+/** Whether a walk through `points` has a leg over LONG_WALK_KM, and none
+ * over MAX_WALK_KM (a walk refused as too far reads nothing). */
+export function longWalk(points: LonLat[]): boolean {
+  let long = false;
+  for (let i = 1; i < points.length; i++) {
+    const m = metres(points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]);
+    if (m > MAX_WALK_KM * 1000) return false;
+    if (m > LONG_WALK_KM * 1000) long = true;
+  }
+  return long;
+}
 
 /** Options to open a walk file. */
 export interface OpenWalkOptions extends OpenOptions {
@@ -402,8 +418,8 @@ export interface WalkOptions {
   /** false: read nothing of the line file, as DriveOptions' `detail`. */
   detail?: boolean;
   /** A leg whose points are further apart than this in a straight line is
-   * refused before anything is read. Default and most 20 (km), the longest
-   * walk offered: a larger value is taken as 20. */
+   * refused before anything is read. Default and most 40 (km), the longest
+   * walk offered: a larger value is taken as 40. */
   maxKm?: number;
 }
 
@@ -445,7 +461,9 @@ export class Walk {
       }
     }
     const legs = points.slice(1).map((to, i) => [points[i], to] as const);
-    const results = await Promise.all(legs.map(([a, b]) => g.route(a, b, { wheelchair, maxKm, prefetch: "ring", lines: detail })));
+    // The legs share the cells read, and each counts them all against maxCells.
+    const maxCells = longWalk(points) ? 1200 : 400;
+    const results = await Promise.all(legs.map(([a, b]) => g.route(a, b, { wheelchair, maxKm, maxCells, prefetch: "ring", lines: detail })));
     // The line along the ways, if there is a line file (a failure to open it
     // has been reported by a leg with edges; with none, there was no line to read).
     const detailed = detail && (await g.openLines().catch(() => null)) !== null;

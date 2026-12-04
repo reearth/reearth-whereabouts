@@ -228,11 +228,15 @@ faster, decoding no faster than `JSON.parse`, and WASM's memory grew to
    less; the radius is now one for both ends, and some answers could
    change.
 4. **WASM again**, if after 1 and 2 the search is still most of the time.
-5. **Walks over 20 km.** They are refused before anything is read
-   (`MAX_WALK_KM`), and a walk reads at most 400 cells. With both raised,
-   a walk's rounds grow with the area it explores (54 for 20 km, 205 for
-   42 km, 938 for 80 km, in Node), and each round is a read; a hierarchy
-   over the walking graph, as driving has, would bound them.
+5. **Walks over 40 km.** They are refused before anything is read
+   (`MAX_WALK_KM`), and a walk over 20 km reads at most 1,200 cells. A
+   walk's rounds grow with the area it explores (54 for 20 km, 343 for
+   東京駅 → 橋本駅, 39 km, 938 for 80 km, in Node), and each round is a
+   read. Two ways to bound them: search the walk file only within a
+   corridor around a drive off motorways, read at once, which leaves the
+   walk file to refuse what a person may not walk (motorroad=yes, foot=no);
+   or a hierarchy over the walking graph, as driving has, ten times the
+   drive hierarchy's vertices.
 
 And not for speed: **the code's version in the answer cache's key.** A
 change to what a route answers is served only after a day, or after new

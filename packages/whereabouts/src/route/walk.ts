@@ -11,7 +11,7 @@
 //
 // `prefetch: "ring"` reads, whenever the search needs a cell it has not read,
 // the eight cells around the one it is in as well, in the same round: more
-// bytes, fewer rounds. Points more than `maxKm` (20) apart in a straight
+// bytes, fewer rounds. Points more than `maxKm` (40) apart in a straight
 // line are refused before anything is read: walks that long are not offered.
 // A search that reaches `maxCells` cells gives up, so that two points the
 // paths do not join cost a bounded number of reads rather than the whole
@@ -354,7 +354,7 @@ export class WalkGraph {
    * `search` is what the search alone read. Every result has the file's
    * `attribution` and `license`.
    */
-  async route(from: LonLat, to: LonLat, { wheelchair = false, prefetch = "none", maxCells = 400, maxKm = 20, lines = true }: WalkSearchOptions = {}): Promise<WalkResult> {
+  async route(from: LonLat, to: LonLat, { wheelchair = false, prefetch = "none", maxCells = 400, maxKm = 40, lines = true }: WalkSearchOptions = {}): Promise<WalkResult> {
     const credit = { attribution: this.attribution, license: this.license };
     // maxCells counts the cells read for this walk, from its ends' on: the
     // prototype opened the file afresh for each walk, and counted them all.

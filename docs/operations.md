@@ -397,10 +397,10 @@ changes what a route answers, a route asked before it is answered as it
 was until its day is up, or new files are uploaded. A route
 search holds tens of MB, and an isolate that goes over 128 MB is killed
 with every request in it, so routes are searched in isolates of their own,
-one drive or up to three walks at a time in each (`src/admit.ts`), the
-others waiting in line; a request that finds no room within 5 s is
-answered 503 with `Retry-After`. It has no routes of its own and no
-workers.dev name, reads the same bucket with the same code (the chunk
+one drive, one walk with a leg over 20 km, or up to three other walks at a
+time in each (`src/admit.ts`), the others waiting in line; a request that
+finds no room within 5 s is answered 503 with `Retry-After`. It has no
+routes of its own and no workers.dev name, reads the same bucket with the same code (the chunk
 cache of `src/read.ts`, in a cache of its own), and is deployed first,
 since the Worker's binding names it. To roll back, roll back each Worker
 (`pnpm exec wrangler rollback`, and `-c route/wrangler.jsonc` for the
