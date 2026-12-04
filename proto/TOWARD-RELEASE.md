@@ -204,8 +204,9 @@ timetables), and so are trips on foot and by train, which need it. As of
     files (`scripts/validate.py` in CI, and `routing.py licenses` before
     each build).
 - **Machine size.** GitHub's standard runner does it.
-  - `.github/workflows/routing-build.yml` built everything for Japan on
-    2026-12-02 (run 46939889793). The runner was a public repository's: 4
+  - A trial workflow (`routing-build.yml`, on the prototypes' branch,
+    deleted with it) built everything for Japan on 2026-12-02 (run
+    46939889793); `update-jp-drive.yml` and `update-jp-walk.yml` follow it. The runner was a public repository's: 4
     CPUs and 16 GB.
   - Each job's longest steps and peaks (max RSS):
 
