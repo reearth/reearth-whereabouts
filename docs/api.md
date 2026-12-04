@@ -48,8 +48,8 @@ and with `types=poi` over the POIs of the collection `JP_POIS_MANIFEST` names
   "normalized": "東京タ",
   "results": [
     { "source": "geonames:8030107", "name": "東京タワー", "name_default": "Tokyo Tower",
-      "name_lang": "ja", "lat": 35.65861, "lon": 139.74541, "population": 0,
-      "match": "prefix", "segment": "2026-10-01/AS.mokuji" }
+      "name_lang": "ja", "lat": 35.65861, "lon": 139.74541, "wikidata": "Q183536",
+      "population": 0, "match": "prefix", "segment": "2026-10-01/AS.mokuji" }
   ],
   "lang": "ja",
   "prefer": [],
@@ -289,6 +289,11 @@ round trips rose from 3.2 to 4.7 and 5.6 at the mean.
 `pipeline/build.py` (v1 on) carry as the last payload column. v0's files do
 not, and their results have `source: null`.
 
+`wikidata` is the place's Wikidata item id (`Q183536`), from GeoNames' own
+link to Wikidata, for a client that fetches a photo or a description from
+Wikidata or Wikipedia. A place GeoNames does not link has no `wikidata` key,
+and neither does any place in files from before v4.
+
 `Server-Timing` reports whether the answer came from the answer cache
 (`answer`, `hit` or `miss`), chunk cache hits and misses, reads, R2 GETs of chunks (`r2`, a run of
 missing chunks being one) and their time, R2 metadata calls (heads and manifest reads) and their time, the time
@@ -366,6 +371,8 @@ have closed and copies filed far from the place (the table below, and the
   no `lines`.
   `name` follows `lang` as for places, from the names the record has in
   `ja`, `en`, `ko` and Chinese; few records in Japan have them.
+- From pois-v7 a POI built from a GeoNames record has `wikidata`, as a
+  place does, when GeoNames links it. Other POIs have no `wikidata`.
 - `attribution` and `license` are those of **the POIs returned**, not of
   the whole file: Overture's credit when an Overture record is among them,
   then the credit of each dataset the results came from, as Overture words it (`Data from Meta. Available

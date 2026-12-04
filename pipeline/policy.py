@@ -21,6 +21,7 @@ Mount Everest, which is "Berg Everest" in Afrikaans.
 
 import math
 import pathlib
+import re
 import unicodedata
 
 # Characters that would break the corpus line (tab, newline) or the name-list
@@ -237,3 +238,13 @@ def labels(record):
         if s is not None:
             out.append(f"{lang}:" + ("" if s == display else s))
     return "\x1f".join(out)
+
+
+_WIKIDATA = re.compile(r"Q[1-9][0-9]*")
+
+
+def wikidata(record):
+    """The wikidata column: the record's Wikidata item id, `Q183536`, or
+    empty when it has none or the link is not an item id."""
+    q = record.get("links", {}).get("wikidata", "")
+    return q if _WIKIDATA.fullmatch(q) else ""

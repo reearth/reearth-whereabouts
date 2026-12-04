@@ -1041,6 +1041,11 @@
             ],
             "description": "`<source id>:<upstream id>`"
           },
+          "wikidata": {
+            "type": "string",
+            "pattern": "^Q[0-9]+$",
+            "description": "The place's Wikidata item id, from GeoNames' own link; no key when GeoNames links none"
+          },
           "name": {
             "type": "string",
             "description": "In the language asked for when the place has a name in it, else `name_default`"
@@ -1105,6 +1110,11 @@
               "string",
               "null"
             ]
+          },
+          "wikidata": {
+            "type": "string",
+            "pattern": "^Q[0-9]+$",
+            "description": "A POI built from a GeoNames record: its Wikidata item id, as a place's; no key on other POIs"
           },
           "name": {
             "type": "string"

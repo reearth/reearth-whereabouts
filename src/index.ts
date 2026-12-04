@@ -117,6 +117,7 @@ interface Shown {
   name_lang: string | null;
   lat: number;
   lon: number;
+  wikidata?: string;
   distance_m?: number;
 }
 
@@ -471,6 +472,7 @@ async function autocomplete(request: IncomingRequest, url: URL, env: Env): Promi
     const s = displayName(p, lang);
     return {
       source: p.source, name: s.name, name_default: p.name, name_lang: s.lang, lat: p.lat, lon: p.lon,
+      ...(p.wikidata ? { wikidata: p.wikidata } : {}),
       ...(near ? { distance_m: Math.round(metres(near.lat, near.lon, p.lat, p.lon)) } : {}),
     };
   };
