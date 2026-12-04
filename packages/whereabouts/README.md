@@ -86,18 +86,27 @@ await walk.route([[139.6989, 35.6915], [139.6917, 35.6896]]);   // 新宿駅西�
 await walk.route([[139.765, 35.6812], [139.7967, 35.7148]], { wheelchair: true });
 ```
 
-- `openWalk(source, { lines, ...mokuji's OpenOptions })`, as `openDrive`.
-- `walk.route(points, { wheelchair = false, detail = true, maxKm = 40 })`:
+- `openWalk(source, { lines, drive, ...mokuji's OpenOptions })`, as
+  `openDrive`. `drive`: a drive opened with its hierarchy for drives off
+  motorways (`drive-ch2-local.mokuji`), for long walks (below).
+- `walk.route(points, { wheelchair = false, detail = true, maxKm = 100 })`:
   the shortest walk through two points or more. Steps count half their
   length again; `wheelchair` keeps off steps without a ramp and ways tagged
   `wheelchair=no`. A leg whose two points are more than `maxKm` apart in a
   straight line is refused before anything is read (`reason: "too-far"`):
-  walks over 40 km are not offered, and a larger `maxKm` is taken as 40.
+  walks over 100 km are not offered, and a larger `maxKm` is taken as 100.
   `wheelchair` is only as good as OSM's `wheelchair` tags, which are often
   missing.
 
 A walk reads the eight cells around each cell it needs as well, as the
-prototype's page does: more bytes, fewer rounds.
+prototype's page does: more bytes, fewer rounds. A leg over 20 km
+(`longWalk`) with a `drive` given is searched along a drive off motorways
+between its points: the walk file's cells within 2 km of the drive are read
+at once, and the walk is the shortest within them: about ten rounds, the
+drive's included, instead of hundreds, but not always the shortest of all
+(`walk-corridor.ts`).
+Without a `drive`, it is searched as other legs are, and gives up past
+1,200 cells, which a leg over 40 km usually reaches.
 
 ### Points on the way
 
@@ -108,7 +117,7 @@ reached. Each leg starts afresh, so a car may turn round at a point on the
 way: TOWARD-RELEASE left that open, and this is the simplest answer. Legs
 share their reader, and with it the cells a search may read before it gives
 up: 3,000 for a drive, 400 for a walk, and 1,200 for a walk with a leg over
-20 km (`longWalk`).
+20 km (`longWalk`), its corridors included.
 
 ### What a route gives
 

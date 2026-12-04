@@ -31,8 +31,10 @@ import { lap, metres, phasesSince } from "./route/shared.ts";
 import type { FileSource, LonLat, Phases, ReadStats } from "./route/shared.ts";
 import { STEPS, WalkGraph } from "./route/walk.ts";
 import type { WalkResult } from "./route/walk.ts";
+import { cellsAlong, walkAlong } from "./route/walk-corridor.ts";
+import type { CorridorDrive } from "./route/walk-corridor.ts";
 
-export { DriveGraph, DriveCH, WalkGraph, instructions };
+export { DriveGraph, DriveCH, WalkGraph, cellsAlong, instructions, walkAlong };
 export { directionOf, turnAngle, TURN_DEGREES } from "./route/instructions.ts";
 export type { Direction, Instruction, InstructionStep, InstructionType } from "./route/instructions.ts";
 export type {
@@ -40,6 +42,7 @@ export type {
 } from "./route/drive.ts";
 export type { CHCell, CHCore } from "./route/drive-ch.ts";
 export type { WalkCell, WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";
+export type { CorridorDrive, WalkAlongOptions, WalkAlongResult } from "./route/walk-corridor.ts";
 export type { FileSource, LonLat, Phases, ReadStats } from "./route/shared.ts";
 
 /** A piece of a route: an edge driven or walked, with its road or way. */
@@ -125,7 +128,8 @@ export interface Route {
  *   point, as on an island the network does not reach;
  * - `not-connected`: the roads do not join the points, as off motorways
  *   where every bridge is a motorway;
- * - `gave-up`: the search read as many cells as it may. */
+ * - `gave-up`: the search read as many cells as it may, or a walk's long
+ *   leg found no walk near a drive between its points (or no drive). */
 export type NoRouteReason = "too-far" | "no-road-near" | "not-connected" | "gave-up";
 
 /** No route: why, and for which leg. */
@@ -385,21 +389,33 @@ export function driveOver({ drive, lines = null, hierarchies = [], cores = [] }:
   );
 }
 
-/** The longest walk offered, in a straight line (20 in TOWARD-RELEASE, Decided 6). */
-export const MAX_WALK_KM = 40;
-/** A walk with a leg longer than this in a straight line is long: its
- * search may read 1,200 cells rather than 400. Over Japan's files a 39 km
- * leg read 866, and one that gives up at 1,200 holds 30 to 60 MB in Node. */
+/** The longest walk offered, in a straight line (20 in TOWARD-RELEASE,
+ * Decided 6; 40 searched as other walks, then 100 along a drive). */
+export const MAX_WALK_KM = 100;
+/** A walk with a leg longer than this in a straight line is long: the leg
+ * is searched within a corridor along a drive (walk-corridor.ts) where the
+ * Walk has the drive's hierarchy, and the walk may read 1,200 cells rather
+ * than 400. */
 export const LONG_WALK_KM = 20;
+/** A long leg up to this long, in a straight line, not found within its
+ * corridor, is searched as other legs are, within the walk's 1,200 cells:
+ * over Japan's files a 39 km leg read 866 of them. A longer one is not: it
+ * would give up having read them all. */
+export const FALLBACK_WALK_KM = 40;
+/** Metres either side of a drive's line, the corridor a long leg is searched
+ * within; then once wider, where that fits in the walk's 1,200 cells. Over
+ * Japan's files 2 km found every walk tried (46, of 24 to 98 km), from
+ * 東京駅 within 1% of the shortest but one (橋本, 6% longer). */
+export const CORRIDOR_BUFFERS = [2000, 4000];
 
 /** Whether a walk through `points` has a leg over LONG_WALK_KM, and none
  * over MAX_WALK_KM (a walk refused as too far reads nothing). */
-export function longWalk(points: LonLat[]): boolean {
+export function longWalk(points: LonLat[], overKm = LONG_WALK_KM): boolean {
   let long = false;
   for (let i = 1; i < points.length; i++) {
     const m = metres(points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]);
     if (m > MAX_WALK_KM * 1000) return false;
-    if (m > LONG_WALK_KM * 1000) long = true;
+    if (m > overKm * 1000) long = true;
   }
   return long;
 }
@@ -408,6 +424,9 @@ export function longWalk(points: LonLat[]): boolean {
 export interface OpenWalkOptions extends OpenOptions {
   /** The line file (walk-lines.mokuji), as OpenDriveOptions' `lines`. */
   lines?: FileSource | null;
+  /** A drive opened with its hierarchy for drives off motorways
+   * (drive-ch2-local): legs over LONG_WALK_KM are searched along its drives. */
+  drive?: Drive | null;
 }
 
 /** How a walk is searched. */
@@ -418,17 +437,32 @@ export interface WalkOptions {
   /** false: read nothing of the line file, as DriveOptions' `detail`. */
   detail?: boolean;
   /** A leg whose points are further apart than this in a straight line is
-   * refused before anything is read. Default and most 40 (km), the longest
-   * walk offered: a larger value is taken as 40. */
+   * refused before anything is read. Default and most 100 (km), the longest
+   * walk offered: a larger value is taken as 100. */
   maxKm?: number;
+}
+
+/** How a Walk searches its long legs: along a drive with `drive`, the
+ * hierarchy for drives off motorways (Drive's offMotorways, over a drive
+ * file of the same area), or what makes one for each long leg (a server's
+ * driveOver, so that what one leg's drive read is freed before the next).
+ * Without it a long leg is searched as other legs are. `overKm` and `fallbackKm` are LONG_WALK_KM's and FALLBACK_WALK_KM's
+ * stand-ins, for files smaller than those distances (tests). */
+export interface WalkCorridor {
+  drive?: CorridorDrive | (() => CorridorDrive) | null;
+  overKm?: number;
+  fallbackKm?: number;
 }
 
 /** A walk file, with its line file, opened. */
 export class Walk {
   graph: WalkGraph;
+  corridor: Required<WalkCorridor>;
 
-  constructor(graph: WalkGraph) {
+  constructor(graph: WalkGraph, { drive = null, overKm = LONG_WALK_KM, fallbackKm = FALLBACK_WALK_KM }: WalkCorridor = {}) {
+    if (drive && typeof drive !== "function" && drive.motorways) throw new Error("a walk's corridor needs the hierarchy for drives off motorways");
     this.graph = graph;
+    this.corridor = { drive, overKm, fallbackKm };
   }
 
   get attribution(): string | null {
@@ -442,28 +476,61 @@ export class Walk {
    * order: a leg between each two, searched at once. Steps cost half their
    * length again. Each search reads the eight cells around one it needs
    * as well (the prototype page's `prefetch: "ring"`): more bytes, fewer
-   * rounds. */
+   * rounds. A leg over LONG_WALK_KM is searched within a corridor along a
+   * drive, where the Walk has one (WalkCorridor, walk-corridor.ts), after
+   * the other legs and one at a time; `stats` then counts the drive's
+   * rounds and reads too. */
   async route(given: LonLat[], { wheelchair = false, detail = true, maxKm: asked = MAX_WALK_KM }: WalkOptions = {}): Promise<Route | NoRoute> {
     const points = checkPoints(given);
     const maxKm = Math.min(asked, MAX_WALK_KM);
     const g = this.graph;
+    const { drive, overKm, fallbackKm } = this.corridor;
     const before = { rounds: g.rounds, ...g.stats, phases: { ...g.phases } };
+    // What the drives read, leg by leg (walkAlong's `drive`).
+    const driven = { rounds: 0, requests: 0, bytes: 0 };
     const statsNow = (): RouteStats => {
       const after = g.stats;
-      return { rounds: g.rounds - before.rounds, requests: after.requests - before.requests, bytes: after.bytes - before.bytes, phases: phasesSince(g.phases, before.phases) };
+      const stats = { rounds: g.rounds - before.rounds, requests: after.requests - before.requests, bytes: after.bytes - before.bytes, phases: phasesSince(g.phases, before.phases) };
+      stats.rounds += driven.rounds;
+      stats.requests += driven.requests;
+      stats.bytes += driven.bytes;
+      return stats;
     };
     const credit = { attribution: this.attribution, license: this.license };
     // Every leg is measured before any is searched: nothing is read for a walk too long.
-    for (let i = 1; i < points.length; i++) {
-      if (metres(points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]) > maxKm * 1000) {
-        const message = `too far: over ${maxKm} km in a straight line`;
-        return { found: false, mode: "walk", reason: "too-far", message, leg: i - 1, ...credit, stats: statsNow() };
-      }
+    const km = points.slice(1).map((p, i) => metres(points[i][0], points[i][1], p[0], p[1]) / 1000);
+    const tooFar = km.findIndex((k) => k > maxKm);
+    if (tooFar >= 0) {
+      const message = `too far: over ${maxKm} km in a straight line`;
+      return { found: false, mode: "walk", reason: "too-far", message, leg: tooFar, ...credit, stats: statsNow() };
     }
     const legs = points.slice(1).map((to, i) => [points[i], to] as const);
     // The legs share the cells read, and each counts them all against maxCells.
-    const maxCells = longWalk(points) ? 1200 : 400;
-    const results = await Promise.all(legs.map(([a, b]) => g.route(a, b, { wheelchair, maxKm, maxCells, prefetch: "ring", lines: detail })));
+    const maxCells = longWalk(points, overKm) ? 1200 : 400;
+    const along = (i: number) => drive !== null && km[i] > overKm;
+    const results: WalkResult[] = new Array(legs.length);
+    // The other legs at once, each waited for before anything is said, so
+    // that none runs on after the walk has failed.
+    const settled = await Promise.allSettled(
+      legs.map(async ([a, b], i) => {
+        if (!along(i)) results[i] = await g.route(a, b, { wheelchair, maxKm, maxCells, prefetch: "ring", lines: detail });
+      }),
+    );
+    const failed = settled.find((s) => s.status === "rejected");
+    if (failed) throw failed.reason;
+    // Then the legs along a drive, one at a time and in order: they share
+    // maxCells, so which of them a walk has room for does not depend on
+    // which drive ends first, and one drive's search runs at a time. The
+    // walk's credit is the walk file's alone, as nothing of the drive file
+    // is in it: the drive only says which cells to read.
+    for (const [i, [a, b]] of legs.entries()) {
+      if (!along(i)) continue;
+      const r = await walkAlong(g, typeof drive === "function" ? drive() : drive!, a, b, { wheelchair, lines: detail, maxKm, maxCells, buffers: CORRIDOR_BUFFERS, fallback: km[i] <= fallbackKm });
+      driven.rounds += r.drive.rounds;
+      driven.requests += r.drive.requests;
+      driven.bytes += r.drive.bytes;
+      results[i] = r;
+    }
     // The line along the ways, if there is a line file (a failure to open it
     // has been reported by a leg with edges; with none, there was no line to read).
     const detailed = detail && (await g.openLines().catch(() => null)) !== null;
@@ -498,12 +565,13 @@ function walkLeg(r: WalkResult, detail: boolean): LegPart {
 /** A Walk over a walk file and its line file opened already (MokujiIndex.open,
  * the walk file with `residentDictionary`), which has read nothing: as
  * driveOver, for a server. */
-export function walkOver({ walk, lines = null }: { walk: MokujiIndex; lines?: MokujiIndex | null }): Walk {
-  return new Walk(new WalkGraph(walk, { source: lines }));
+export function walkOver({ walk, lines = null, drive = null }: { walk: MokujiIndex; lines?: MokujiIndex | null; drive?: WalkCorridor["drive"] }): Walk {
+  return new Walk(new WalkGraph(walk, { source: lines }), { drive });
 }
 
 /** Opens a walk file (walk.mokuji) from a URL, a Blob or a mokuji Source.
  * The line file is opened on the first walk that wants its detail. */
-export async function openWalk(source: FileSource, { lines, ...options }: OpenWalkOptions = {}): Promise<Walk> {
-  return new Walk(await WalkGraph.open(source, { lines, ...options }));
+export async function openWalk(source: FileSource, { lines, drive = null, ...options }: OpenWalkOptions = {}): Promise<Walk> {
+  if (drive && !drive.offMotorways) throw new Error("a walk's drive needs its hierarchy for drives off motorways");
+  return new Walk(await WalkGraph.open(source, { lines, ...options }), { drive: drive?.offMotorways ?? null });
 }

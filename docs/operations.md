@@ -391,8 +391,10 @@ custom domains are the only routes.
 The route Worker, `whereabouts-jp-route` (`route/wrangler.jsonc`,
 `src/route-worker.ts`), answers `/v1/jp-route`: the Worker forwards it there
 through its `ROUTE` service binding, and passes its answer on, keeping a
-200 in its answer cache for a day (docs/api.md, `/v1/jp-route`). The key
-names the routing manifest's ETag but not the code: after a deploy that
+200 in its answer cache for a day (docs/api.md, `/v1/jp-route`). A walk
+with a leg over 20 km is searched along a drive, and reads the drive files
+too (drive.mokuji and drive-ch2-local.mokuji). The key names the routing
+manifest's ETag (for such a walk, the drive manifest's as well) but not the code: after a deploy that
 changes what a route answers, a route asked before it is answered as it
 was until its day is up, or new files are uploaded. A route
 search holds tens of MB, and an isolate that goes over 128 MB is killed

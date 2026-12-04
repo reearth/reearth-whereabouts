@@ -5,10 +5,10 @@
 
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DriveCH, DriveGraph, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
-import { Groups, Heap, KeyMap, SlotHeap, packed } from "../packages/whereabouts/src/route/shared.ts";
+import { DriveCH, DriveGraph, Walk, cellsAlong, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
+import { Groups, Heap, KeyMap, SlotHeap, cellSize, packed } from "../packages/whereabouts/src/route/shared.ts";
 import { States } from "../packages/whereabouts/src/route/states.ts";
-import type { LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
+import type { DriveResult, LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
 import { MokujiIndex } from "mokuji";
 import type { Source } from "mokuji";
 
@@ -246,24 +246,26 @@ describe("walk", () => {
     expect(r.metres).toBe(r.legs[0].metres + r.legs[1].metres);
   });
 
-  it("refuses walks over 40 km before reading anything", async () => {
+  it("refuses walks over 100 km before reading anything", async () => {
     const file = source(env.FIXTURE_WALK);
     const lines = source(env.FIXTURE_WALK_LINES);
     const w = await openWalk(file, { lines });
     const opened = file.reads;
-    const r = await w.route([path(2, 2), path(3, 3), [140.2, 35.66]]);
+    const r = await w.route([path(2, 2), path(3, 3), [141, 35.66]]);
     expect(r).toMatchObject({ found: false, reason: "too-far", leg: 1, stats: { rounds: 0, requests: 0, bytes: 0 } });
     expect(file.reads).toBe(opened);
     expect(lines.reads).toBe(0);
-    // A lower maxKm refuses shorter walks; a higher one is taken as 40.
+    // A lower maxKm refuses shorter walks; a higher one is taken as 100.
     expect(await w.route([path(2, 2), path(40, 40)], { maxKm: 1 })).toMatchObject({ found: false, reason: "too-far" });
-    expect(await w.route([path(2, 2), [140.2, 35.66]], { maxKm: 50 })).toMatchObject({ found: false, reason: "too-far" });
-    // 23 km is searched: there is no path there.
-    expect(await w.route([path(2, 2), [139.95, 35.66]])).toMatchObject({ found: false, reason: "no-road-near" });
-    // A walk with a leg over 20 km is long (it may read more cells).
+    expect(await w.route([path(2, 2), [141, 35.66]], { maxKm: 150 })).toMatchObject({ found: false, reason: "too-far" });
+    // 45 km is searched (without a drive, as other walks): there is no path there.
+    expect(await w.route([path(2, 2), [140.2, 35.66]])).toMatchObject({ found: false, reason: "no-road-near" });
+    // A walk with a leg over 20 km is long (searched along a drive).
     expect(longWalk([path(2, 2), path(40, 40), [139.95, 35.66]])).toBe(true);
     expect(longWalk([path(2, 2), path(40, 40)])).toBe(false);
-    expect(longWalk([path(2, 2), [139.95, 35.66], [140.4, 35.66]])).toBe(false);
+    expect(longWalk([path(2, 2), [139.95, 35.66], [140.4, 35.66]])).toBe(true);
+    expect(longWalk([path(2, 2), [139.95, 35.66], [141.2, 35.66]])).toBe(false);
+    expect(longWalk([path(2, 2), path(40, 40)], 0.5)).toBe(true);
   });
 
   it("reads nothing of the line file without detail, and refuses one built with another walk file", async () => {
@@ -287,6 +289,170 @@ describe("walk", () => {
   it("says there is no walk from a point far from any path", async () => {
     const r = await (await walk()).route([path(2, 2), [139.8, 35.7]]);
     expect(r).toMatchObject({ found: false, reason: "no-road-near", leg: 0 });
+  });
+});
+
+// A stand-in for the hierarchy for drives off motorways: the fixtures' drive
+// file is of another part of the made-up town than the walk file, so no real
+// drive runs along its paths. It finds `line` (or nothing), after `ms`,
+// and before that is not connected `unconnected` times.
+function drivingAlong(line: LonLat[] | null, ms = 0, unconnected = 0) {
+  const d = {
+    motorways: false,
+    rounds: 0,
+    stats: { requests: 0, bytes: 0, linesBytes: 0 },
+    asked: [] as unknown[],
+    ended: false,
+    async route(_from: LonLat, _to: LonLat, options?: unknown): Promise<DriveResult> {
+      d.asked.push(options);
+      d.rounds += 2;
+      d.stats.requests += 3;
+      d.stats.bytes += 1000;
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      d.ended = true;
+      if (d.asked.length <= unconnected) return { found: false, reason: "not connected", rounds: d.rounds, stats: d.stats };
+      return line ? { found: true, rounds: d.rounds, stats: d.stats, metres: 1500, line } : { found: false, reason: "no road near a point", rounds: d.rounds, stats: d.stats };
+    },
+  };
+  return d;
+}
+
+const walkGraph = async () => (await walk()).graph;
+
+describe("walks along a drive", () => {
+  it("takes the cells within a buffer of a line", () => {
+    const size = cellSize(6);
+    const cellOf = ([lon, lat]: LonLat) => `${Math.floor((lon + 180) / size.lon)},${Math.floor((lat + 90) / size.lat)}`;
+    // A road's vertices, 100 to 300 m apart: no gap is long enough to widen it.
+    const line: LonLat[] = [];
+    for (let i = 0; i <= 50; i++) line.push([139.7 + i * 0.002, 35.66 + i * 0.0008]);
+    for (let i = 1; i <= 100; i++) line.push([139.8 + i * 0.001, 35.7]);
+    const near = cellsAlong(line, 0, 6);
+    const ids = new Set(near.map(cellOf));
+    expect(ids.size).toBe(near.length);
+    // Every cell the line passes through.
+    for (let i = 0; i + 1 < line.length; i++) {
+      for (let t = 0; t <= 1; t += 0.01) {
+        const p: LonLat = [line[i][0] + t * (line[i + 1][0] - line[i][0]), line[i][1] + t * (line[i + 1][1] - line[i][1])];
+        expect(ids.has(cellOf(p))).toBe(true);
+      }
+    }
+    // Wider with a buffer, and none further than it and half a cell's diagonal.
+    const wide = cellsAlong(line, 2000, 6);
+    expect(wide.length).toBeGreaterThan(near.length * 2);
+    const mx = 111320 * Math.cos(35.66 * (Math.PI / 180)), my = 110574;
+    const reach = 2000 + Math.hypot(size.lon * mx, size.lat * my) / 2 + 10;
+    const apart = (p: LonLat, a: LonLat, b: LonLat) => {
+      const dx = (b[0] - a[0]) * mx, dy = (b[1] - a[1]) * my, px = (p[0] - a[0]) * mx, py = (p[1] - a[1]) * my;
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(px - t * dx, py - t * dy);
+    };
+    for (const c of wide) expect(Math.min(...line.slice(1).map((b, i) => apart(c, line[i], b)))).toBeLessThan(reach);
+    // A long gap between two vertices takes a quarter of it either side: 20 km, 5 km.
+    const gap = cellsAlong([[139.7, 35.66], [139.92, 35.66]], 1000, 6);
+    const rows = new Set(gap.map((c) => Math.floor((c[1] + 90) / size.lat)));
+    expect(rows.size * size.lat * my).toBeGreaterThan(10000);
+    // A point alone is its cell, and maybe one beside it.
+    const alone = cellsAlong([[139.7, 35.66]], 0, 6).map(cellOf);
+    expect(alone).toContain(cellOf([139.7, 35.66]));
+    expect(alone.length).toBeLessThanOrEqual(4);
+  });
+
+  it("keeps a walk's search within the cells given", async () => {
+    const g = await walkGraph();
+    const [from] = await g.docsOf([path(0, 0)]);
+    const [to] = await g.docsOf([path(49, 49)]);
+    expect(from).not.toBe(to);
+    const shut = await g.route(path(0, 0), path(49, 49), { within: new Set([from!]) });
+    expect(shut).toMatchObject({ found: false, reason: "not connected" });
+    const open = await g.route(path(0, 0), path(49, 49), { within: new Set(g.cells.keys()) });
+    expect(open.found).toBe(true);
+    expect(open.metres).toBe((await g.route(path(0, 0), path(49, 49))).metres);
+  });
+
+  it("searches a long leg within the corridor, counting the drive's rounds and reads", async () => {
+    const d = drivingAlong([path(2, 2), path(25, 25), path(45, 45)]);
+    // No fallback: found only within the corridor.
+    const w = new Walk(await walkGraph(), { drive: d, overKm: 0.5, fallbackKm: 0 });
+    const r = found(await w.route([path(2, 2), path(45, 45)]));
+    const plain = found(await (await walk()).route([path(2, 2), path(45, 45)]));
+    expect(r.metres).toBe(plain.metres);
+    const along = await walkAlong(await walkGraph(), drivingAlong([path(2, 2), path(45, 45)]), path(2, 2), path(45, 45));
+    expect(along).toMatchObject({ found: true, buffer: 2000, metres: plain.metres });
+    expect(along.corridors).toHaveLength(1);
+    expect(r.detail).toBe(true);
+    // The drive off motorways, keeping to no turn rule, without its line file.
+    expect(d.asked).toEqual([{ motorways: false, detail: false, turns: false, radius: [Infinity, 1000, 1000] }]);
+    // Its rounds and reads are the walk's too; its time is the phase corridor.
+    expect(r.stats.rounds).toBeGreaterThanOrEqual(2 + 2);
+    expect(r.stats.requests).toBeGreaterThanOrEqual(3);
+    expect(r.stats.phases).toHaveProperty("corridor");
+    expect(r.stats.phases).toHaveProperty("search");
+    // A short leg is searched as before, without the drive.
+    found(await w.route([path(2, 2), path(3, 3)]));
+    expect(d.asked).toHaveLength(1);
+  });
+
+  it("drives again with the streets at 9 km when not connected, and searches long legs one at a time after the others", async () => {
+    const d = drivingAlong([path(2, 2), path(45, 45)], 0, 1);
+    const r = await walkAlong(await walkGraph(), d, path(2, 2), path(45, 45));
+    expect(r.found).toBe(true);
+    expect(d.asked.map((o) => (o as { radius: number[] }).radius)).toEqual([[Infinity, 1000, 1000], [Infinity, 30000, 9000]]);
+    // Two long legs and a short one: the short one first, then the long ones in order.
+    const order: string[] = [];
+    const g = await walkGraph();
+    const route = g.route.bind(g);
+    g.route = (a, b, o) => {
+      if (!o?.within) order.push(`free ${a[0] === path(20, 20)[0] ? "short" : "?"}`);
+      return route(a, b, o);
+    };
+    const slow = drivingAlong([path(2, 2), path(45, 45)], 20);
+    const two = slow.route.bind(slow);
+    slow.route = async (a, b, o) => {
+      order.push(`drive from ${a[0] === path(2, 2)[0] ? "first" : "second"}`);
+      return two(a, b, o);
+    };
+    // A drive made for each long leg (as the route Worker does), each counted.
+    let made = 0;
+    const w = new Walk(g, { drive: () => (made++, slow), overKm: 0.5, fallbackKm: 0 });
+    // Legs of 1.4 km and 0.8 km (long here), then one of 40 m.
+    const legs = found(await w.route([path(2, 2), path(45, 45), path(20, 20), path(21, 21)]));
+    expect(order).toEqual(["free short", "drive from first", "drive from second"]);
+    expect(made).toBe(2);
+    expect(legs.stats.requests).toBeGreaterThanOrEqual(6);
+  });
+
+  it("falls back to the search without a corridor on a leg up to fallbackKm, and gives up past it", async () => {
+    const near = new Walk(await walkGraph(), { drive: drivingAlong(null), overKm: 0.5 });
+    expect(found(await near.route([path(2, 2), path(45, 45)])).metres).toBeGreaterThan(0);
+    const far = new Walk(await walkGraph(), { drive: drivingAlong(null), overKm: 0.5, fallbackKm: 1 });
+    const r = await far.route([path(2, 2), path(45, 45)]);
+    expect(r).toMatchObject({ found: false, reason: "gave-up", leg: 0 });
+    expect((r as NoRoute).message).toMatch(/no drive between the points/);
+  });
+
+  it("gives up on a corridor over the cells a walk may read, before reading it", async () => {
+    const g = await walkGraph();
+    const r = await walkAlong(g, drivingAlong([path(2, 2), path(45, 45)]), path(2, 2), path(45, 45), { maxCells: 1 });
+    expect(r).toMatchObject({ found: false, corridors: [] });
+    expect(r.reason).toMatch(/^gave up: a corridor along the drive would read over 1 cells/);
+  });
+
+  it("says a point has no path near it once the drive has ended, not before", async () => {
+    const d = drivingAlong([path(2, 2), [139.8, 35.7]], 30);
+    const r = await walkAlong(await walkGraph(), d, path(2, 2), [139.8, 35.7]);
+    expect(r).toMatchObject({ found: false, reason: "no path near a point" });
+    expect(d.ended).toBe(true);
+  });
+
+  it("runs the fixtures' hierarchy for drives off motorways, and refuses the one on them", async () => {
+    // The drive file has no road near the walk file's paths: no drive, and the walk falls back.
+    const dr = await drive();
+    const w = new Walk(await walkGraph(), { drive: dr.offMotorways, overKm: 0.5 });
+    expect(found(await w.route([path(2, 2), path(45, 45)])).metres).toBeGreaterThan(0);
+    expect(() => new Walk(w.graph, { drive: dr.onMotorways })).toThrow(/off motorways/);
+    const walked = await openWalk(source(env.FIXTURE_WALK), { drive: dr });
+    expect(walked.corridor.drive).toBe(dr.offMotorways);
   });
 });
 
