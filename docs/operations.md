@@ -65,7 +65,7 @@ places/manifest.json       the collection PLACES_MANIFEST names: segments, place
 places/<date>/planet.mokuji          every shard in one file, for queries without countries=, 546 MiB
 places/<date>/AF.mokuji … SA.mokuji  seven continent shards, each with a region
 places/<date>/iata.mokuji            airport codes, listed under places_codes
-places/<date>/JP.mokuji              Japan alone, for measurement with file=
+places/2026-10-01/JP.mokuji          Japan alone, for measurement with file= (copied by hand; publish.py uploads only what the manifest lists)
 places/<date>/countries/XX.mokuji    one file per country, for prefer=
 places/<date>/near.mokuji            the populated places by geohash cell, for /v1/places/near
 places/<date>/sources.lock.json, attribution.json  what the build read, and its credits
@@ -278,8 +278,15 @@ A build meant to be larger or smaller than the one served by more than 15%
 (the address file with its census areas, twice the one before) is
 published by hand with `--resized`, which skips that check.
 
-The place names are published the same way (`scripts/publish.py places`)
-after `pipeline/build.py indexes/places-world.json`.
+The place names are rebuilt from the day's GeoNames and published by
+`.github/workflows/update-places.yml`, run by hand (Actions, "Update place
+names", Run workflow): it fetches and normalizes GeoNames, builds
+`indexes/places-world.json`, checks the build with `scripts/check-places.ts`,
+and publishes it with `scripts/publish.py places`, which puts the previous
+manifest back if production then fails `scripts/smoke.ts`. Its job has the
+`production` environment's R2 keys, as the POI update's does. `resized`
+publishes a build more than 15% larger or smaller than the one served
+(`--resized`). Nothing watches GeoNames, so nothing runs it on a schedule.
 
 ### Routing files
 

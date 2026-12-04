@@ -15,6 +15,7 @@ The pipeline copies those entries into the build's sources.lock.json.
 
 import argparse
 import datetime
+import email.utils
 import hashlib
 import json
 import os
@@ -96,6 +97,15 @@ def download(url, name, out):
     return entry
 
 
+def version_of(entry):
+    """The day a file was published, from its Last-Modified, else the day it
+    was retrieved: `2026-12-04`."""
+    modified = entry.get("last_modified")
+    if modified:
+        return email.utils.parsedate_to_datetime(modified).astimezone(datetime.timezone.utc).strftime("%Y-%m-%d")
+    return entry["retrieved_at"][:10]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="work/geonames")
@@ -118,6 +128,10 @@ def main():
             how = "downloaded"
         entries.append({"source": source["id"], **entry})
         print(f"{how} {entry['file']}: {entry['bytes']:,} bytes, sha256 {entry['sha256'][:12]}", file=sys.stderr)
+    # The dump's version is allCountries.zip's day, which a published build
+    # records (scripts/publish.py places): one entry's, as the other files
+    # are dated otherwise.
+    entries[0]["upstream_version"] = version_of(entries[0])
 
     (out / "fetch.lock.json").write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
 
