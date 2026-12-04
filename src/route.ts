@@ -16,13 +16,16 @@
 // (driveOver, walkOver): what a search reads, a few MB of cells kept in
 // tens of MB, is freed when it ends, but for the core of a drive's
 // hierarchy, which every drive over it reads whole and is kept (coreOf),
-// and requests at once in an isolate share no search. What is here is the
+// and requests at once in an isolate share no search. A walk with a leg over
+// 20 km (longWalk) is searched along a drive off motorways: it opens the
+// drive file and its off-motorway hierarchy too, with that hierarchy's core
+// (walk-corridor.ts). What is here is the
 // HTTP: what was asked, checked; the files' credit, which every answer
 // carries (a route is a Produced Work of an ODbL database); and the headers.
 
 import type { MokujiIndex } from "mokuji";
 import { DriveCH, driveOver, longWalk, walkOver } from "@reearth/whereabouts/route";
-import type { CHCore, Drive, LonLat, NoRoute, Phases, Route, Walk } from "@reearth/whereabouts/route";
+import type { CHCore, CorridorDrive, Drive, LonLat, NoRoute, Phases, Route, Walk } from "@reearth/whereabouts/route";
 import type { ListedFile } from "@reearth/whereabouts/complete";
 import type { Refused } from "@reearth/whereabouts/jp";
 import { DatasetError, isRecord, loadManifest, messageOf, openListed } from "./dataset.ts";
@@ -38,7 +41,8 @@ export type RouteEnv = BucketEnv & { ROUTE_DRIVE_MANIFEST?: string; ROUTE_WALK_M
 /** Waits for room to search a route of this load, and gives what to call
  * when it is done; null when there was none in time (route-worker.ts). */
 export type Admit = (load: Load) => Promise<(() => void) | null>;
-/** What a search holds, for admit: a walk with a leg over 20 km is a long walk. */
+/** What a search holds, for admit: a walk with a leg over 20 km is a long
+ * walk, searched along a drive. */
 export type Load = Mode | "long-walk";
 
 /** How a route is travelled; it reads the routing files of kind jp-<mode>. */
@@ -184,11 +188,50 @@ export function forgetCores(): void {
   cores.clear();
 }
 
+/** Whether a walk is searched along a drive, and reads the drive files as
+ * well as its own: one with a leg over 20 km (longWalk). */
+export function alongDrive(input: RouteInput): boolean {
+  return input.mode === "walk" && longWalk(input.points);
+}
+
+/** The ETag a route's answer is kept under (index.ts routeAnswerKey): its
+ * mode's manifest's, and for a walk along a drive the drive manifest's
+ * after it, as a new drive build may change the walk found along it. */
+export function answerEtag(input: RouteInput, etag: string, driveEtag: string | null): string {
+  return alongDrive(input) && driveEtag !== null ? `${etag}+${driveEtag}` : etag;
+}
+
+/** The drive file and the hierarchy a long walk is searched along: the one
+ * for drives off motorways, with its core (coreOf, so one core at a time
+ * still: a walk along a drive drops the core for drives on motorways). */
+async function openCorridor(env: RouteEnv): Promise<{ drive: () => CorridorDrive; etag: string }> {
+  const key = manifestKey(env, "drive");
+  const { manifest, etag } = await loadManifest(env, key, routingManifest("drive"));
+  const drive = listed(manifest, "drive.mokuji");
+  const local = HIERARCHIES[1].map((n) => listed(manifest, n)).find((f) => f !== null);
+  if (!drive || !local) throw new DatasetError(503, `${key} lists no drive.mokuji or no hierarchy for drives off motorways`);
+  try {
+    const [index, file] = await Promise.all([
+      openListed(env, key, drive, { residentDictionary: true }),
+      openListed(env, key, local, { residentDictionary: true }),
+    ]);
+    const core = await coreOf(file);
+    // A DriveCH of its own for each long leg, as each drive has, so that
+    // what one leg's drive read is freed before the next.
+    const along = () => driveOver({ drive: index, hierarchies: [file], cores: [core] }).offMotorways;
+    if (!along()) throw new Error(`${local.path} is not for drives off motorways`);
+    return { drive: () => along()!, etag };
+  } catch (e) {
+    if (e instanceof DatasetError) throw e;
+    throw new DatasetError(503, `${key}: ${messageOf(e)}`);
+  }
+}
+
 /** A Drive or a Walk for this request, over the files the manifest lists,
  * which the isolate keeps open (openListed), with the core of the hierarchy
  * a drive searches (on motorways or off them) read with the files, once per
- * isolate (coreOf). */
-async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode: Mode, motorways: boolean): Promise<Drive | Walk> {
+ * isolate (coreOf). A walk with `corridor` searches its long legs along it. */
+async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode: Mode, motorways: boolean, corridor: (() => CorridorDrive) | null): Promise<Drive | Walk> {
   const need = (name: string) => {
     const f = listed(manifest, name);
     if (!f) throw new DatasetError(503, `${key} lists no ${name}`);
@@ -201,7 +244,7 @@ async function open(env: RouteEnv, key: string, manifest: RoutingManifest, mode:
   try {
     if (mode === "walk") {
       const [walk, lines] = await Promise.all([openListed(env, key, need("walk.mokuji"), { residentDictionary: true }), maybe("walk-lines.mokuji")]);
-      const w = walkOver({ walk, lines });
+      const w = walkOver({ walk, lines, drive: corridor });
       // The line file checked now, not when a walk first reads it.
       await w.graph.openLines();
       return w;
@@ -251,12 +294,16 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
   t = lap(phases, "request", t);
   const { manifest, etag } = await loadManifest(env, key, routingManifest(input.mode));
   t = lap(phases, "manifest", t);
-  const release = await admit(input.mode === "walk" && longWalk(input.points) ? "long-walk" : input.mode);
+  const release = await admit(alongDrive(input) ? "long-walk" : input.mode);
   t = lap(phases, "admit", t);
   if (!release) return json({ error: "too many routes are being searched here; try again" }, 503, { "Retry-After": "1" });
   let found: Route | NoRoute;
+  let driveEtag: string | null = null;
   try {
-    const router = await open(env, key, manifest, input.mode, !input.avoidMotorways);
+    // Without a drive manifest configured, searched as other walks are.
+    const along = alongDrive(input) && env.ROUTE_DRIVE_MANIFEST ? await openCorridor(env) : null;
+    driveEtag = along?.etag ?? null;
+    const router = await open(env, key, manifest, input.mode, !input.avoidMotorways, along?.drive ?? null);
     t = lap(phases, "prepare", t);
     found =
       input.mode === "drive"
@@ -267,7 +314,9 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
     release();
   }
   const { stats, attribution, license, ...route } = found;
-  // The files' own credit, else the manifest's: one or the other is always given.
+  // The files' own credit, else the manifest's: one or the other is always
+  // given. A walk along a drive has the walk file's alone: the drive only
+  // chose which cells to read, and nothing of the drive file is in it.
   const credit = { attribution: attribution ?? manifest.attribution, license: license ?? manifest.license };
   if (!credit.attribution || !credit.license) throw new DatasetError(503, `${key}: the files carry no credit`);
   const value: RouteBody = {
@@ -279,12 +328,13 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
   t = lap(phases, "body", t);
   const text = JSON.stringify(value);
   lap(phases, "stringify", t);
-  // The manifest's ETag, by which the Worker keeps the answer (index.ts
-  // forwardRoute): its own copy of the manifest may be a minute newer or older.
+  // The manifest's ETag (answerEtag), by which the Worker keeps the answer
+  // (index.ts forwardRoute): its own copy of the manifest may be a minute
+  // newer or older.
   return jsonText(text, 200, {
     "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`,
     "Server-Timing": serverTiming(current().stats, timings(phases, stats.phases ?? {})),
-    [MANIFEST_ETAG]: etag,
+    [MANIFEST_ETAG]: answerEtag(input, etag, driveEtag),
   });
 }
 
@@ -298,7 +348,9 @@ function lap(phases: Phases, phase: string, since: number): number {
 /** A route's phases as Server-Timing entries: this Worker's (request,
  * manifest, admit; prepare, the files opened and a hierarchy's core read;
  * route, the search; body; stringify), then the search's own (RouteStats'
- * phases) as route_<phase>. In a Worker the clock moves only with I/O
+ * phases) as route_<phase>: a walk along a drive's route_corridor is the
+ * drive searched (beside route_ends) and the corridor's cells looked up;
+ * the drive's own io, climb and search are not in the others. In a Worker the clock moves only with I/O
  * (Phases): a phase of CPU alone, after the last I/O, reads 0, and its CPU
  * is in neither its phase nor `total`. */
 function timings(mine: Phases, search: Phases): string[] {

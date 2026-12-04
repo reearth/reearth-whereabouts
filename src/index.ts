@@ -54,7 +54,7 @@ import { cellSize, metres } from "@reearth/whereabouts/geohash";
 import { als, current, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.ts";
 import type { IncomingRequest, Stats } from "./read.ts";
 import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog.ts";
-import { MANIFEST_ETAG, parseRoute, routingManifest } from "./route.ts";
+import { MANIFEST_ETAG, alongDrive, answerEtag, parseRoute, routingManifest } from "./route.ts";
 import type { DatasetDef } from "./catalog.ts";
 import { attribution, attributionFile } from "./attribution.ts";
 import { jpAddress, jpPostal, jpReverse } from "./jp.ts";
@@ -678,13 +678,21 @@ async function routeAnswerKey(url: URL, env: Env): Promise<{ key: string; etag: 
   if (!key) return null;
   const manifest = await loadManifest(env, key, routingManifest(input.mode)).catch(() => null);
   if (!manifest) return null;
+  // A walk along a drive is kept under the drive manifest's ETag as well.
+  let driveEtag: string | null = null;
+  if (alongDrive(input) && env.ROUTE_DRIVE_MANIFEST) {
+    const drive = await loadManifest(env, env.ROUTE_DRIVE_MANIFEST, routingManifest("drive")).catch(() => null);
+    if (!drive) return null;
+    driveEtag = drive.etag;
+  }
+  const etag = answerEtag(input, manifest.etag, driveEtag);
   const params = new URLSearchParams({
     mode: input.mode,
     points: input.points.map((p) => p.join(",")).join(";"),
     avoid: input.avoidMotorways ? "motorways" : "",
     detail: input.detail ? "1" : "0",
   });
-  return { key: `${ANSWER_ORIGIN}route/${encodeURIComponent(key)}/${encodeURIComponent(manifest.etag)}?${params}`, etag: manifest.etag };
+  return { key: `${ANSWER_ORIGIN}route/${encodeURIComponent(key)}/${encodeURIComponent(etag)}?${params}`, etag };
 }
 
 /** The places and POI collections, by id: what types= names in

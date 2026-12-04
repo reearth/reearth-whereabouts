@@ -11,11 +11,11 @@
 //
 // `prefetch: "ring"` reads, whenever the search needs a cell it has not read,
 // the eight cells around the one it is in as well, in the same round: more
-// bytes, fewer rounds. Points more than `maxKm` (40) apart in a straight
-// line are refused before anything is read: walks that long are not offered.
+// bytes, fewer rounds. Points more than `maxKm` (by default 40; Walk gives
+// MAX_WALK_KM) apart in a straight line are refused before anything is read.
 // A search that reaches `maxCells` cells gives up, so that two points the
 // paths do not join cost a bounded number of reads rather than the whole
-// file.
+// file. With `within`, it enters only those cells (walk-corridor.ts).
 //
 // Once a path is found, its line along the ways and their names are read
 // from the line documents of the cells its vertices are in, in one more
@@ -98,6 +98,9 @@ export interface WalkSearchOptions {
   maxKm?: number;
   /** false: read nothing of the line file; `line` joins the vertices. */
   lines?: boolean;
+  /** The only cells the search may enter, by document (walk-corridor.ts):
+   * an edge into any other is not taken. */
+  within?: Set<number>;
 }
 
 /** Options to open a walk file: mokuji's, and where its line file is. */
@@ -354,7 +357,7 @@ export class WalkGraph {
    * `search` is what the search alone read. Every result has the file's
    * `attribution` and `license`.
    */
-  async route(from: LonLat, to: LonLat, { wheelchair = false, prefetch = "none", maxCells = 400, maxKm = 40, lines = true }: WalkSearchOptions = {}): Promise<WalkResult> {
+  async route(from: LonLat, to: LonLat, { wheelchair = false, prefetch = "none", maxCells = 400, maxKm = 40, lines = true, within }: WalkSearchOptions = {}): Promise<WalkResult> {
     const credit = { attribution: this.attribution, license: this.license };
     // maxCells counts the cells read for this walk, from its ends' on: the
     // prototype opened the file afresh for each walk, and counted them all.
@@ -441,6 +444,7 @@ export class WalkGraph {
         const m = e[j + 2] / 10;
         const ng = g + (f & STEPS ? m * 1.5 : m);
         const next = e[j + 1];
+        if (within && !within.has(Math.floor(next / 65536))) continue;
         if (!(ng < bestOf(next))) continue;
         bNext[nb] = next;
         bNg[nb] = ng;

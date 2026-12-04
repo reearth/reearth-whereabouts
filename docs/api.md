@@ -938,7 +938,8 @@ more (6 for `静岡県浜松市中央区元城町100-1`).
 ## `GET /v1/jp-route?mode=&points=&avoid=&detail=`
 
 A drive or a walk in Japan through two points or more: the quickest drive
-by the roads' speeds, or the shortest walk. It reads the routing files
+by the roads' speeds, or the shortest walk, up to 100 km in a straight line
+between two points. It reads the routing files
 (docs/operations.md, "Routing files"): drives from Overture's roads, with
 OSM's junction names; walks from OSM's footways, paths and streets. The
 search is `@reearth/whereabouts/route`'s, which a page or an app can run
@@ -1020,13 +1021,13 @@ package's `message`, and `leg`, the leg (from `points[leg]` to
 
 | `reason` | |
 |---|---|
-| `too-far` | A walk's two points are over 40 km apart in a straight line: walks that long are not offered, and the search read nothing |
+| `too-far` | A walk's two points are over 100 km apart in a straight line: walks that long are not offered, and the search read nothing |
 | `no-road-near` | No road a car may start at (or path, for a walk) near a point, as at sea or on an island the network does not reach |
 | `not-connected` | The roads do not join the points, as 広島駅 to 高知駅 off motorways, where every road bridge to 四国 is one, or 本州 to 九州, where the other road, 関門トンネル, is a toll road |
-| `gave-up` | The search read as many cells as it may (3,000 for a drive; 400 for a walk, 1,200 for one with a leg over 20 km) |
+| `gave-up` | The search read as many cells as it may (3,000 for a drive; 400 for a walk, 1,200 for one with a leg over 20 km), or found no walk near a drive between the points (a leg over 20 km, below) |
 
 ```json
-{ "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 40 km in a straight line", "leg": 0,
+{ "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 100 km in a straight line", "leg": 0,
   "attribution": "© OpenStreetMap contributors", "license": "ODbL-1.0",
   "dataset": { "name": "routing/jp-walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "bytes": 0, "rounds": 0 } }
 ```
@@ -1037,7 +1038,8 @@ and `{ "error": "…" }`; a mode whose files are not uploaded answers 503.
 Answers may be kept for 5 minutes (`Cache-Control: public, max-age=300`).
 
 A route found or not is kept whole in the edge cache for a day, under the
-manifest of the mode's files by key and ETag and the route asked for (the
+manifest of the mode's files by key and ETag (a walk with a leg over 20 km
+also the drive files' ETag) and the route asked for (the
 mode, the points as numbers, `avoid` and `detail`), and the same GET asked
 again is answered from there without a search: new files are a new
 manifest ETag, and so a new key (an answer is kept only if it was searched
@@ -1050,7 +1052,8 @@ the Worker waited for the route Worker's answer. Before its `total`, the
 route Worker gives each phase of a search: its own (`request`, `manifest`,
 `admit`, `prepare` for the files opened and a hierarchy's core read,
 `route` for the search, `body`, `stringify`), and the search's within
-`route` (`route_ends`, the cells around the points; `route_climb`;
+`route` (`route_ends`, the cells around the points; `route_corridor`, a
+long walk's drive and its corridor's cells looked up (below); `route_climb`;
 `route_search`; `route_unpack`; `route_detail`, the line file;
 `route_join` with `route_instructions`; and within those `route_io` and
 `route_parse`, the waits for the cells' reads and the reading of their
@@ -1100,11 +1103,34 @@ are kept in):
 | 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 1.5 MB |
 | 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.18 s | 5 to 6 MB |
 
-Over Japan's walk file, in Node, 東京駅 → 橋本駅 (39 km in a straight line,
-44 km on foot) takes 343 rounds, 8.8 MB and 0.6 s of CPU, and 東京駅 →
-木更津駅, which the bay keeps out of reach, gives up at 1,200 cells after
-518 rounds, 12 MB and 0.8 s, holding up to 60 MB: an isolate runs one walk
-with a leg over 20 km at a time.
+A walk's rounds grow with the area its search explores: over Japan's walk
+file, 東京駅 → 橋本駅 (40 km in a straight line, 45 km on foot) takes 340.
+So a leg over 20 km is searched along a drive: a drive off motorways
+between its points is found first (the drive file and its off-motorway
+hierarchy, without the line file), the walk file's cells within 2 km of the
+drive's line are read in one round, and the walk is searched within them.
+It is the shortest walk near that drive, which may be longer than the
+shortest of all. Not found there, the walk is searched within 4 km, then,
+for a leg up to 40 km, as other walks are; a walk reads at most 1,200
+cells in all, and its legs along a drive are searched one at a time. Over
+Japan's files, in Node, from 東京駅:
+
+| To | In a straight line | On foot | Rounds | Cells | CPU | Memory, most |
+|---|---|---|---|---|---|---|
+| 横浜駅 | 27 km | 29.3 km (the same) | 11 (93 before) | 284 | 0.46 s | 93 MB |
+| 八王子駅 | 39 km | 42.3 km (+0.7%) | 11 (206) | 394 | 0.61 s | 84 MB |
+| 橋本駅 | 40 km | 47.4 km (+6%) | 11 (340) | 445 | 0.61 s | 102 MB |
+| 木更津駅 | 36 km | 72.3 km (+0.6%) | 11 (gave up) | 596 | 0.65 s | 110 MB |
+| 小田原駅 | 73 km | 80.6 km (+0.3%) | 12 | 676 | 0.69 s | 112 MB |
+| 宇都宮駅 | 98 km | 104.8 km (+0.5%) | 10 | 707 | 0.72 s | 107 MB |
+
+The percentages are against the search without a corridor, with no limit
+of cells. Memory is heap and buffers before the collector runs: with the
+heap held to 48 MB, 小田原駅 and 宇都宮駅 peaked at 74 MB. The drive's
+hierarchy core (12 MB) is kept as a drive's is. 40 random walks of 20 to
+100 km over 関東 and around were all found within 2 km. In `wrangler dev`
+over the same files the walks above took 0.27 to 0.56 s. An isolate runs
+one walk with a leg over 20 km at a time.
 
 Each chunk is a lookup in the data center's cache; the ones not there are
 read from R2 in runs, a GET each, and cached for every later request
