@@ -594,6 +594,76 @@ its developer documentation; it is
 "© 2026 Foursquare Labs, Inc. All rights reserved. The Foursquare OS Places
 dataset (the “Data”) is licensed under the Apache License, Version 2.0…".
 
+## `GET /v1/places/near?lat=&lon=&limit=&lang=`
+
+The populated places nearest a point, anywhere: GeoNames' cities, towns,
+villages and neighbourhoods (feature class P, less the abandoned,
+historical and destroyed), 5,170,267 of them. What a map names as the place
+at its centre, or at a point a user picked, without sending the point to
+another geocoder. In Japan, [`/v1/jp-reverse`](#get-v1jp-reverselatlongeometry)
+names the 町丁目 the point is in.
+
+| Parameter | |
+|---|---|
+| `lat`, `lon` | Required. The point, in decimal degrees |
+| `limit` | Optional. 1 to 50, default 10 |
+| `lang` | Optional. The language to show names in, as for `/v1/places` |
+
+```json
+{
+  "lat": 25.7907,
+  "lon": -80.13,
+  "results": [
+    { "source": "geonames:4164143", "name": "Miami Beach", "name_default": "Miami Beach", "name_lang": null,
+      "lat": 25.79065, "lon": -80.13005, "distance_m": 7, "population": 92312, "country": "US" },
+    { "source": "geonames:4164138", "wikidata": "Q8652", "name": "Miami", "name_default": "Miami", "name_lang": null,
+      "lat": 25.77427, "lon": -80.19366, "distance_m": 6631, "population": 487014, "country": "US" }
+  ],
+  "lang": null,
+  "attribution": ["GeoNames (geonames.org), CC BY 4.0"],
+  "license": ["CC-BY-4.0"],
+  "dataset": { "name": "places/manifest.json", "version": "8" },
+  "cost": { "range_reads": 13 }
+}
+```
+
+A place's score is its [rank](#ranking) times 1 / (1 + d / 100 m), d its
+distance from the point: at 100 m it keeps half its rank, at 1 km an
+eleventh. So a town a little farther outranks a hamlet a little nearer, and
+the city a point is in comes before a larger one a few kilometres off.
+
+Where it looks: the point's geohash cell of 5 characters (4.9 by 4.9 km at
+the equator) and of 4 (39 by 20 km), and the three cells beside each on the
+point's side, each for its ten best-ranked places, from the places near file
+([datasets.md](datasets.md#the-places-near-file)). The cells reach at least
+9.7 km in every direction between 60° S and 60° N; a place in them below its
+cell's first ten is not looked at, so what is ranked is what was found, not
+every place around. Nothing farther than 20 km is answered: a point at sea
+or in a desert answers `"results": []`.
+
+Chosen over two test sets (`scripts/nearby-points.py`), a point in each
+city with the city expected first: 500 m from every city of 100,000 people
+or more (5,793), and 3 km from every one of 500,000 or more (1,163). From
+the file on disk (`scripts/measure-nearby.ts`):
+
+| Half its rank at | 500 m from a city, first | 3 km from a city, first |
+|---|---|---|
+| 50 m | 99.1% | 93.3% |
+| 100 m (served) | 99.0% | 93.5% |
+| 250 m | 98.7% | 93.5% |
+| 500 m | 98.3% | 93.0% |
+| 1 km | 96.9% | 92.7% |
+| 2 km | 93.2% | 92.2% |
+
+Below 100 m, fewer cities came first 3 km from their centre (92.9% at
+25 m). Every city was among the first three in 98.8% or more of the points. Most of
+the rest are a district of a larger city, with the city first (Xuhui,
+Shanghai); a few are another city across a border (Brazzaville, with
+Kinshasa 5.8 km away). A point takes 12.5 range reads at the mean, eight
+cells and their places' payloads; looking in all nine cells around the
+point at 4 characters reached twice as far and put the same places first,
+for 60% more.
+
 ## `GET /v1/jp-postal?q=&limit=`
 
 Japan's postal codes, in both directions: a code, or its first digits, to the
@@ -1282,8 +1352,8 @@ when neither says.
 `jp-address` or `jp-reverse`, or `jp-drive` or `jp-walk` (below). `role` is what the file is to its manifest: a `segment`, with
 the `countries` of its region if it has one, or a file listed beside the
 segments, which a collection of the segments does not read: `codes` (with
-its `scheme`, `iata`), the `planet`, a `country` file or a POI `near` file
-(with its `country`), the address `fuzzy` file, `jp-reverse`'s
+its `scheme`, `iata`), the `planet`, a `country` file, the `places-near`
+file, a POI `near` file (with its `country`), the address `fuzzy` file, `jp-reverse`'s
 `municipalities` file. `tokenizer` is the
 segments'; a listed file says its own in its metadata.
 

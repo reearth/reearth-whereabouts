@@ -20,7 +20,7 @@ library run in the Worker.
 
 | Dataset | Endpoint | Answers | Built from | Updated |
 |---|---|---|---|---|
-| `places` | `/v1/places` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
+| `places` | `/v1/places`, `/v1/places/near` | Place names of the world (countries, cities, mountains, landmarks); the populated places (cities, towns, villages) nearest a point | [GeoNames](sources/geonames/README.md) | by hand |
 | `jp-pois` | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports, mountains, rivers, lakes; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports and natural features, named by [Wikidata](sources/wikidata-geonames/README.md), [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
 | `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written, with the census areas each is | [Address Base Registry](sources/jp-abr/README.md), linked to the [census small areas](sources/jp-estat-boundaries/README.md) | weekly, when the registry changes |
@@ -52,6 +52,7 @@ curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35
 |---|---|
 | `/v1/search?q=` | several datasets at once |
 | `/v1/places?q=`, `/v1/jp-pois?q=` | names completed as typed; POIs also `near=` a point |
+| `/v1/places/near?lat=&lon=` | the populated places nearest a point, anywhere |
 | `/v1/jp-postal?q=` | a postal code to its addresses, an address to its codes |
 | `/v1/jp-address?q=` | an address to its town, as typed or written loosely |
 | `/v1/jp-reverse?lat=&lon=` | the 町丁目 a point is in |

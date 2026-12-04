@@ -26,7 +26,7 @@
     },
     {
       "name": "reverse",
-      "description": "Points to the 町丁目 they are in, and the polygons of an address or a code"
+      "description": "Points to the places near them, and to the 町丁目 they are in; the polygons of an address or a code"
     },
     {
       "name": "route",
@@ -438,6 +438,74 @@
                       "$ref": "#/components/schemas/AreaAnswer"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/places/near": {
+      "get": {
+        "tags": [
+          "reverse"
+        ],
+        "operationId": "placesNear",
+        "summary": "The populated places nearest a point, anywhere",
+        "description": "GeoNames' populated places (feature class P, less the abandoned, historical and destroyed) around the point, ranked by their rank and their distance together, so that a town a little farther outranks a hamlet a little nearer. Nothing farther than 20 km is given: a point at sea or in a desert answers an empty list.",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "description": "The point's latitude, in decimal degrees.",
+            "schema": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "example": 25.7907
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "description": "The point's longitude, in decimal degrees.",
+            "schema": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "example": -80.13
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most results given.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            }
+          },
+          {
+            "$ref": "#/components/parameters/lang"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The places, best first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearAnswer"
                 }
               }
             }
@@ -2180,6 +2248,7 @@
               "planet",
               "country",
               "near",
+              "places-near",
               "fuzzy",
               "municipalities",
               "graph",
@@ -2353,6 +2422,112 @@
             "items": {
               "$ref": "#/components/schemas/DatasetEntry"
             }
+          }
+        }
+      },
+      "NearPlace": {
+        "type": "object",
+        "required": [
+          "source",
+          "name",
+          "name_default",
+          "name_lang",
+          "lat",
+          "lon",
+          "distance_m",
+          "population",
+          "country"
+        ],
+        "properties": {
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`geonames:<id>`"
+          },
+          "wikidata": {
+            "type": "string",
+            "pattern": "^Q[0-9]+$",
+            "description": "The place's Wikidata item id, from GeoNames' own link; no key when GeoNames links none"
+          },
+          "name": {
+            "type": "string",
+            "description": "In the language asked for when the place has a name in it, else `name_default`"
+          },
+          "name_default": {
+            "type": "string"
+          },
+          "name_lang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "distance_m": {
+            "type": "integer",
+            "description": "Metres from the point"
+          },
+          "population": {
+            "type": "integer"
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 3166-1 alpha-2"
+          }
+        }
+      },
+      "NearAnswer": {
+        "type": "object",
+        "required": [
+          "lat",
+          "lon",
+          "results",
+          "lang",
+          "attribution",
+          "license",
+          "dataset",
+          "cost"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NearPlace"
+            }
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "license": {
+            "$ref": "#/components/schemas/Credits"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost"
           }
         }
       }

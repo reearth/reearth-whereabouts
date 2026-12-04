@@ -80,7 +80,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["precisions"],
-      "description": "Also build, per country, a near index: each name keyed by the geohash cell of every precision listed (`xn76u:セブン`), for completing what was typed around a point. Listed under pois_near in the manifest, not as a segment (pipeline/pois.py, docs/datasets.md \"The near index\").",
+      "description": "Also build a near index. For POIs, one per country: each name keyed by the geohash cell of every precision listed (`xn76u:セブン`), for completing what was typed around a point, listed under pois_near in the manifest (pipeline/pois.py, docs/datasets.md \"The near index\"). For places, one file: every populated place, its term its cell at the finest precision, numbered by its cell at the coarsest, for the places nearest a point, listed under places_near (pipeline/build.py, docs/datasets.md \"The places near file\"). Neither is a segment.",
       "properties": {
         "precisions": {
           "type": "array",
@@ -92,7 +92,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 9,
-          "description": "The geohash precision of the cells the manifest lists as the area the near file covers (`cover`), for a reader to skip it far from them; 3 when absent, no finer than the coarsest of the precisions."
+          "description": "POIs only: the geohash precision of the cells the manifest lists as the area the near file covers (`cover`), for a reader to skip it far from them; 3 when absent, no finer than the coarsest of the precisions."
+        },
+        "exclude": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Places only: the categories of populated places left out of the near file (abandoned, historical, destroyed)."
         },
         "docs_per_payload_block": { "type": "integer", "minimum": 1 },
         "completions": { "type": "string", "pattern": "^\\d+,\\d+,\\d+$" }

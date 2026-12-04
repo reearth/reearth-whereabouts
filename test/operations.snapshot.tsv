@@ -7,6 +7,7 @@ route /attribution	public	/attribution
 route /ja/attribution	public	/ja/attribution
 route /v1/search	public	/v1/search?q=na
 route /v1/jp-route	public	/v1/jp-route?mode=walk&points=139.7,35.66;139.7028,35.6618
+route /v1/places/near	public	/v1/places/near?lat=35.0&lon=135.76
 route /^\/attribution\/([a-z0-9-]+)\.txt$/	public	/attribution/places.txt
 route /v1/places	public	/v1/places?q=na
 route /v1/jp-pois	public	/v1/jp-pois?q=%E6%9D%B1%E4%BA%AC
@@ -16,11 +17,11 @@ route /v1/jp-reverse	public	/v1/jp-reverse?lat=35.681236&lon=139.767125
 param parseAutocomplete q	public	-
 param parseAutocomplete limit	public	-
 param parseAutocomplete countries	public	-
-param parseAutocomplete lang	public	-
 param parseAutocomplete prefer	public	-
 param parseAutocomplete types	public	-
 param parseAutocomplete near	public	-
 param parseAutocomplete file	public	-
+param parseLang lang	public	-
 param search q	public	-
 param search datasets	public	-
 param parseJp q	public	-
@@ -32,6 +33,8 @@ param parseReverse lat	public	-
 param parseReverse lon	public	-
 param parseReverse limit	public	-
 param parseReverse (by[0])	public	-
+param parseNear (name)	public	-
+param parseNear limit	public	-
 param parseRoute mode	public	-
 param parseRoute points	public	-
 param parseRoute avoid	public	-

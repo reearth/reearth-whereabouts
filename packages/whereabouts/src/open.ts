@@ -7,6 +7,7 @@
 //   await whereabouts.autocomplete("places", "東京タワ");
 //   await whereabouts.address("東京都千代田区丸の内1-9-1");
 //   await whereabouts.area({ address: "東京都渋谷区宇田川町" }, { geometry: "geojson" });
+//   await whereabouts.near(25.7907, -80.13);
 //
 //   // offline: a copy download.sh made, read from disk
 //   const local = await connect("whereabouts-data", { read: (p) => openAsBlob(`whereabouts-data/${p}`) });
@@ -23,6 +24,8 @@ import { complete, segmentsByCountry, soloFrom, spreadStations } from "./complet
 import type { CodeFile, CompleteOptions, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "./complete.ts";
 import { address, postal, reverse, reverseArea } from "./jp.ts";
 import type { AddressOrder, GeometryOption } from "./jp.ts";
+import { nearby, nearbyFile } from "./nearby.ts";
+import type { NearbyFile, NearbyOptions } from "./nearby.ts";
 
 /** A collection's manifest as Re:Earth Whereabouts writes it: mokuji's, with the
  * files it lists beside its segments (pipeline/build.py, pipeline/pois.py,
@@ -31,6 +34,7 @@ export interface WhereaboutsManifest extends Manifest {
   places_codes?: Record<string, ListedFile>;
   places_planet?: ListedFile;
   places_countries?: Record<string, ListedFile>;
+  places_near?: ListedFile;
   pois_near?: Record<string, NearEntry>;
   pois_stations?: string;
   jp_address_fuzzy?: ListedFile;
@@ -47,6 +51,8 @@ export interface OpenedDataset extends Dataset {
   near: ((code: string) => Promise<NearFile | null>) | null;
   nearListed: Record<string, NearEntry> | null;
   stationsSource: string | null;
+  /** The places near file (places_near), which nearby() reads. */
+  nearby: (() => Promise<NearbyFile>) | null;
   fuzzy: (() => Promise<MokujiIndex>) | null;
   municipalities: (() => Promise<MokujiIndex>) | null;
 }
@@ -194,6 +200,7 @@ export async function openManifest(manifest: WhereaboutsManifest, open: (path: s
     : null);
   const fuzzy = manifest.jp_address_fuzzy;
   const municipalities = manifest.jp_reverse_municipalities;
+  const placesNear = manifest.places_near;
   return {
     manifest,
     version: String(manifest.generation),
@@ -205,6 +212,7 @@ export async function openManifest(manifest: WhereaboutsManifest, open: (path: s
     near: listed(manifest.pois_near, (entry, index, c) => nearFile(soloFrom(entry, index), c)),
     nearListed: manifest.pois_near ?? null,
     stationsSource: typeof manifest.pois_stations === "string" ? manifest.pois_stations : null,
+    nearby: placesNear ? () => file(placesNear.path).then((index) => nearbyFile(placesNear, index)) : null,
     fuzzy: fuzzy ? () => file(fuzzy.path) : null,
     municipalities: municipalities ? () => file(municipalities.path) : null,
     segmentFor: segmentsByCountry(manifest.segments),
@@ -265,6 +273,15 @@ export async function connect(base: string, { catalog, fetch: fetcher = globalTh
       const poi = Boolean(d.stationsSource || d.nearListed);
       const r = await complete(d, q, limit, { ...(poi ? { exactRatio: 0.8, spreadStations: true } : {}), ...options });
       return { results: r.places, ...(poi ? poiCredits(d, r.places) : credits(d)) };
+    },
+    /** The populated places nearest a point, anywhere, ranked as
+     * /v1/places/near ranks them (nearby()), with the near file's credits. */
+    async near(lat: number, lon: number, { limit = 10, id = "places", ...options }: NearbyOptions & { limit?: number; id?: string } = {}) {
+      const d = await dataset(id);
+      if (!d.nearby) throw new Error(`${id} has no near file (places_near)`);
+      const file = await d.nearby();
+      const results = await nearby(file, { lat, lon }, limit, options);
+      return { lat, lon, results, ...withFile({ attribution: [], license: [] }, file.collection.segments[0]) };
     },
     /** A postal code to its addresses, or an address to its codes. */
     async postal(q: string, { limit = 10, id = "jp-postal" }: { limit?: number; id?: string } = {}) {

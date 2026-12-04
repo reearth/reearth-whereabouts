@@ -56,7 +56,7 @@ export interface DatasetDef {
 
 /** The role a file plays in a collection (listedFiles), or in the routing
  * files (routingFiles): the graph, its line file, a hierarchy. */
-export type FileRole = "segment" | "codes" | "planet" | "country" | "near" | "fuzzy" | "municipalities" | "graph" | "lines" | "hierarchy";
+export type FileRole = "segment" | "codes" | "planet" | "country" | "near" | "places-near" | "fuzzy" | "municipalities" | "graph" | "lines" | "hierarchy";
 
 /** A file a manifest names, as /v1/datasets lists it. */
 export interface FileEntry {
@@ -232,6 +232,8 @@ export function listedFiles(manifestKey: string, manifest: WhereaboutsManifest):
     ...Object.entries(manifest.places_codes ?? {}).map(([scheme, e]) => file("codes", e, { scheme })),
     ...(manifest.places_planet ? [file("planet", manifest.places_planet)] : []),
     ...Object.entries(manifest.places_countries ?? {}).map(([country, e]) => file("country", e, { country })),
+    // The populated places by their cell, which /v1/places/near reads.
+    ...(manifest.places_near ? [file("places-near", manifest.places_near)] : []),
     ...Object.entries(manifest.pois_near ?? {}).map(([country, e]) => file("near", e, { country })),
     // The approximate search's options, as mokuji's search() takes them, for
     // a client that asks the file itself.

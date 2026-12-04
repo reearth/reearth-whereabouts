@@ -12,6 +12,7 @@ library.
 | `@reearth/whereabouts/open` | `connect()`: a catalog and its collections, online or from a copy on disk |
 | `@reearth/whereabouts/complete` | place names and POIs completed as typed |
 | `@reearth/whereabouts/jp` | Japan's postal codes, addresses and 町丁目 |
+| `@reearth/whereabouts/nearby` | the populated places nearest a point, anywhere (`connect().near()`) |
 | `@reearth/whereabouts/geohash` | geohash cells, as the pipeline computes them |
 | `@reearth/whereabouts/route` | walking and driving routes |
 

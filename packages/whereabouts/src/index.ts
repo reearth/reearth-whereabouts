@@ -3,4 +3,5 @@
 export * from "./complete.ts";
 export * from "./geohash.ts";
 export * from "./jp.ts";
+export * from "./nearby.ts";
 export * from "./open.ts";

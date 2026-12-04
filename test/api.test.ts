@@ -9,6 +9,7 @@ import { DATASETS } from "../src/catalog.ts";
 import { recordDemand, recordedPrefix } from "../src/demand.ts";
 import { als, CHUNK, newStats, parseRange, readRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
+import { nearby, nearbyFile } from "@reearth/whereabouts/nearby";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
 import openapiText from "../docs/openapi.json?raw";
@@ -29,6 +30,7 @@ interface Fixtures {
   FIXTURE_WEST: ArrayBuffer;
   FIXTURE_IATA: ArrayBuffer;
   FIXTURE_PLANET: ArrayBuffer;
+  FIXTURE_NEAR: ArrayBuffer;
   FIXTURE_COUNTRY_JP: ArrayBuffer;
   FIXTURE_POIS_MANIFEST: ArrayBuffer;
   FIXTURE_POIS_JP: ArrayBuffer;
@@ -63,6 +65,7 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/iata.mokuji", env.FIXTURE_IATA);
   await env.reearth_places.put("fixtures/planet.mokuji", env.FIXTURE_PLANET);
   await env.reearth_places.put("fixtures/countries/JP.mokuji", env.FIXTURE_COUNTRY_JP);
+  await env.reearth_places.put("fixtures/near.mokuji", env.FIXTURE_NEAR);
   await env.reearth_places.put("fixtures/pois/manifest.json", env.FIXTURE_POIS_MANIFEST);
   await env.reearth_places.put("fixtures/pois/JP.mokuji", env.FIXTURE_POIS_JP);
   await env.reearth_places.put("fixtures/pois/JP.near.mokuji", env.FIXTURE_POIS_JP_NEAR);
@@ -1462,6 +1465,82 @@ describe("/v1/jp-address", () => {
 
 });
 
+describe("/v1/places/near", () => {
+  it("names the places nearest a point, with how far each is, its country and the file's credit", async () => {
+    const res = await call("/v1/places/near?lat=35.0&lon=135.76&limit=3");
+    expect(res.status).toBe(200);
+    const body = await res.json<Answer>();
+    expect(body.results[0]).toMatchObject({ source: "geonames:1857910", name: "Kyoto", name_default: "Kyoto", country: "JP", population: 1463723 });
+    expect(body.results[0].distance_m).toBeGreaterThan(2000);
+    expect(body.results[0].distance_m).toBeLessThan(3000);
+    expect(body.results).toHaveLength(3);
+    expect(body.attribution).toEqual(["GeoNames (geonames.org), CC BY 4.0"]);
+    expect(body.license).toEqual(["CC-BY-4.0"]);
+    expect(body.cost.range_reads).toBeGreaterThan(0);
+    for (const r of body.results) expect(r.distance_m).toBeLessThanOrEqual(20_000);
+  });
+
+  it("puts a better-known place a little farther above a lesser one a little nearer", async () => {
+    // Between Kyoto (rank 60) and Ōtsu (33), nearer Ōtsu.
+    const { results }: Answer = await (await call("/v1/places/near?lat=35.00906&lon=135.81816")).json();
+    expect(results.slice(0, 2).map((r: Answer) => r.name)).toEqual(["Kyoto", "Ōtsu"]);
+    expect(results[1].distance_m).toBeLessThan(results[0].distance_m);
+  });
+
+  it("gives names in the language asked for", async () => {
+    const body = await (await call("/v1/places/near?lat=35.0&lon=135.76&lang=ja")).json<Answer>();
+    expect(body.lang).toBe("ja");
+    expect(body.results[0]).toMatchObject({ name: "京都市", name_lang: "ja", name_default: "Kyoto" });
+  });
+
+  it("says it varies by Accept-Language only when no lang is given, and gives fewer than limit where there are fewer", async () => {
+    const plain = await call("/v1/places/near?lat=24.34&lon=124.16&limit=50");
+    expect(plain.headers.get("Vary")).toBe("Accept-Language");
+    // Ishigaki: the fixture's only place within 20 km.
+    expect((await plain.json<Answer>()).results.map((r: Answer) => r.name)).toEqual(["Ishigaki"]);
+    expect((await call("/v1/places/near?lat=24.34&lon=124.16&lang=en")).headers.get("Vary")).toBeNull();
+  });
+
+  it("answers nothing at sea, past the cut-off", async () => {
+    const res = await call("/v1/places/near?lat=30&lon=150");
+    expect(res.status).toBe(200);
+    expect((await res.json<Answer>()).results).toEqual([]);
+  });
+
+  it("refuses a point it cannot read, and a limit out of range", async () => {
+    for (const q of ["", "lat=35", "lat=91&lon=0", "lat=35&lon=east", "lat=35&lon=135&limit=0", "lat=35&lon=135&limit=51", "lat=35&lon=135&lang=%%"]) {
+      expect((await call(`/v1/places/near?${q}`)).status, q).toBe(400);
+    }
+  });
+
+  it("is unavailable when the places manifest lists no near file", async () => {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://whereabouts.test/v1/places/near?lat=35&lon=135"), envWith({ PLACES_MANIFEST: "fixtures/pois/manifest.json" }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(503);
+  });
+
+  it("lists the near file among the places files of /v1/datasets", async () => {
+    const { datasets }: Answer = await (await call("/v1/datasets")).json();
+    const places = datasets.find((d: Answer) => d.id === "places");
+    expect(places.files.filter((f: Answer) => f.role === "places-near").map((f: Answer) => f.url)).toEqual(["/files/fixtures/near.mokuji"]);
+  });
+});
+
+describe("nearbyFile", () => {
+  it("refuses a file that does not say how its cells are made", async () => {
+    const east = await MokujiIndex.open(new Blob([env.FIXTURE_EAST]));
+    expect(() => nearbyFile({ path: "east.mokuji" }, east)).toThrow(/near_precisions/);
+  });
+
+  it("refuses to look up cells coarser than the file is numbered by", async () => {
+    const file = nearbyFile({ path: "near.mokuji" }, await MokujiIndex.open(new Blob([env.FIXTURE_NEAR])));
+    expect(file).toMatchObject({ precisions: [5, 4], numberedBy: 4 });
+    await expect(nearby(file, { lat: 35, lon: 135.76 }, 3, { precisions: [3] })).rejects.toThrow(/numbered by cells of 4/);
+    expect((await nearby(file, { lat: 35, lon: 135.76 }, 3, { precisions: [5] })).length).toBeLessThanOrEqual(3);
+  });
+});
+
 describe("/v1/jp-reverse", () => {
   it("names the 町丁目 a point is in, from the polygons its cells name", async () => {
     const res = await call("/v1/jp-reverse?lat=35.681236&lon=139.767125");
@@ -1694,20 +1773,21 @@ describe("docs/openapi.json", () => {
     "/^\\/attribution\\/([a-z0-9-]+)\\.txt$/": ["/attribution/{id}.txt"],
   };
   // The functions whose parameters each path reads (src/index.ts route, ask
-  // and search; src/jp.ts; src/route.ts), and the parameters its own
+  // and search; src/jp.ts; src/places-near.ts; src/route.ts), and the parameters its own
   // function reads that it does not take: /v1/places and /v1/jp-pois set
   // types= and drop file= (ask).
   const READS: Record<string, { own: string[]; also?: string[]; not?: string[] }> = {
-    "/v1/autocomplete": { own: ["parseAutocomplete"] },
-    "/v1/places": { own: ["parseAutocomplete"], not: ["types", "file"] },
-    "/v1/jp-pois": { own: ["parseAutocomplete"], not: ["types", "file"] },
-    "/v1/search": { own: ["search"], also: ["parseAutocomplete", "parseJp"] },
+    "/v1/autocomplete": { own: ["parseAutocomplete", "parseLang"] },
+    "/v1/places": { own: ["parseAutocomplete", "parseLang"], not: ["types", "file"] },
+    "/v1/places/near": { own: ["parseNear", "parseLang"] },
+    "/v1/jp-pois": { own: ["parseAutocomplete", "parseLang"], not: ["types", "file"] },
+    "/v1/search": { own: ["search"], also: ["parseAutocomplete", "parseLang", "parseJp"] },
     "/v1/jp-postal": { own: ["parseJp"] },
     "/v1/jp-address": { own: ["parseJp"] },
     "/v1/jp-reverse": { own: ["parseReverse"] },
     "/v1/jp-route": { own: ["parseRoute"] },
   };
-  // A parameter read by a name held in a variable (parseReverse).
+  // A parameter read by a name held in a variable (parseReverse, parseNear).
   const NAMES: Record<string, string[]> = { "(name)": ["lat", "lon"], "(by[0])": ["address", "area_code"] };
 
   const paramRows = publicRows
@@ -1805,6 +1885,8 @@ describe("docs/openapi.json", () => {
 
   const e = encodeURIComponent;
   const ASKED: [string, number][] = [
+    ["/v1/places/near?lat=35.0&lon=135.76", 200],
+    ["/v1/places/near?lat=35", 400],
     ["/v1/autocomplete?q=na", 200],
     [`/v1/autocomplete?q=${e("東京")}&types=place,poi&near=35.68,139.76&lang=en`, 200],
     ["/v1/places?q=na&prefer=JP", 200],
