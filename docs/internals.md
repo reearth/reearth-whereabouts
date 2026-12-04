@@ -208,7 +208,7 @@ In production, asked twice with `no-cache` before and after ad68beb (2026-12-04)
 | 139.8811,35.1709 → 136.76,35.40 (房総半島 → 岐阜, 439 km) | 3.9 s | 3.0 s |
 
 Tried and not taken: the search and the cell decoding in Rust compiled to
-WASM (branch `experimental/route-wasm`). The search was 1.3 to 1.8 times
+WASM. The search was 1.3 to 1.8 times
 faster, decoding no faster than `JSON.parse`, and WASM's memory grew to
 70 MB, which it never gives back.
 
