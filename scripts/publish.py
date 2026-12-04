@@ -336,7 +336,10 @@ def publish(name, build, label, dry_run, resized=False):
         print(f"{label} is served already; replacing it, rolling back to "
               f"{(rollback or {}).get(key, {}).get('label', 'nothing')} if need be", file=sys.stderr)
     if served and not resized:
-        before = {e["path"].rsplit("/", 1)[-1]: e["length"] for e in entries(served, d["listed"])}
+        # A served path is <label>/<path>; the rest is the build's path. Not
+        # the base name alone: places has AF.mokuji (Africa) and
+        # countries/AF.mokuji (Afghanistan).
+        before = {e["path"].split("/", 1)[-1]: e["length"] for e in entries(served, d["listed"])}
         for path, length in listed.items():
             if path in before and abs(length - before[path]) > SIZE_DRIFT * before[path]:
                 sys.exit(f"{path} is {length:,} bytes against {before[path]:,} served: more than {SIZE_DRIFT:.0%} apart")
