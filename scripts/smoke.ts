@@ -133,6 +133,12 @@ await check("jp-reverse, Tokyo Tower", `/v1/jp-reverse?lat=35.658581&lon=139.745
 await check("places, its own endpoint", `/v1/places?q=tokyo&lang=en`, json((b) =>
   rows(b)[0]?.name === "Tokyo" ? null : `first result ${JSON.stringify(rows(b)[0]?.name)}`
 ));
+await check("places, near a point", `/v1/places/near?lat=25.7907&lon=-80.13&limit=3`, json((b) =>
+  rows(b)[0]?.name === "Miami Beach" ? null : `first result ${JSON.stringify(rows(b)[0]?.name)}`
+));
+await check("places, near nothing", `/v1/places/near?lat=30&lon=-40`, json((b) =>
+  rows(b).length === 0 ? null : `results ${JSON.stringify(rows(b).map((r) => r.name))}`
+));
 await check("jp-pois, its own endpoint", `/v1/jp-pois?q=${q("羽田空港")}`, json((b) =>
   rows(b)[0]?.name === "東京国際空港" ? null : `first result ${JSON.stringify(rows(b)[0]?.name)}`
 ));
