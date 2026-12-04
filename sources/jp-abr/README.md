@@ -17,7 +17,7 @@ as the government's unedited. The only content with other terms is the
 地番マスター (lot numbers), from 法務省's 登記所備付地図データ, which this source
 does not read. So it is `LicenseRef-JP-PDL-1.0`, with nothing restricting it
 (docs/datasets.md, "License policy"), and credited after the terms' example:
-「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成.
+「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成.
 
 The files built in mokuji before this source (`jp-address-v1`, `-v2`)
 credited 「アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0」, after the
@@ -35,6 +35,9 @@ does: `mt_town_fullset_all.csv.zip` (the addresses, 12 MB),
 `mt_town_pos_pref01..47.csv.zip` (the towns' points, per prefecture) and
 `mt_city_pos_all.csv.zip` (the municipalities' points), unpacks them, and
 records the town master's Last-Modified as the data's date (199 MB in all).
+The registry refuses requests from outside Japan; from elsewhere (the
+weekly update on GitHub's runners), `JP_RELAY` and `JP_RELAY_TOKEN` send
+them through the relay in Tokyo (`pipeline/relay.py`, docs/operations.md).
 `pipeline/jp.py` runs `corpus.py` twice and builds:
 
 - `town.mokuji`: `corpus.py town --municipalities --pos-level`,

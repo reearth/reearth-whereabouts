@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>歩き＋電車の経路の試作 — Re:Earth Whereabouts</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <script type="importmap">{ "imports": { "mokuji": "/mokuji/index.js" } }</script>
+    <style>
+      :root { color-scheme: light dark; --fg: #1d2421; --muted: #5d6b65; --line: #d5ddd9; --bg: #fbfcfb; --panel: #fff; --accent: #0d7a68; }
+      @media (prefers-color-scheme: dark) { :root { --fg: #e6ece9; --muted: #9aa8a2; --line: #34403b; --bg: #141917; --panel: #1b2220; --accent: #4cc2a9; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 15px/1.6 system-ui, "Hiragino Sans", sans-serif; color: var(--fg); background: var(--bg); display: grid; grid-template-columns: minmax(300px, 400px) 1fr; height: 100vh; }
+      aside { overflow: auto; padding: 20px; border-right: 1px solid var(--line); background: var(--panel); }
+      h1 { font-size: 17px; margin: 0 0 4px; }
+      .lead, .note { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+      .ends { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 14px; margin-bottom: 12px; }
+      .ends b { color: var(--muted); font-weight: 500; }
+      .samples { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
+      .samples button { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: inherit; cursor: pointer; }
+      .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+      .summary { font-size: 20px; font-weight: 700; margin-top: 14px; }
+      .summary small { font-size: 13px; font-weight: 400; color: var(--muted); }
+      ol.legs { list-style: none; padding: 0; margin: 12px 0; }
+      ol.legs li { border-left: 4px solid var(--c, var(--accent)); padding: 4px 0 8px 12px; }
+      ol.legs li.walk { border-left-style: dotted; --c: var(--muted); }
+      ol.legs .st { font-weight: 600; }
+      ol.legs .meta { font-size: 13px; color: var(--muted); }
+      .other, .cost { font-size: 12px; color: var(--muted); }
+      .cost { border-top: 1px solid var(--line); padding-top: 10px; }
+      #map { height: 100vh; cursor: crosshair; }
+      @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh; height: auto; } #map { height: 60vh; } }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>歩き＋電車の経路の試作</h1>
+      <p class="lead">東京23区の中で、駅まで歩いて、電車に乗って、駅から歩く経路を探します。歩く道（OpenStreetMap）はセルごとに range request で読み、鉄道（国土数値情報）はファイル全体を読みます。地図を2回クリックすると、出発地と到着地になります。</p>
+      <div class="ends"><b>出発</b><span id="from">地図をクリック</span><b>到着</b><span id="to">—</span></div>
+      <div class="samples" id="samples"></div>
+      <label class="check"><input type="checkbox" id="chair" /> 車いすで通れる道だけを歩く</label>
+      <div id="result"></div>
+      <p class="note" style="margin-top:18px">時間は目安です。歩きは分速 80 m、電車は路線の種類ごとの平均速度で、時刻表は使っていません。乗るときは改札と待ち時間で 5 分、降りるときは 2 分、乗り換えは 8 分を足しています。出発地と到着地から 1.5 km 以内の近い 6 駅を候補にして、全部歩くのが速ければ歩きにします。</p>
+      <p class="note" id="credit">道: © OpenStreetMap contributors（ODbL）　鉄道: 「国土数値情報（鉄道データ）」（国土交通省）を加工して作成, CC BY 4.0</p>
+    </aside>
+    <div id="map"></div>
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script type="module" src="/page.js"></script>
+  </body>
+</html>

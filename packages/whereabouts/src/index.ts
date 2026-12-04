@@ -1,4 +1,4 @@
-// @reearth/places: Re:Earth Places' files asked as its API asks them, in a
+// @reearth/whereabouts: Re:Earth Whereabouts' files asked as its API asks them, in a
 // browser, a worker or Node, over HTTP range requests or from files on disk.
 export * from "./complete.ts";
 export * from "./geohash.ts";

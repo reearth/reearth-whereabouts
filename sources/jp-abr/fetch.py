@@ -21,9 +21,14 @@ import email.utils
 import hashlib
 import json
 import pathlib
+import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import relay  # noqa: E402  (JP_RELAY: from outside Japan)
 
 BASE = "https://data.address-br.digital.go.jp"
 TERMS = "https://www.digital.go.jp/policies/base_registry_address_tos"
@@ -34,8 +39,12 @@ def iso(t):
 
 
 def download(url, dest):
-    req = urllib.request.Request(url, headers={"User-Agent": "reearth-places fetch"})
-    with urllib.request.urlopen(req, timeout=180) as r:
+    req = relay.request(url)
+    try:
+        r = urllib.request.urlopen(req, timeout=180)
+    except urllib.error.HTTPError as e:
+        raise relay.refused(url, e) from e
+    with r:
         data = r.read()
         modified = r.headers.get("Last-Modified")
     dest.parent.mkdir(parents=True, exist_ok=True)

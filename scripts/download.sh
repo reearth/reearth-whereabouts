@@ -1,9 +1,9 @@
 #!/bin/sh
-# Download Re:Earth Places' collections, to search them offline.
+# Download Re:Earth Whereabouts' collections, to search them offline.
 #
-#   curl -fsSL https://places.reearth.land/download.sh | sh -s -- jp-address jp-postal
-#   curl -fsSL https://places.reearth.land/download.sh | sh -s -- all     # about 2 GB
-#   sh download.sh --out places-data --base https://places.reearth.land jp-reverse
+#   curl -fsSL https://whereabouts.reearth.land/download.sh | sh -s -- jp-address jp-postal
+#   curl -fsSL https://whereabouts.reearth.land/download.sh | sh -s -- all     # about 2 GB
+#   sh download.sh --out whereabouts-data --base https://whereabouts.reearth.land jp-reverse
 #
 # Needs curl, and sha256sum or shasum: nothing to install on Linux or macOS.
 # The script only fetches and checks files. Read them with mokuji, in
@@ -18,7 +18,7 @@
 # with the right hash is kept. Dated folders the manifest no longer points
 # into are removed. <out>/<id>/ATTRIBUTION.txt is what to credit where the
 # copy is used (/attribution/<id>.txt). <out>/catalog.json is the catalog,
-# for a reader that starts from it (@reearth/places connect(), with `read`).
+# for a reader that starts from it (@reearth/whereabouts connect(), with `read`).
 #
 # The same steps work by hand, or from any language: fetch SHA256SUMS, fetch
 # each path it names from /files/<id>/<path>, and run `sha256sum -c
@@ -28,8 +28,8 @@
 
 set -eu
 
-base=https://places.reearth.land
-out=places-data
+base=https://whereabouts.reearth.land
+out=whereabouts-data
 usage() {
   echo "usage: sh download.sh [--out DIR] [--base URL] <dataset ...|all>" >&2
   exit 2
@@ -59,7 +59,8 @@ get() { curl -fsSL --retry 3 "$@"; }
 
 mkdir -p "$out"
 get -o "$out/catalog.json.part" "$base/v1/datasets"
-# The collections the catalog lists, by the folder their manifest is in.
+# The collections the catalog lists, by the folder their manifest is in; the
+# routing files' manifest is not one (site/app.js FETCHED tells them so too).
 known=$(grep -o '"manifest":"/files/[^"/]*/manifest.json"' "$out/catalog.json.part" | sed 's|.*"/files/||; s|/manifest.json"||')
 if [ "$1" = all ]; then
   set -- $known

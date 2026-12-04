@@ -4,6 +4,13 @@ name: Update postal codes and addresses
 # from has changed: Japan Post's table, the Address Base Registry's town
 # master (both by Last-Modified), or the code that builds them
 # (scripts/publish.py <dataset> --changed). Weekly; by hand with `force`.
+# The address file links each town to the census's small areas, so its job
+# fetches the census boundaries too, which needs GDAL.
+#
+# The registry's CloudFront distribution refuses requests from outside Japan
+# (403, "blocked from your country"), and GitHub's runners are not in Japan:
+# the address job asks the registry and e-Stat through the relay in Tokyo
+# (relay/, pipeline/relay.py), JP_RELAY and JP_RELAY_TOKEN.
 #
 # As for the POIs (update-jp-pois.yml): nothing is uploaded unless the build
 # answers scripts/check-jp.py's queries, and the previous manifest is put
@@ -32,7 +39,9 @@ jobs:
   update:
     name: ${{ matrix.dataset }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The address job fetches 47 prefectures' census boundaries and builds
+    # with GDAL; its first run, untimed, had two hours.
+    timeout-minutes: 120
     environment: production
     strategy:
       fail-fast: false
@@ -44,6 +53,8 @@ jobs:
           - dataset: jp-address
             source: jp-abr
             build: address
+            also: jp-estat-boundaries
+            relay: true
     env:
       RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -62,39 +73,50 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # rclone's own build, pinned: Ubuntu's package is old enough that R2
+      # answers each upload's first attempt 501 NotImplemented.
       - name: Install rclone
-        run: sudo apt-get update -q && sudo apt-get install -y -q rclone
+        run: |
+          set -eu
+          v=v1.76.0
+          curl -fsSLo /tmp/rclone.zip "https://downloads.rclone.org/$v/rclone-$v-linux-amd64.zip"
+          echo "b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7  /tmp/rclone.zip" | sha256sum -c -
+          unzip -q -j /tmp/rclone.zip "rclone-$v-linux-amd64/rclone" -d /tmp/rclone
+          sudo install -m 755 /tmp/rclone/rclone /usr/local/bin/rclone
+          rclone version
 
       - name: Anything new?
         id: changed
+        # The address job's requests to the registry and e-Stat go through
+        # the relay (pipeline/relay.py); only the steps that ask see it.
+        env:
+          JP_RELAY: ${{ matrix.relay && vars.JP_RELAY || '' }}
+          JP_RELAY_TOKEN: ${{ matrix.relay && secrets.JP_RELAY_TOKEN || '' }}
         run: |
-          if python3 scripts/publish.py ${{ matrix.dataset }} --changed; then
+          # 0: something changed; 3: nothing has; anything else (a source that
+          # cannot be asked) fails the job rather than reading as nothing new,
+          # unless `force` builds anyway.
+          rc=0; python3 scripts/publish.py ${{ matrix.dataset }} --changed || rc=$?
+          if [ "$rc" = 0 ] || [ "${{ inputs.force }}" = "true" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
-          elif [ "${{ inputs.force }}" = "true" ]; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$rc" = 3 ]; then
             echo "Nothing changed since the served build."
+          else
+            exit "$rc"
           fi
-
-      # The mokuji CLI at pipeline/tools.json's commit, prebuilt (see
-      # update-jp-pois.yml).
-      - name: mokuji
-        if: steps.changed.outputs.build == 'true'
-        run: |
-          set -eu
-          read -r key sum commit < <(python3 -c 'import json;m=json.load(open("pipeline/tools.json"))["mokuji"];b=m["linux-x86_64"];print(b["key"],b["sha256"],m["commit"])')
-          mkdir -p work/tools
-          rclone --config rclone.conf.example copyto "r2:reearth-places/$key" work/tools/mokuji
-          echo "$sum  work/tools/mokuji" | sha256sum -c -
-          chmod +x work/tools/mokuji
-          echo "MOKUJI=$GITHUB_WORKSPACE/work/tools/mokuji" >> "$GITHUB_ENV"
-          echo "MOKUJI_COMMIT=$commit" >> "$GITHUB_ENV"
 
       - name: Fetch and build
         if: steps.changed.outputs.build == 'true'
+        env:
+          JP_RELAY: ${{ matrix.relay && vars.JP_RELAY || '' }}
+          JP_RELAY_TOKEN: ${{ matrix.relay && secrets.JP_RELAY_TOKEN || '' }}
         run: |
           set -eux
           python3 sources/${{ matrix.source }}/fetch.py --out work/${{ matrix.source }}
+          if [ -n "${{ matrix.also }}" ]; then
+            sudo apt-get update -q && sudo apt-get install -y -q gdal-bin
+            python3 sources/${{ matrix.also }}/fetch.py --out work/${{ matrix.also }}
+          fi
           python3 pipeline/jp.py ${{ matrix.build }} --work work --out build/${{ matrix.dataset }}
 
       - name: Check answers

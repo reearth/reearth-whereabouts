@@ -1,11 +1,13 @@
 {
   "mokuji": {
     "repo": "https://github.com/reearth/mokuji",
-    "commit": "027c9af9af45b2a8c16e30156ec499ad83fdf11a",
-    "linux-x86_64": {
-      "key": "_private/tools/mokuji-027c9af9af45-linux-x86_64",
-      "sha256": "e1e2f7d3fe0373879748675a4fdaddad08aa876d5913c19f490b750904079741",
-      "built": "cargo build --release -p mokuji-cli in rust:1-bookworm (linux/amd64), from git archive of the commit"
+    "version": "0.4.0",
+    "commit": "b2101bee983f41f4b9c4331aa5f54c64636036e0",
+    "release": {
+      "darwin_amd64": "333627cea9bdfe32d8f891416f8b233c5bd395b40db2ad1e59a488594da93a4f",
+      "darwin_arm64": "cbd8363529ecc5ad7feda3c97936fc4210aca5ef3018cd2d57dc2fd2291c61fc",
+      "linux_amd64": "828e8c919a926c4c79c89ce919aeba0bc720c8d68686342d4e3fb33b5d80f2e2",
+      "linux_arm64": "eaa63dfafedadd3806411179a30b492aa20f2794a749c1d211954de669b2d5c4"
     }
   }
 }

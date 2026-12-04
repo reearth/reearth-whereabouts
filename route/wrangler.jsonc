@@ -1,0 +1,29 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // The route Worker: GET /v1/jp-route, searched in isolates of its own so that
+  // a search's memory never takes down the Worker's other requests
+  // (src/route-worker.ts). The Worker (../wrangler.jsonc) reaches it through
+  // its ROUTE service binding; it has no routes and no workers.dev name.
+  // Deployed before the Worker (deploy.yml), which names it.
+  "name": "whereabouts-jp-route",
+  "main": "../src/route-worker.ts",
+  "compatibility_date": "2026-09-01",
+  // AsyncLocalStorage carries per-request stats into the shared MokujiIndex.
+  "compatibility_flags": ["nodejs_als"],
+  "account_id": "6bec0134af3a47eff814c2581f42993f",
+  "workers_dev": false,
+  "preview_urls": false,
+  // The Worker's bucket, read with the Worker's code and chunk cache (src/read.ts).
+  "r2_buckets": [{ "binding": "reearth_places", "bucket_name": "reearth-places" }],
+  "vars": {
+    // The routing files: the manifest of the last upload of each kind
+    // (scripts/publish.py routing-jp-drive and routing-jp-walk). Not
+    // collections; /v1/datasets lists them as jp-drive and jp-walk, by the same
+    // keys (wrangler.jsonc). Each mode answers 503 until its manifest is
+    // uploaded, and the catalog leaves it out.
+    "ROUTE_DRIVE_MANIFEST": "routing/jp-drive-latest.json",
+    "ROUTE_WALK_MANIFEST": "routing/jp-walk-latest.json"
+  },
+  // Invocation logs would record the points asked for.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

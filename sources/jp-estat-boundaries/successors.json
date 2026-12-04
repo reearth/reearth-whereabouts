@@ -1,0 +1,19 @@
+{
+  "about": "The census's (2020) municipalities the Address Base Registry has replaced since, by code (PREF and CITY, five digits), with the municipalities that took their areas. link.py reads it: an area of one is linked to the 町字 of its successors, and goes to the successor most of its 町字 are in, or, with none to say, to the first listed. A merger or a reorganization of wards after the census is a new entry.",
+  "replaced": [
+    {
+      "event": "浜松市区の再編",
+      "effective": "2024-01-01",
+      "municipalities": [
+        { "code": "22131", "name": "浜松市中区", "successors": ["22138"] },
+        { "code": "22132", "name": "浜松市東区", "successors": ["22138"] },
+        { "code": "22133", "name": "浜松市西区", "successors": ["22138"] },
+        { "code": "22134", "name": "浜松市南区", "successors": ["22138"] },
+        { "code": "22135", "name": "浜松市北区", "successors": ["22139", "22138"],
+          "note": "浜名区 but for 三方原地区 (初生町, 根洗町, 三方原町, 東三方町, 豊岡町, 大原町, 三幸町), which is 中央区; an area with no 町字 to say goes to 浜名区" },
+        { "code": "22136", "name": "浜松市浜北区", "successors": ["22139"] },
+        { "code": "22137", "name": "浜松市天竜区", "successors": ["22140"] }
+      ]
+    }
+  ]
+}

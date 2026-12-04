@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/reearth/reearth-places/schema/index.schema.json",
+  "$id": "https://github.com/reearth/reearth-whereabouts/schema/index.schema.json",
   "title": "Index definition",
   "description": "Which sources an index reads and how the pipeline builds it (docs/datasets.md).",
   "type": "object",

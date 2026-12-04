@@ -1,6 +1,6 @@
 // Whether a POI build answers as it should before it is published: each
 // query of scripts/pois-expect.json asked of the files on disk the way
-// /v1/autocomplete?types=poi answers (packages/places/src/complete.ts), and its first
+// /v1/autocomplete?types=poi answers (packages/whereabouts/src/complete.ts), and its first
 // results compared with what is expected. A failure stops the monthly
 // update (.github/workflows/update-jp-pois.yml) before anything is uploaded.
 //
@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "./compare-builds.ts";
 import { complete } from "../src/dataset.ts";
-import type { CompleteOptions } from "@reearth/places/complete";
+import type { CompleteOptions } from "@reearth/whereabouts/complete";
 
 type Point = [lat: number, lon: number];
 

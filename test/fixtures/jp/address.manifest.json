@@ -4,8 +4,8 @@
   "segments": [
     {
       "path": "address.mokuji",
-      "content_hash": "sha2-256:824f7c5d25b20124a413a7fd25723b261671d19783164917ee2a664a51bc864d",
-      "length": 4363,
+      "content_hash": "sha2-256:23116290e44351fbb79416c508290923b4da13a78da726678837e30d91956b58",
+      "length": 16729,
       "region": {
         "countries": [
           "JP"
@@ -15,7 +15,7 @@
   ],
   "jp_address_fuzzy": {
     "path": "fuzzy.mokuji",
-    "content_hash": "sha2-256:82491a6b98ba291f3845f55e0584574aa2119fb8f30c0c06c0de0b59dd5cbe0c",
-    "length": 14223
+    "content_hash": "sha2-256:b2653b68e6c63e886877c30890bc5c9fb971184231ec80dba4a794c910126c0a",
+    "length": 14281
   }
 }

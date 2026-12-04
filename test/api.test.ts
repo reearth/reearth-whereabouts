@@ -3,12 +3,17 @@ import { env as workerEnv } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.ts";
 import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.ts";
-import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/places/complete";
-import { cellSize, cellsAround, encode } from "@reearth/places/geohash";
+import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/whereabouts/complete";
+import { cellSize, cellsAround, encode } from "@reearth/whereabouts/geohash";
+import { DATASETS } from "../src/catalog.ts";
 import { recordDemand, recordedPrefix } from "../src/demand.ts";
-import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
-import { chomeReading, postalDigits } from "@reearth/places/jp";
-import type { Dataset } from "@reearth/places/complete";
+import { als, CHUNK, newStats, parseRange, readRange, remember } from "../src/read.ts";
+import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
+import type { Dataset } from "@reearth/whereabouts/complete";
+import operations from "./operations.snapshot.tsv?raw";
+import openapiText from "../docs/openapi.json?raw";
+import { MokujiIndex } from "mokuji";
+import { routeService, settleRoutes, uploadRouting } from "./route-files.ts";
 
 // An answer as the tests read it: field by field, as a client would, each
 // endpoint's own shape (src/index.ts, src/jp.ts, src/catalog.ts). The
@@ -35,9 +40,12 @@ interface Fixtures {
   FIXTURE_JP_ADDRESS_FUZZY: ArrayBuffer;
   FIXTURE_JP_REVERSE_MANIFEST: ArrayBuffer;
   FIXTURE_JP_REVERSE: ArrayBuffer;
+  FIXTURE_JP_MUNICIPALITY: ArrayBuffer;
+  FIXTURE_LEGACY_EAST: ArrayBuffer;
   WARM_SECRET: string;
 }
-const env = workerEnv as Env & Fixtures;
+// ROUTE is the route Worker run here (route-files.ts), not vitest.config.ts's stand-in.
+const env = { ...workerEnv, ROUTE: routeService() } as Env & Fixtures;
 
 /** The Worker's bindings with other values, as the tests point it at other
  * manifests or a fake demand dataset (Env types each manifest variable as
@@ -65,7 +73,11 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/fuzzy.mokuji", env.FIXTURE_JP_ADDRESS_FUZZY);
   await env.reearth_places.put("fixtures/jp/reverse.manifest.json", env.FIXTURE_JP_REVERSE_MANIFEST);
   await env.reearth_places.put("fixtures/jp/reverse.mokuji", env.FIXTURE_JP_REVERSE);
+  await env.reearth_places.put("fixtures/jp/municipality.mokuji", env.FIXTURE_JP_MUNICIPALITY);
   await env.reearth_places.put("fixtures/blob.bin", blob);
+  // /v1/jp-route's probe below walks over them, and the catalog lists them.
+  await uploadRouting("drive");
+  await uploadRouting("walk");
 });
 
 /** A request as the edge hands it to the Worker. */
@@ -73,9 +85,10 @@ const request = (url: string, init?: RequestInit<IncomingRequestCfProperties>) =
 
 async function call(path: string, init?: RequestInit<IncomingRequestCfProperties>) {
   const ctx = createExecutionContext();
-  const res = await worker.fetch(request(`https://places.test${path}`, init), env, ctx);
+  const res = await worker.fetch(request(`https://whereabouts.test${path}`, init), env, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
+  await settleRoutes();
   return res;
 }
 
@@ -85,6 +98,23 @@ function timing(res: Response, name: string) {
 }
 
 const NO_CACHE = { headers: { "Cache-Control": "no-cache" } };
+
+describe("a file from the CLI before 0.1.0", () => {
+  // Production serves files the old CLI wrote until each is rebuilt, and
+  // rolling back serves them again: the reader has to keep reading them.
+  it("answers as the same file rebuilt does", async () => {
+    const legacy = await MokujiIndex.open(new Blob([env.FIXTURE_LEGACY_EAST]));
+    const rebuilt = await MokujiIndex.open(new Blob([env.FIXTURE_EAST]));
+    expect(legacy.numDocs).toBe(rebuilt.numDocs);
+    for (const typed of ["tokyo", "honsh", "akashi"]) {
+      const [a, b] = await Promise.all([legacy.complete(typed, 10), rebuilt.complete(typed, 10)]);
+      expect(a.payloads.length).toBeGreaterThan(0);
+      // east.tsv has had v4's wikidata column, after the seven the old
+      // file has, since that file was written.
+      expect(a.payloads).toEqual(b.payloads.map((p) => p.split("\t").slice(0, 7).join("\t")));
+    }
+  });
+});
 
 describe("parseRange", () => {
   it("reads the three forms", () => {
@@ -123,6 +153,77 @@ describe("remember", () => {
   });
 });
 
+describe("readRange", () => {
+  // An object of 24 chunks, each byte of its chunk's number and place, and a
+  // bucket that notes the chunks each R2 GET is asked for.
+  const size = 24 * CHUNK;
+  const object = (chunks: number) => Uint8Array.from({ length: chunks * CHUNK }, (_, i) => (Math.floor(i / CHUNK) * 7 + i) & 0xff);
+  const bytes = object(24);
+  const slice = (start: number, end: number) => bytes.slice(start, end + 1);
+  async function bucket(key: string, chunks = 24) {
+    await env.reearth_places.put(key, object(chunks));
+    const asked: [number, number][] = [];
+    const get = (k: string, o?: R2GetOptions) => {
+      const r = o?.range as { offset: number; length: number } | undefined;
+      if (r) asked.push([r.offset / CHUNK, (r.offset + r.length) / CHUNK - 1]);
+      return env.reearth_places.get(k, o);
+    };
+    return { asked, env: { reearth_places: { get } as unknown as R2Bucket } };
+  }
+  const request = () => ({ stats: newStats(), ctx: createExecutionContext() });
+
+  it("reads the chunks a request's reads miss in one turn in runs, one R2 GET each, across a few chunks no read wants", async () => {
+    const key = `fixtures/read/${crypto.randomUUID()}`;
+    const { asked, env: e } = await bucket(key);
+    const meta = { size, etag: "v1" };
+    const a = request();
+    const got = await als.run(a, () =>
+      Promise.all([
+        readRange(e, key, meta, 10, 2 * CHUNK + 5),
+        readRange(e, key, meta, 5 * CHUNK + 1, 5 * CHUNK + 9),
+        readRange(e, key, meta, 2 * CHUNK + 3, 2 * CHUNK + 4),
+        readRange(e, key, meta, 20 * CHUNK, size - 1),
+      ])
+    );
+    expect(got).toEqual([slice(10, 2 * CHUNK + 5), slice(5 * CHUNK + 1, 5 * CHUNK + 9), slice(2 * CHUNK + 3, 2 * CHUNK + 4), slice(20 * CHUNK, size - 1)]);
+    // Chunks 0 to 2 and 5, across 3 and 4; and 20 to 23, apart.
+    expect(asked).toEqual([[0, 5], [20, 23]]);
+    expect(a.stats).toMatchObject({ misses: 8, hits: 1, r2reads: 2 });
+    // A chunk read across, wanted later in the request, is not read again.
+    expect(await als.run(a, () => readRange(e, key, meta, 4 * CHUNK, 4 * CHUNK + 1))).toEqual(slice(4 * CHUNK, 4 * CHUNK + 1));
+    expect(asked).toHaveLength(2);
+    await waitOnExecutionContext(a.ctx);
+
+    // Another request finds in the cache the chunks read for a read, the one
+    // read across and asked for later among them, and reads the other from R2.
+    const b = request();
+    expect(await als.run(b, () => readRange(e, key, meta, 2 * CHUNK, 4 * CHUNK))).toEqual(slice(2 * CHUNK, 4 * CHUNK));
+    expect(asked.slice(2)).toEqual([[3, 3]]);
+    expect(b.stats).toMatchObject({ misses: 1, hits: 2, r2reads: 1 });
+  });
+
+  it("reads across 8 chunks no read wants at most, and 64 chunks in one GET at most", async () => {
+    const key = `fixtures/read/${crypto.randomUUID()}`;
+    const { asked, env: e } = await bucket(key, 70);
+    const meta = { size: 70 * CHUNK, etag: "v1" };
+    const a = request();
+    const got = await als.run(a, () =>
+      Promise.all([readRange(e, key, meta, 0, 0), readRange(e, key, meta, 10 * CHUNK, 10 * CHUNK), readRange(e, key, meta, 19 * CHUNK, 19 * CHUNK)])
+    );
+    expect(got.map((g) => g.length)).toEqual([1, 1, 1]);
+    // Nine chunks between 0 and 10, eight between 10 and 19.
+    expect(asked).toEqual([[0, 0], [10, 19]]);
+    await waitOnExecutionContext(a.ctx);
+    const b = request();
+    const whole = await als.run(b, () => readRange(e, key, meta, 0, 70 * CHUNK - 1));
+    const want = object(70);
+    expect(whole.length === want.length && whole.every((x, i) => x === want[i])).toBe(true);
+    // Chunks 0, 10 and 19 are cached, and read across: 64 chunks in a GET at most.
+    expect(asked.slice(2)).toEqual([[1, 64], [65, 69]]);
+    await waitOnExecutionContext(b.ctx);
+  });
+});
+
 describe("/files, JSON", () => {
   it("serves a manifest whole, as JSON, cached briefly, and answers If-None-Match", async () => {
     const res = await call("/files/fixtures/jp/address.manifest.json", { headers: { Range: "bytes=0-9" } });
@@ -151,8 +252,10 @@ describe("/v1/datasets", () => {
     const res = await call("/v1/datasets");
     expect(res.status).toBe(200);
     const { datasets } = await res.json<Answer>();
-    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]);
-    expect(datasets.map((d: Answer) => d.endpoint)).toEqual(["/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse"]);
+    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse", "jp-drive", "jp-walk"]);
+    expect(datasets.map((d: Answer) => d.endpoint)).toEqual([
+      "/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse", "/v1/jp-route", "/v1/jp-route",
+    ]);
     const places = datasets[0];
     expect(places).toMatchObject({ coverage: "world", sources: ["geonames"], updates: "by hand", built: null });
     // No lock beside the fixtures: a place is two documents, so no count;
@@ -175,7 +278,8 @@ describe("/v1/datasets", () => {
     expect(address.tokenizer).toBe("ja-address");
     expect(address.query).toMatchObject({ method: "prefix", fallback: "longest-prefix" });
     expect(address.files.find((f: Answer) => f.role === "fuzzy").search).toEqual({ any: true, probe: 6, lengthNorm: 0.75, boost: "municipality" });
-    expect(datasets.find((d: Answer) => d.id === "jp-reverse").query).toEqual({ method: "reverse-geohash" });
+    expect(datasets.find((d: Answer) => d.id === "jp-reverse").query.method).toBe("reverse-geohash");
+    expect(datasets.find((d: Answer) => d.id === "jp-reverse").files.map((f: Answer) => f.role)).toEqual(["segment", "municipalities"]);
     expect(address.files.map((f: Answer) => [f.role, f.url])).toEqual([
       ["segment", "/files/fixtures/jp/address.mokuji"], ["fuzzy", "/files/fixtures/jp/fuzzy.mokuji"],
     ]);
@@ -233,6 +337,18 @@ describe("/files", () => {
     expect((await call("/files/_private/tools/secret.bin")).status).toBe(404);
     expect((await call("/files/%5Fprivate/tools/secret.bin")).status).toBe(404);
   });
+
+  it("never opens a key under _private/ as an index through autocomplete file=", async () => {
+    await env.reearth_places.put("_private/tools/east.mokuji", env.FIXTURE_EAST);
+    await env.reearth_places.put("_private/tools/secret.bin", blob);
+    const open = await call("/v1/autocomplete?q=na&file=_private/tools/east.mokuji", NO_CACHE);
+    expect(open.status).toBe(404);
+    expect(open.headers.get("ETag")).toBeNull();
+    const real = await call("/v1/autocomplete?q=na&file=_private/tools/secret.bin", NO_CACHE);
+    const missing = await call("/v1/autocomplete?q=na&file=_private/tools/none.bin", NO_CACHE);
+    expect([real.status, await real.json<Answer>()]).toEqual([missing.status, await missing.json<Answer>()]);
+    expect((await call("/v1/autocomplete?q=na&file=fixtures/east.mokuji&limit=1", NO_CACHE)).status).toBe(200);
+  });
 });
 
 describe("a file rewritten under its key", () => {
@@ -243,7 +359,7 @@ describe("a file rewritten under its key", () => {
   };
   const ask = async (q: string) => {
     const ctx = createExecutionContext();
-    const req = request(`https://places.test/v1/autocomplete?q=${q}&limit=1`, NO_CACHE);
+    const req = request(`https://whereabouts.test/v1/autocomplete?q=${q}&limit=1`, NO_CACHE);
     const res = await worker.fetch(req, envWith({ PLACES_MANIFEST: KEY }), ctx);
     await waitOnExecutionContext(ctx);
     return (await res.json<Answer>()).results.map((r: Answer) => r.name);
@@ -260,7 +376,7 @@ describe("a file rewritten under its key", () => {
     await env.reearth_places.put(KEY, manifestOf("west.mokuji"));
     // As once the manifest's minute is up: a new isolate, the edge's copy gone.
     forgetIsolate();
-    await caches.default.delete(`https://places.reearth.land/__manifest/${encodeURIComponent(KEY)}`);
+    await caches.default.delete(`https://whereabouts.reearth.land/__manifest/${encodeURIComponent(KEY)}`);
     expect(await ask("London")).toEqual(["London"]);
     expect(await ask("Narita")).toEqual([]);
   });
@@ -273,7 +389,7 @@ describe("a file rewritten under its key", () => {
     await env.reearth_places.put(key, manifestOf("west.mokuji").replace("one.mokuji", "two.mokuji"));
     const once = async () => {
       const ctx = createExecutionContext();
-      const req = request("https://places.test/v1/autocomplete?q=London&limit=1", NO_CACHE);
+      const req = request("https://whereabouts.test/v1/autocomplete?q=London&limit=1", NO_CACHE);
       const res = await worker.fetch(req, envWith({ PLACES_MANIFEST: key }), ctx);
       await waitOnExecutionContext(ctx);
       return res;
@@ -337,6 +453,60 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect(overture.length).toBeGreaterThan(0);
     for (const r of overture) expect(r).not.toHaveProperty("wikidata");
   });
+
+  it("answers a repeated dataset once, and refuses a datasets= longer than the collections there are", async () => {
+    const twice = await call("/v1/search?q=a&datasets=jp-address,jp-address");
+    expect(twice.status).toBe(200);
+    expect(Object.keys((await twice.json<Answer>()).sections)).toEqual(["jp-address"]);
+    const many = await call(`/v1/search?q=a&datasets=${Array(300).fill("jp-address").join(",")}`);
+    expect(many.status).toBe(400);
+  });
+
+  it("records one demand point for a collection listed five times", async () => {
+    const points: unknown[] = [];
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://whereabouts.test/v1/search?q=na&datasets=places,places,places,places,places"), envWith({
+      query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) },
+    }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    expect(points).toHaveLength(1);
+  });
+
+  it("takes a datasets= as long as the collections there are, and refuses one entry more", async () => {
+    const ids = Array(DATASETS.length).fill("places").join(",");
+    expect((await call(`/v1/search?q=na&datasets=${ids}`)).status).toBe(200);
+    expect((await call(`/v1/search?q=na&datasets=${ids},places`)).status).toBe(400);
+  });
+
+  it("lists the routing files in /v1/datasets, by their manifests, credited as their graph files are", async () => {
+    const { datasets }: Answer = await (await call("/v1/datasets")).json();
+    const drive = datasets.find((d: Answer) => d.id === "jp-drive");
+    const walk = datasets.find((d: Answer) => d.id === "jp-walk");
+    expect(drive).toMatchObject({
+      endpoint: "/v1/jp-route", coverage: "JP", sources: ["overture-transportation", "osm-japan"], built: "2026-12-03", count: null,
+      manifest: "/files/fixtures/route/jp-drive-latest.json", license: ["ODbL-1.0"],
+    });
+    expect(drive.licenses.map((l: Answer) => l.name_ja)).toEqual(["ODbL 1.0"]);
+    // The drive file's own credit, as a route's (route-api.test.ts), not the manifest's.
+    const route: Answer = await (await call("/v1/jp-route?mode=drive&points=139.6,35.614368;139.636465,35.614368")).json();
+    expect(route.found).toBe(true);
+    expect(drive.attribution).toEqual([route.attribution]);
+    expect(drive.files.map((f: Answer) => f.role)).toEqual(["graph", "lines", "hierarchy", "hierarchy", "hierarchy", "hierarchy"]);
+    expect(drive.files[0]).toMatchObject({ url: `/files/fixtures/route/2026-12-03/jp-drive/drive.mokuji` });
+    expect(drive.files[0].content_hash).toMatch(/^sha2-256:[0-9a-f]{64}$/);
+    expect(walk.files.map((f: Answer) => f.role)).toEqual(["graph", "lines"]);
+    expect(walk.updates_ja).toMatch(/^毎週/);
+  });
+
+  it("leaves out a routing upload it cannot read, and lists the rest", async () => {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://whereabouts.test/v1/datasets"), envWith({ ROUTE_WALK_MANIFEST: "fixtures/route/none.json" }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    const { datasets }: Answer = await res.json();
+    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse", "jp-drive"]);
+  });
 });
 
 describe("/attribution", () => {
@@ -348,9 +518,16 @@ describe("/attribution", () => {
     for (const id of ["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]) expect(page).toContain(`id="${id}"`);
     expect(page).toContain("GeoNames (geonames.org), CC BY 4.0");
     expect(page).toContain('<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>');
+    // The routing files, from the catalog too, after what a route shown credits.
+    expect(page.indexOf('id="route"')).toBeGreaterThan(page.indexOf('id="jp-reverse"'));
+    expect(page.indexOf('id="jp-drive"')).toBeGreaterThan(page.indexOf('id="route"'));
+    expect(page).toContain('id="jp-walk"');
+    expect(page).toContain("Overture Maps Foundation");
+    expect(page).toContain('<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>');
     const ja = await (await call("/ja/attribution")).text();
     expect(ja).toContain('<html lang="ja"');
     expect(ja).toContain("世界の地名");
+    expect(ja).toContain("日本の徒歩の経路");
   });
 
   it("gives a dataset's credits as text, and 404 for none", async () => {
@@ -358,7 +535,7 @@ describe("/attribution", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
     const text = await res.text();
-    expect(text).toMatch(/^Re:Earth Places — places\n/);
+    expect(text).toMatch(/^Re:Earth Whereabouts — places\n/);
     expect(text).toContain("CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/");
     expect(text).toContain("  GeoNames (geonames.org), CC BY 4.0");
     expect((await call("/attribution/none.txt")).status).toBe(404);
@@ -852,7 +1029,7 @@ describe("answer cache", () => {
   async function counted(path: string, init?: RequestInit<IncomingRequestCfProperties>) {
     const points: Answer[] = [];
     const ctx = createExecutionContext();
-    const res = await worker.fetch(request(`https://places.test${path}`, init), envWith({
+    const res = await worker.fetch(request(`https://whereabouts.test${path}`, init), envWith({
       query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) },
     }), ctx);
     await waitOnExecutionContext(ctx);
@@ -1136,7 +1313,7 @@ describe("helpers", () => {
   it("records a demand point with only the capped prefix, and nothing about who asked", () => {
     const points: Answer[] = [];
     const fake = { query_demand: { writeDataPoint: (p?: AnalyticsEngineDataPoint) => points.push(p) } };
-    const request = new Request<unknown, IncomingRequestCfProperties>("https://places.test/", { headers: { "User-Agent": "ua", "CF-Connecting-IP": "192.0.2.1" } });
+    const request = new Request<unknown, IncomingRequestCfProperties>("https://whereabouts.test/", { headers: { "User-Agent": "ua", "CF-Connecting-IP": "192.0.2.1" } });
     const stats = { ...newStats(), reads: 3, hits: 2, misses: 1, r2ms: 150 };
     recordDemand(fake, request, {
       dataset: "v0/manifest.json", version: "8", normalized: "x".repeat(50), countries: ["GB", "JP"],
@@ -1210,6 +1387,8 @@ describe("/v1/jp-address", () => {
     ]);
     expect(body.results[0]).toEqual({
       address: "東京都千代田区丸の内1丁目", lat: 35.68156, lon: 139.767201, position_from: "self", match: "prefix",
+      level: "town", municipality_code: "13101", area_codes: ["13101001001"],
+      bbox: [139.76025, 35.67722, 139.77065, 35.68572], population: 10, households: 10,
     });
     expect(body.attribution).toEqual(["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"]);
     expect(body.license).toEqual(["CC-BY-4.0"]);
@@ -1234,9 +1413,27 @@ describe("/v1/jp-address", () => {
 
   it("says when a point is its municipality's", async () => {
     const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都利島村"))).json<Answer>();
-    expect(body.results).toEqual([
-      { address: "東京都利島村", lat: 34.529354, lon: 139.282584, position_from: "municipality", match: "exact" },
+    expect(body.results).toEqual([{
+      address: "東京都利島村", lat: 34.529354, lon: 139.282584, position_from: "municipality", match: "exact",
+      level: "municipality", municipality_code: "13362", area_codes: [],
+      bbox: [139.26722, 34.5109, 139.29295, 34.53401], population: 327, households: 193,
+    }]);
+  });
+
+  it("lists what an address begins by households, most first, when asked", async () => {
+    const q = encodeURIComponent("東京都渋谷区");
+    const plain = await (await call(`/v1/jp-address?q=${q}&limit=3`)).json<Answer>();
+    expect(plain.results.map((r: Answer) => r.address)).toEqual(["東京都渋谷区", "東京都渋谷区上原1丁目", "東京都渋谷区上原2丁目"]);
+    const ranked = await (await call(`/v1/jp-address?q=${q}&limit=4&order=households`)).json<Answer>();
+    expect(ranked.results.map((r: Answer) => [r.address, r.households])).toEqual([
+      ["東京都渋谷区", 149967], ["東京都渋谷区代々木4丁目", 4346], ["東京都渋谷区幡ヶ谷2丁目", 4290], ["東京都渋谷区幡ヶ谷3丁目", 4011],
     ]);
+    expect((await call(`/v1/jp-address?q=${q}&order=size`)).status).toBe(400);
+  });
+
+  it("gives a fuzzy result its census areas from the exact file", async () => {
+    const body = await (await call("/v1/jp-address?q=" + encodeURIComponent("千代田区丸の内"))).json<Answer>();
+    expect(body.results[0]).toMatchObject({ address: "東京都千代田区丸の内1丁目", match: "fuzzy", area_codes: ["13101001001"], level: "town" });
   });
 
   it("finds a town by most of its bigrams when it begins no address", async () => {
@@ -1270,7 +1467,8 @@ describe("/v1/jp-reverse", () => {
     expect(body.cell).toBe("xn76urx");
     expect(body.results).toEqual([{
       address: "東京都千代田区丸の内1丁目", address_from: "registry", prefecture: "東京都", municipality: "千代田区",
-      area: "丸の内1丁目", municipality_code: "13101", area_code: "13101001001",
+      area: "丸の内1丁目", municipality_code: "13101", area_code: "13101001001", population: 10, households: 10,
+      bbox: [139.76025, 35.67722, 139.77064, 35.68572],
     }]);
     expect(body.candidates).toBeGreaterThanOrEqual(1);
     expect(body.attribution[0]).toMatch(/^出典：政府統計の総合窓口/);
@@ -1295,7 +1493,7 @@ describe("/v1/jp-reverse", () => {
   });
 
   it("writes a 郡 as the registry does, and the census's names where the registry has none", async () => {
-    const { reverseResult } = await import("@reearth/places/jp");
+    const { reverseResult } = await import("@reearth/whereabouts/jp");
     const { jaAddress } = await import("mokuji");
     const fields = ["KEY_CODE", "PREF_NAME", "MUNICIPALITY", "S_NAME", "LINKED_ADDRESS"];
     const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json<Answer>();
@@ -1313,9 +1511,344 @@ describe("/v1/jp-reverse", () => {
     expect(reverseResult("東京都港区芝公園四丁目", null, jaAddress)).toEqual({ address: "東京都港区芝公園四丁目" });
   });
 
+  it("gives a polygon as GeoJSON, its holes told apart", async () => {
+    // 福生市大字福生二宮: an outline with an area inside it that is not it.
+    const body = await (await call("/v1/jp-reverse?lat=35.7357&lon=139.3398&geometry=geojson")).json<Answer>();
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["132180130"]);
+    const { geometry, rings } = body.results[0];
+    expect(rings).toBeUndefined();
+    expect(geometry.type).toBe("Polygon");
+    expect(geometry.coordinates.length).toBe(2);
+  });
+
+  it("names a ward of Hamamatsu as it is since 2024", async () => {
+    const body = await (await call("/v1/jp-reverse?lat=34.7112&lon=137.7265")).json<Answer>();
+    expect(body.results[0]).toMatchObject({
+      address: "静岡県浜松市中央区元城町", address_from: "registry", municipality: "浜松市中央区",
+      municipality_code: "22138", area_code: "221310040",
+    });
+  });
+
   it("refuses a point that is not one", async () => {
     expect((await call("/v1/jp-reverse?lat=35.6")).status).toBe(400);
     expect((await call("/v1/jp-reverse?lat=95&lon=139")).status).toBe(400);
     expect((await call("/v1/jp-reverse?lat=35.6&lon=abc")).status).toBe(400);
+  });
+});
+
+describe("/v1/jp-reverse by address and code", () => {
+  const udagawa = {
+    address: "東京都渋谷区宇田川町", address_from: "registry", prefecture: "東京都", municipality: "渋谷区", area: "宇田川町",
+    municipality_code: "13113", area_code: "131130180", population: 813, households: 590, level: "area",
+    bbox: [139.69462, 35.65958, 139.70079, 35.66473],
+  };
+
+  it("gives the census areas of a town by its address", async () => {
+    const res = await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都渋谷区宇田川町") + "&geometry=1");
+    expect(res.status).toBe(200);
+    const body = await res.json<Answer>();
+    expect(body).toMatchObject({ address: "東京都渋谷区宇田川町", normalized: "東京都渋谷区宇田川町", by: "address", match: "exact", matched: 1 });
+    const { rings, ...rest } = body.results[0];
+    expect(rest).toEqual(udagawa);
+    expect(rings[0][0]).toEqual(rings[0][rings[0].length - 1]);
+    expect(body.attribution[0]).toMatch(/^出典：政府統計の総合窓口/);
+  });
+
+  it("gives an area by its code, nine digits or padded to eleven", async () => {
+    for (const code of ["131130180", "13113018000"]) {
+      const body = await (await call(`/v1/jp-reverse?area_code=${code}`)).json<Answer>();
+      expect(body).toMatchObject({ area_code: code, by: "code", match: "exact", matched: 1 });
+      expect(body.results).toEqual([udagawa]);
+    }
+  });
+
+  it("finds the town of an address typed past it", async () => {
+    const body = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都渋谷区宇田川町２１－１"))).json<Answer>();
+    expect(body.match).toBe("within");
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["131130180"]);
+  });
+
+  it("reads a hyphenated block address's first number as its chome, as /v1/jp-address does", async () => {
+    const body = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都千代田区丸の内1-9-1"))).json<Answer>();
+    expect(body.match).toBe("within");
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["13101001001"]);
+  });
+
+  it("gives several areas at once, as a town's area_codes list them", async () => {
+    const body = await (await call("/v1/jp-reverse?area_code=13101001001,13101001002,131130180,99999999999")).json<Answer>();
+    expect(body.matched).toBe(3);
+    expect(body.results.map((r: Answer) => r.area_code)).toEqual(["13101001001", "13101001002", "131130180"]);
+    const mixed = await (await call("/v1/jp-reverse?area_code=13113,131130180")).json<Answer>();
+    expect(mixed.results.map((r: Answer) => r.level)).toEqual(["municipality", "area"]);
+    expect((await call("/v1/jp-reverse?area_code=" + Array.from({ length: 201 }, (_, i) => String(131130000 + i)).join(","))).status).toBe(400);
+  });
+
+  it("gives a municipality and a prefecture, by name or code, as GeoJSON", async () => {
+    const shibuya = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("東京都渋谷区") + "&geometry=geojson")).json<Answer>();
+    expect(shibuya.match).toBe("exact");
+    const { geometry, ...rest } = shibuya.results[0];
+    expect(rest).toEqual({
+      address: "東京都渋谷区", level: "municipality", prefecture: "東京都", municipality: "渋谷区", municipality_code: "13113",
+      population: 243883, households: 149967, bbox: [139.66134, 35.64157, 139.72391, 35.69213],
+    });
+    expect(geometry.type).toBe("Polygon");
+    const tokyo = await (await call("/v1/jp-reverse?area_code=13")).json<Answer>();
+    expect(tokyo.results[0]).toMatchObject({ address: "東京都", level: "prefecture", municipality: "", municipality_code: "13" });
+    expect(tokyo.results[0].geometry).toBeUndefined();
+    const byCode = await (await call("/v1/jp-reverse?area_code=22138")).json<Answer>();
+    expect(byCode.results[0]).toMatchObject({ address: "静岡県浜松市中央区", level: "municipality" });
+  });
+
+  it("answers nothing for an address it has no area for, and refuses what is not a question", async () => {
+    const none = await (await call("/v1/jp-reverse?address=" + encodeURIComponent("北海道"))).json<Answer>();
+    expect(none).toMatchObject({ match: null, matched: 0, results: [] });
+    expect((await call("/v1/jp-reverse?area_code=1311")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?address=x&area_code=13")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?address=x&lat=35&lon=139")).status).toBe(400);
+    expect((await call("/v1/jp-reverse?address=x&geometry=svg")).status).toBe(400);
+  });
+});
+
+describe("geojsonOf", () => {
+  const square = (x: number, y: number, size: number, clockwise = false): [number, number][] => {
+    const ring: [number, number][] = [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]];
+    return clockwise ? ring.reverse() : ring;
+  };
+
+  it("tells an outline's holes from its islands, and turns each the way GeoJSON has it", async () => {
+    const { geojsonOf, bboxOf } = await import("@reearth/whereabouts/jp");
+    // A field (0..10) with a pond (2..8), an island in the pond (4..6), and
+    // a second field apart (20..22), given in no order and turned every way.
+    const island = square(4, 4, 2, true);
+    const pond = square(2, 2, 6);
+    const field = square(0, 0, 10, true);
+    const apart = square(20, 0, 2);
+    const g = geojsonOf([island, pond, field, apart]);
+    expect(g.type).toBe("MultiPolygon");
+    if (g.type !== "MultiPolygon") return;
+    expect(g.coordinates.length).toBe(3);
+    const [outer, second, third] = g.coordinates;
+    // The field first, with the pond as its hole; the island and the field
+    // apart, each an outline of its own.
+    expect(outer.length).toBe(2);
+    expect(bboxOf([outer[0]])).toEqual([0, 0, 10, 10]);
+    expect(bboxOf([outer[1]])).toEqual([2, 2, 8, 8]);
+    const area = (ring: [number, number][]) => ring.slice(0, -1).reduce((s, [x, y], i) => s + x * ring[i + 1][1] - ring[i + 1][0] * y, 0);
+    expect(area(outer[0])).toBeGreaterThan(0);
+    expect(area(outer[1])).toBeLessThan(0);
+    expect([second, third].map((p) => bboxOf([p[0]])).sort()).toEqual([[20, 0, 22, 2], [4, 4, 6, 6]].sort());
+    expect([second, third].every((p) => p.length === 1 && area(p[0]) > 0)).toBe(true);
+  });
+
+  it("reads two areas that touch at a corner as two outlines, and one ring as a Polygon", async () => {
+    const { geojsonOf } = await import("@reearth/whereabouts/jp");
+    const g = geojsonOf([square(0, 0, 1), square(1, 1, 1)]);
+    expect(g.type).toBe("MultiPolygon");
+    const one = geojsonOf([square(0, 0, 1, true)]);
+    expect(one).toEqual({ type: "Polygon", coordinates: [square(0, 0, 1)] });
+  });
+});
+
+describe("operations.snapshot.tsv", () => {
+  const rows = operations.split("\n").slice(1).filter(Boolean).map((line) => line.split("\t"));
+  const probes = rows.filter(([op, cls, probe]) => op.startsWith("route ") && cls === "public" && probe !== "-").map(([, , probe]) => probe);
+  const withKey = (probe: string, key: string) =>
+    probe.includes("{key}") ? probe.replace("{key}", key) : `${probe}${probe.includes("?") ? "&" : "?"}file=${key}`;
+
+  it("lists probes for the public routes", () => {
+    expect(probes.length).toBeGreaterThan(10);
+  });
+
+  it.each(probes)("answers %s anonymously", async (probe) => {
+    const res = await call(withKey(probe, "fixtures/east.mokuji"), NO_CACHE);
+    expect([401, 403]).not.toContain(res.status);
+    expect(res.status).toBeLessThan(500);
+  });
+
+  it.each(probes)("answers %s for a key under _private/ as for a missing key", async (probe) => {
+    await env.reearth_places.put("_private/tools/east.mokuji", env.FIXTURE_EAST);
+    const hidden = await call(withKey(probe, "_private/tools/east.mokuji"), NO_CACHE);
+    const missing = await call(withKey(probe, "_private/tools/none.mokuji"), NO_CACHE);
+    expect(hidden.status).toBe(missing.status);
+    if (probe.includes("{key}")) expect(await hidden.text()).toBe(await missing.text());
+  });
+});
+
+// docs/openapi.json, served at /openapi.json (scripts/build-site.py), kept in
+// step with the code: it has every public route and every query parameter of
+// operations.snapshot.tsv, which check-operations.ts reads from the code, and
+// what the Worker answers is what it describes.
+describe("docs/openapi.json", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Schema = any;
+  const spec: Schema = JSON.parse(openapiText);
+  const rows = operations.split("\n").slice(1).filter(Boolean).map((line) => line.split("\t"));
+  const publicRows = rows.filter(([, cls]) => cls === "public").map(([op]) => op.split(" "));
+
+  // A route row as the definition's paths, for the rows not written as one.
+  const PATHS_OF: Record<string, string[]> = {
+    "/files/": ["/files/{key}", "/files/{id}/SHA256SUMS"],
+    "/^\\/attribution\\/([a-z0-9-]+)\\.txt$/": ["/attribution/{id}.txt"],
+  };
+  // The functions whose parameters each path reads (src/index.ts route, ask
+  // and search; src/jp.ts; src/route.ts), and the parameters its own
+  // function reads that it does not take: /v1/places and /v1/jp-pois set
+  // types= and drop file= (ask).
+  const READS: Record<string, { own: string[]; also?: string[]; not?: string[] }> = {
+    "/v1/autocomplete": { own: ["parseAutocomplete"] },
+    "/v1/places": { own: ["parseAutocomplete"], not: ["types", "file"] },
+    "/v1/jp-pois": { own: ["parseAutocomplete"], not: ["types", "file"] },
+    "/v1/search": { own: ["search"], also: ["parseAutocomplete", "parseJp"] },
+    "/v1/jp-postal": { own: ["parseJp"] },
+    "/v1/jp-address": { own: ["parseJp"] },
+    "/v1/jp-reverse": { own: ["parseReverse"] },
+    "/v1/jp-route": { own: ["parseRoute"] },
+  };
+  // A parameter read by a name held in a variable (parseReverse).
+  const NAMES: Record<string, string[]> = { "(name)": ["lat", "lon"], "(by[0])": ["address", "area_code"] };
+
+  const paramRows = publicRows
+    .filter(([kind]) => kind === "param")
+    .map(([, fn, name]) => ({ fn, name, names: name.startsWith("(") ? NAMES[name] : [name] }));
+
+  function resolve(s: Schema): Schema {
+    while (s?.$ref) {
+      const ref: string = s.$ref;
+      s = ref.slice(2).split("/").reduce((o: Schema, k: string) => o?.[k], spec);
+      if (!s) throw new Error(`unresolved ${ref}`);
+    }
+    return s;
+  }
+  const queryParams = (path: string): string[] =>
+    (spec.paths[path]?.get?.parameters ?? []).map(resolve).filter((p: Schema) => p.in === "query").map((p: Schema) => p.name);
+
+  it("has a path for every public route, and none other", () => {
+    const routes = publicRows.filter(([kind]) => kind === "route").map(([, path]) => path);
+    expect(routes.filter((r) => !r.startsWith("/") || (r.includes("^") && !PATHS_OF[r]))).toEqual([]);
+    const expected = routes.flatMap((r) => PATHS_OF[r] ?? [r]).sort();
+    expect(Object.keys(spec.paths).sort()).toEqual(expected);
+  });
+
+  it("knows which parameters each path reads", () => {
+    const fns = new Set(Object.values(READS).flatMap((r) => [...r.own, ...(r.also ?? [])]));
+    expect(paramRows.filter((r) => !fns.has(r.fn) || !r.names).map((r) => `${r.fn} ${r.name}`)).toEqual([]);
+  });
+
+  it.each(Object.keys(READS))("lists the query parameters %s takes, and no others", (path) => {
+    const { own, also = [], not = [] } = READS[path];
+    const listed = queryParams(path);
+    const taken = paramRows.filter((r) => own.includes(r.fn)).flatMap((r) => r.names).filter((n) => !not.includes(n));
+    expect(taken.filter((n) => !listed.includes(n))).toEqual([]);
+    const known = paramRows.filter((r) => own.includes(r.fn) || also.includes(r.fn)).flatMap((r) => r.names).filter((n) => !not.includes(n));
+    expect(listed.filter((n) => !known.includes(n))).toEqual([]);
+  });
+
+  /** Where `value` differs from `schema`: its type, enum or const, a
+   * required field missing, or a field the schema does not declare (stricter
+   * than OpenAPI, so that a field the Worker adds is described too); a oneOf
+   * that more than one alternative matches. `extra` are the fields an
+   * allOf's other branches declare. */
+  function differences(value: unknown, schema: Schema, at: string, extra: Set<string> = new Set()): string[] {
+    const s = resolve(schema);
+    if (s.allOf) {
+      const props = (b: Schema): string[] => {
+        const r = resolve(b);
+        return [...Object.keys(r.properties ?? {}), ...(r.oneOf ?? r.anyOf ?? []).flatMap(props)];
+      };
+      return s.allOf.flatMap((b: Schema, i: number) =>
+        differences(value, b, at, new Set([...extra, ...s.allOf.filter((_: Schema, j: number) => j !== i).flatMap(props)])),
+      );
+    }
+    const alternatives: Schema[] | undefined = s.oneOf ?? s.anyOf;
+    if (alternatives) {
+      const each = alternatives.map((b) => differences(value, b, at, extra));
+      const matched = each.filter((d) => d.length === 0).length;
+      if (s.oneOf && matched > 1) return [`${at}: ${matched} alternatives of oneOf match`];
+      return matched ? [] : [`${at}: none of the alternatives (${each.map((d) => d[0]).join("; ")})`];
+    }
+    if ("const" in s && value !== s.const) return [`${at}: not ${JSON.stringify(s.const)}`];
+    if (s.enum && !s.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not in the enum`];
+    if (s.type) {
+      const types: string[] = Array.isArray(s.type) ? s.type : [s.type];
+      const is = (t: string) =>
+        t === "null" ? value === null
+        : t === "integer" ? Number.isInteger(value)
+        : t === "array" ? Array.isArray(value)
+        : t === "object" ? typeof value === "object" && value !== null && !Array.isArray(value)
+        : typeof value === t;
+      if (!types.some(is)) return [`${at}: ${JSON.stringify(value)?.slice(0, 40)} is not ${types.join(" or ")}`];
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap((v, i) => {
+        const item = s.prefixItems?.[i] ?? s.items;
+        return item ? differences(v, item, `${at}[${i}]`) : [];
+      });
+    }
+    if (typeof value === "object" && value !== null) {
+      const o = value as Record<string, unknown>;
+      const missing = (s.required ?? []).filter((k: string) => !(k in o)).map((k: string) => `${at}.${k}: missing`);
+      return [
+        ...missing,
+        ...Object.entries(o).flatMap(([k, v]) => {
+          if (s.properties?.[k]) return differences(v, s.properties[k], `${at}.${k}`);
+          if (typeof s.additionalProperties === "object") return differences(v, s.additionalProperties, `${at}.${k}`);
+          if (s.additionalProperties === true || extra.has(k) || !s.properties) return [];
+          return [`${at}.${k}: not in the definition`];
+        }),
+      ];
+    }
+    return [];
+  }
+
+  const e = encodeURIComponent;
+  const ASKED: [string, number][] = [
+    ["/v1/autocomplete?q=na", 200],
+    [`/v1/autocomplete?q=${e("東京")}&types=place,poi&near=35.68,139.76&lang=en`, 200],
+    ["/v1/places?q=na&prefer=JP", 200],
+    [`/v1/jp-pois?q=${e("東京")}&near=35.68,139.76`, 200],
+    ["/v1/jp-postal?q=1000001", 200],
+    [`/v1/jp-postal?q=${e("東京都千代田区")}`, 200],
+    [`/v1/jp-address?q=${e("東京")}`, 200],
+    [`/v1/jp-address?q=${e("東京都千代田区丸の内1-9-1")}&order=households`, 200],
+    [`/v1/jp-address?q=${e("千代田区丸の内")}`, 200],
+    ["/v1/jp-reverse?lat=35.681236&lon=139.767125&geometry=1", 200],
+    ["/v1/jp-reverse?lat=35.681236&lon=139.767125&geometry=geojson", 200],
+    [`/v1/jp-reverse?address=${e("東京都渋谷区宇田川町")}&geometry=geojson`, 200],
+    ["/v1/jp-reverse?area_code=131130180&geometry=1", 200],
+    [`/v1/jp-reverse?address=${e("東京都渋谷区")}`, 200],
+    [`/v1/search?q=${e("東京")}`, 200],
+    ["/v1/search?q=1000001&datasets=jp-postal,jp-address", 200],
+    ["/v1/datasets", 200],
+    ["/v1/jp-route?mode=walk&points=139.7,35.66;139.7028,35.6618", 200],
+    ["/v1/jp-route?mode=drive&points=139.6,35.614368;139.636465,35.614368", 200],
+    ["/v1/jp-route?mode=walk&points=139.7,35.66;139.9,35.9", 200],
+    ["/v1/places", 400],
+    ["/v1/jp-route?mode=fly&points=0,0;1,1", 400],
+    ["/v1/search?q=9999999&datasets=jp-postal,jp-address", 200],
+    ["/v1/autocomplete?q=na&file=fixtures/none.mokuji", 404],
+    ["/files/fixtures/none.mokuji", 404],
+    ["/files/fixtures/SHA256SUMS", 200],
+    ["/attribution", 200],
+    ["/ja/attribution", 200],
+    ["/attribution/places.txt", 200],
+    ["/attribution/none.txt", 404],
+  ];
+
+  // The path a request is answered at: of the templates it fits, the one
+  // with the most written out (/files/{id}/SHA256SUMS before /files/{key}).
+  const templateOf = (pathname: string) =>
+    Object.keys(spec.paths)
+      .filter((p) => new RegExp(`^${p.split(/\{[^}]+\}/).map((s) => s.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join(".+")}$`).test(pathname))
+      .sort((a, b) => b.replace(/\{[^}]+\}/g, "").length - a.replace(/\{[^}]+\}/g, "").length)[0];
+
+  it.each(ASKED)("describes what %s answers (%i)", async (path, status) => {
+    const res = await call(path, NO_CACHE);
+    expect(res.status).toBe(status);
+    const template = templateOf(path.split("?")[0]);
+    expect(template).toBeDefined();
+    const response = resolve(spec.paths[template].get.responses[String(status)]);
+    const [type, { schema }] = Object.entries<Schema>(response.content)[0];
+    expect(res.headers.get("Content-Type")).toMatch(new RegExp(`^${type}`));
+    if (type === "application/json") expect(differences(await res.json(), schema, "$")).toEqual([]);
   });
 });

@@ -1,11 +1,13 @@
-# Re:Earth Places
+# Re:Earth Whereabouts
 
-Open search for places and addresses, built from open data alone: place
-names of the world, and Japan's addresses, postal codes, points of interest
-and 町丁目. Each dataset is a set of [Mokuji](https://github.com/reearth/mokuji)
+[![Re:Earth Whereabouts — open search for places and routes](site/og-en.png)](https://whereabouts.reearth.land/)
+
+Open search for places and routes, built from open data alone: place
+names of the world, and Japan's addresses, postal codes, points of interest,
+町丁目 and routes. Each dataset is a set of [Mokuji](https://github.com/reearth/mokuji)
 files, published as they are: ask them through the free API, read them from
 a browser with range requests, or download them and search offline.
-<https://places.reearth.land>
+<https://whereabouts.reearth.land>
 
 ## Datasets at a glance
 
@@ -13,7 +15,7 @@ Each is a collection of mokuji files under one manifest in the bucket
 ([Data](docs/operations.md#data)), described by [`/v1/datasets`](docs/api.md#get-v1datasets) and
 answered at `/v1/<dataset>`. The files are the product: a page or an app
 can read them itself, over range requests or from a copy on disk, with
-[`@reearth/places`](packages/places), and the endpoints are that same
+[`@reearth/whereabouts`](packages/whereabouts), and the endpoints are that same
 library run in the Worker.
 
 | Dataset | Endpoint | Answers | Built from | Updated |
@@ -21,10 +23,14 @@ library run in the Worker.
 | `places` | `/v1/places` | Place names of the world (countries, cities, mountains, landmarks) | [GeoNames](sources/geonames/README.md) | by hand |
 | `jp-pois` | `/v1/jp-pois` | Japan's shops, restaurants, stations, schools, offices, airports, mountains, rivers, lakes; also near a point | [Overture](sources/overture-places/README.md), 国土数値情報 ([stations](sources/jp-ksj-n02/README.md), [schools and offices](sources/jp-ksj-facilities/README.md)), GeoNames' airports and natural features, named by [Wikidata](sources/wikidata-geonames/README.md), [厚生労働省's permits](sources/jp-mhlw-food/README.md) | weekly, when a source changes |
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
-| `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written | [Address Base Registry](sources/jp-abr/README.md) | weekly, when the registry changes |
-| `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
+| `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written, with the census areas each is | [Address Base Registry](sources/jp-abr/README.md), linked to the [census small areas](sources/jp-estat-boundaries/README.md) | weekly, when the registry changes |
+| `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in; the polygon of an address, an area code or a municipality | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
+| `jp-drive` | `/v1/jp-route?mode=drive` | Driving routes in Japan, with the roads' names and numbers and the named junctions | [Overture's roads](sources/overture-transportation/README.md), with [OSM](sources/osm-japan/README.md)'s junction names | monthly, with Overture's release |
+| `jp-walk` | `/v1/jp-route?mode=walk` | Walking routes in Japan, up to 100 km | [OSM](sources/osm-japan/README.md)'s footways, paths and streets | weekly |
 
 `places` is GeoNames' world; the `jp-` collections are Japan's own data.
+`jp-drive` and `jp-walk` are the routing files, not a collection: one
+endpoint, `/v1/jp-route`, reads both, and `download.sh` does not fetch them.
 `/v1/autocomplete` still answers place names and, with `types=poi`, POIs
 ranked together, and [`/v1/search`](docs/api.md#get-v1searchqlimitdatasets) asks
 several collections at once, a section each.
@@ -35,9 +41,11 @@ Free, with no key or sign-up. Each dataset answers at its own endpoint, and
 `/v1/search` asks several at once, a section each:
 
 ```sh
-curl -G https://places.reearth.land/v1/search --data-urlencode "q=東京タワー"
-curl -G https://places.reearth.land/v1/jp-address --data-urlencode "q=東京都千代田区丸の内1-9-1"
-curl "https://places.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
+curl -G https://whereabouts.reearth.land/v1/search --data-urlencode "q=東京タワー"
+curl -G https://whereabouts.reearth.land/v1/jp-address --data-urlencode "q=東京都千代田区丸の内1-9-1"
+curl "https://whereabouts.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
+curl -G https://whereabouts.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区" -d geometry=geojson
+curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
 ```
 
 | Endpoint | What it answers |
@@ -47,11 +55,23 @@ curl "https://places.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
 | `/v1/jp-postal?q=` | a postal code to its addresses, an address to its codes |
 | `/v1/jp-address?q=` | an address to its town, as typed or written loosely |
 | `/v1/jp-reverse?lat=&lon=` | the 町丁目 a point is in |
+| `/v1/jp-reverse?address=`, `?area_code=` | the polygons of an address, a census area, a municipality or a prefecture |
+| `/v1/jp-route?mode=&points=` | a drive or a walk in Japan through two points or more, with its line, roads and turn-by-turn instructions |
 | `/v1/datasets` | the catalog: each dataset's files, licenses and credits |
 | `/files/<key>` | the files themselves, with range requests |
 
-Every answer carries the credits of what it returns. The parameters,
-answers and ranking are in [docs/api.md](docs/api.md).
+Every answer carries the credits of what it returns. A route is made from
+OpenStreetMap and Overture Maps under the Open Database License, and has to
+be shown with its `attribution` where its users see it, without a click
+([docs/api.md](docs/api.md#credit)). The parameters, answers and ranking are
+in [docs/api.md](docs/api.md), and the OpenAPI definition is at
+<https://whereabouts.reearth.land/openapi.json> ([docs/openapi.json](docs/openapi.json)).
+
+Operated by [Eukarya Inc.](https://eukarya.io/) as part of the
+[Re:Earth](https://reearth.io/) ecosystem. This is a best-effort community
+service: no SLA, no uptime guarantee, no support commitment. The endpoints
+and the data may change or stop without notice; use it at your own risk,
+and for production, keep a copy of your own ([Offline](#offline)).
 
 ## The files, from a browser
 
@@ -61,7 +81,7 @@ reads them over range requests, fetching only the parts a query needs:
 ```js
 import { MokujiIndex, lookupPrefix } from "mokuji";
 
-const base = "https://places.reearth.land";
+const base = "https://whereabouts.reearth.land";
 const { datasets } = await (await fetch(`${base}/v1/datasets`)).json();
 const address = datasets.find((d) => d.id === "jp-address");
 const town = await MokujiIndex.open(base + address.files.find((f) => f.role === "segment").url);
@@ -70,8 +90,11 @@ await lookupPrefix(town, q, 5, [q]);   // 丸の内1丁目, 2丁目, 3丁目
 ```
 
 Each dataset's `query` in the catalog says how its files are asked.
-[`packages/places`](packages/places) (`@reearth/places`, in this repository)
-asks them as the API does, and is what the Worker runs.
+[`packages/whereabouts`](packages/whereabouts) (`@reearth/whereabouts`, in this repository)
+asks them as the API does, and is what the Worker runs. Its
+[`@reearth/whereabouts/route`](packages/whereabouts/README.md#routes) finds walks
+and drives in Japan from the routing files, which `/v1/jp-route` reads too;
+a route carries their credit (ODbL), to be shown with it.
 
 ## Offline
 
@@ -79,33 +102,35 @@ Every collection can be downloaded and searched with no server and no
 network:
 
 ```sh
-curl -fsSL https://places.reearth.land/download.sh | sh -s -- jp-address jp-postal   # or: all (about 2 GB)
+curl -fsSL https://whereabouts.reearth.land/download.sh | sh -s -- jp-address jp-postal   # or: all (about 2 GB)
 ```
 
 `download.sh` (`scripts/download.sh`) needs only curl and `sha256sum` or
 `shasum`. It saves each collection's manifest and files under
-`places-data/<id>/` as the bucket lays them out, checks each against
+`whereabouts-data/<id>/` as the bucket lays them out, checks each against
 [`SHA256SUMS`](docs/api.md#get-filesidsha256sums) before it replaces what was there,
 and writes each one's credits beside it (`ATTRIBUTION.txt`, from
-`/attribution/<id>.txt`) and `places-data/catalog.json`. Run again, it fetches only what
-changed and removes the builds no longer served. Without the script, the
+`/attribution/<id>.txt`) and `whereabouts-data/catalog.json`. Run again, it fetches only what
+changed and removes the builds no longer served. How long a build is kept
+here and how to tell a new one has been published, for a copy kept up to
+date, are in [Keeping a copy](docs/api.md#keeping-a-copy). Without the script, the
 same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
 SHA256SUMS`. The copy is asked as the files online are, with mokuji and
-each collection's `query`, with mokuji's libraries, or with `@reearth/places`:
+each collection's `query`, with mokuji's libraries, or with `@reearth/whereabouts`:
 
 ```js
 import { openAsBlob } from "node:fs";
-import { connect } from "@reearth/places";
+import { connect } from "@reearth/whereabouts";
 
-const places = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
-await places.address("東京都千代田区丸の内1-9-1");   // the town, from disk
+const whereabouts = await connect("whereabouts-data", { read: (p) => openAsBlob(`whereabouts-data/${p}`) });
+await whereabouts.address("東京都千代田区丸の内1-9-1");   // the town, from disk
 ```
 
 ## Credits
 
 Each dataset is under its sources' licenses, and every one may be used
 freely, commercially too, with its credits shown:
-[/attribution](https://places.reearth.land/attribution) lists them, and
+[/attribution](https://whereabouts.reearth.land/attribution) lists them, and
 `/attribution/<id>.txt` gives a dataset's as text.
 
 ## Development
@@ -113,8 +138,8 @@ freely, commercially too, with its credits shown:
 ```sh
 pnpm install
 pnpm test        # the Worker in the Workers runtime, against test/fixtures
-pnpm typecheck   # the Worker, packages/places and the scripts
-pnpm dev         # the site and the Worker on localhost
+pnpm typecheck   # the Worker, packages/whereabouts and the scripts
+pnpm dev         # the site, the Worker and the route Worker on localhost
 ```
 
 A push to `main` deploys. Running with real data, the bucket's layout,
@@ -132,3 +157,7 @@ publishing and deploying are in [docs/operations.md](docs/operations.md).
   bucket, weekly rebuilds and publishing, deploying.
 - [docs/query-demand.md](docs/query-demand.md): what is recorded of queries.
 - [site/DESIGN.md](site/DESIGN.md): the landing page's rules.
+
+## License
+
+MIT

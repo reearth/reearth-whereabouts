@@ -23,7 +23,7 @@ import type { FileHandle } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.ts";
 import { legacy, load } from "./compare-builds.ts";
-import type { Dataset } from "@reearth/places/complete";
+import type { Dataset } from "@reearth/whereabouts/complete";
 import { MokujiIndex } from "mokuji";
 
 const CHUNK = 64 * 1024;
@@ -32,7 +32,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { legacy: { type: "boolean", default: false }, "no-memo": { type: "boolean", default: false },
     "no-planet": { type: "boolean", default: false }, prefer: { type: "string" }, limit: { type: "string", default: "10" },
-    // Stations spread out, as the Worker answers POIs (packages/places/src/complete.ts).
+    // Stations spread out, as the Worker answers POIs (packages/whereabouts/src/complete.ts).
     "spread-stations": { type: "boolean", default: false } },
 });
 const [manifestPath, queriesPath] = positionals;

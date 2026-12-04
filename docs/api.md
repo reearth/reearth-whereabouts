@@ -1,9 +1,22 @@
 # API
 
-Every endpoint of Re:Earth Places, what it takes and how it answers, and how
+Every endpoint of Re:Earth Whereabouts, what it takes and how it answers, and how
 results are ranked. The overview and the three ways to use the data are in
 the [README](../README.md); how the Worker reads the files is in
 [internals.md](internals.md).
+
+The OpenAPI definition is at <https://whereabouts.reearth.land/openapi.json>
+([`docs/openapi.json`](openapi.json), copied there by
+`scripts/build-site.py`): every endpoint below, its parameters and the
+shape of its answers. `test/api.test.ts` checks that it lists every public
+route and parameter of `test/operations.snapshot.tsv` and that the Worker's
+answers are as it describes them, so a change to either is a change to it.
+
+Operated by [Eukarya Inc.](https://eukarya.io/) as part of the
+[Re:Earth](https://reearth.io/) ecosystem. This is a best-effort community
+service: no SLA, no uptime guarantee, no support commitment. The endpoints
+and the data may change or stop without notice; use it at your own risk,
+and for production, keep a copy of your own ([Keeping a copy](#keeping-a-copy)).
 
 ## `GET /`
 
@@ -27,7 +40,7 @@ and with `types=poi` over the POIs of the collection `JP_POIS_MANIFEST` names
 | `lang` | Optional. A BCP 47 tag (`ja`, `en-GB`, `zh-TW`): the language to show names in, `ja`, `en`, `ko`, `zh-Hans`, `zh-Hant`, `fr`, `de` or `es`. Its primary subtag, except for Chinese: `zh-Hans`/`zh-Hant` by script, else `zh-CN` and `zh-SG` are `zh-Hans`, `zh-TW`, `zh-HK` and `zh-MO` `zh-Hant`, and plain `zh` is `zh-Hans`. Without it, the first language of `Accept-Language` that is one of these, else none |
 | `types` | Optional. `place` (the default), `poi`, or `place,poi`: place names, POIs (Japan's shops, stations, landmarks), or both ([below](#pois)) |
 | `near` | Optional. `lat,lon` in decimal degrees (`35.658,139.7016`): POIs near this point rank higher, and every result says how far it is (`distance_m`). Place names keep their order ([below](#near-a-point)) |
-| `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest |
+| `file` | Optional, for measurement. Reads one mokuji file by its R2 key instead of the manifest; a key `/files` does not serve answers 404 |
 
 ```json
 {
@@ -177,7 +190,7 @@ prefix is itself a term.
 
 `prefer=JP` ranks places in Japan higher without leaving anything out: a
 place there counts as three times its rank (`PREFER_BOOST` in
-`packages/places/src/complete.ts`), and the place that would come first without the
+`packages/whereabouts/src/complete.ts`), and the place that would come first without the
 preference stays among the first three (`PREFER_KEEP`). Exact matches and
 the airport a code names keep their rules, compared on the boosted rank.
 `パリ` preferring Japan is still Paris; `to` is Tokyo, its airport, then
@@ -282,8 +295,8 @@ Wikidata or Wikipedia. A place GeoNames does not link has no `wikidata` key,
 and neither does any place in files from before v4.
 
 `Server-Timing` reports whether the answer came from the answer cache
-(`answer`, `hit` or `miss`), chunk cache hits and misses, reads, R2 time for
-chunks, R2 metadata calls (heads and manifest reads) and their time, the time
+(`answer`, `hit` or `miss`), chunk cache hits and misses, reads, R2 GETs of chunks (`r2`, a run of
+missing chunks being one) and their time, R2 metadata calls (heads and manifest reads) and their time, the time
 spent opening the dataset in this request (`open`, 0 when the isolate had it
 open), and total time.
 
@@ -488,7 +501,7 @@ matches in Japan.
   at the coarse level and 300 m at the fine one, which has the nearest
   branches of a chain whose coarse cell has hundreds.
 - Every candidate scores its rank times `1 / (1 + d / 1 km)`, and never less
-  than `0.1 / (1 + d / 1,000 km)` (`nearWeight` in `packages/places/src/complete.ts`): a chain
+  than `0.1 / (1 + d / 1,000 km)` (`nearWeight` in `packages/whereabouts/src/complete.ts`): a chain
   store 500 m away (1,240 × 0.67) outranks a station 3 km away (1,700 × 0.25),
   and a famous place far away keeps about a tenth of its rank, so it still
   comes first when nothing near has its name (`東京タワ` from Osaka is
@@ -624,23 +637,24 @@ freely, in no license's words, so `license` names those terms as
 `LicenseRef-JP-JapanPost-ZipCode` ([sources/jp-postal](../sources/jp-postal/README.md));
 the credit is given anyway.
 
-## `GET /v1/jp-address?q=&limit=`
+## `GET /v1/jp-address?q=&limit=&order=`
 
 Japan's addresses to the town (町字) or the municipality, with a
 representative point, from the Address Base Registry's 725,970 towns and
-1,842 municipalities.
+1,842 municipalities, and the census small areas each is drawn as.
 
 | Parameter | |
 |---|---|
 | `q` | Required. At most 100 characters. An address, best written prefecture first |
 | `limit` | Optional. 1 to 50, default 10 |
+| `order` | Optional. `address`, the default: what `q` begins in dictionary order. `households`: most households first ([The census areas](#the-census-areas)) |
 
 `q` is sent URL-encoded: Cloudflare answers a URL with raw Japanese in it
 with an empty 400 before the Worker sees it, and curl sends it as typed
 unless told to encode it.
 
 ```sh
-curl -G https://places.reearth.land/v1/jp-address \
+curl -G https://whereabouts.reearth.land/v1/jp-address \
   --data-urlencode "q=東京都千代田区丸の内1-9-1"
 ```
 
@@ -650,10 +664,12 @@ curl -G https://places.reearth.land/v1/jp-address \
   "normalized": "東京都千代田区丸の内1-9-1",
   "results": [
     { "address": "東京都千代田区丸の内1丁目", "lat": 35.68156, "lon": 139.767201,
-      "position_from": "self", "match": "within" }
+      "position_from": "self", "level": "town", "municipality_code": "13101",
+      "area_codes": ["13101001001"], "bbox": [139.76025, 35.67722, 139.77065, 35.68572],
+      "population": 10, "households": 10, "match": "within" }
   ],
-  "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
-  "license": ["LicenseRef-JP-PDL-1.0"],
+  "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）; 「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Whereaboutsが作成, 政府標準利用規約（第2.0版）"],
+  "license": ["LicenseRef-JP-PDL-1.0 AND LicenseRef-JP-GSToU-2.0"],
   "dataset": { "name": "jp-address/manifest.json", "version": "2" },
   "cost": { "range_reads": 7 }
 }
@@ -719,15 +735,59 @@ is `within` 東京都千代田区, not `fuzzy` 丸の内. The towns are the regi
 not the residence-level addresses (`1丁目9番1号`), which mokuji
 demo/addresses builds per prefecture.
 
+### The census areas
+
+Each result also says what it is on the census's map
+([`sources/jp-estat-boundaries`](../sources/jp-estat-boundaries/README.md)),
+so a list of results can show which have a polygon before any is asked
+for:
+
+- `level` is `town`, or `municipality` for a municipality's own record.
+- `municipality_code` is the municipality the address is in, or is, as
+  the registry numbers it today: five digits, the census's PREF and CITY
+  (Hamamatsu's wards are 22138 to 22140, as since 2024).
+- `area_codes` are the census small areas (`KEY_CODE`) the town is drawn
+  as, which [`/v1/jp-reverse?area_code=`](#by-address-or-code) and
+  `?address=` answer with their polygons. A town is one area or a few (8
+  or fewer for 99% of them); a town `link.py` linked by its 大字 has the
+  大字's areas, which are larger than it is. It is empty for a municipality,
+  whose polygon is asked for by its code, and for the 74,976 towns of
+  725,902 no area was linked to, 59,649 of them 小字, which the census does
+  not draw as areas of their own.
+- `bbox` is the extent of those areas, `[west, south, east, north]`, or the
+  municipality's: enough to move a map to an address without its polygon.
+  `null` with no area.
+- `population` and `households` are the 2020 census's over those areas,
+  each counted whole: a 大字 linked to its 小字's areas counts all of them,
+  and so does each 小字 linked to one it shares. They rank towns against
+  each other, and are not a town's own count. `null` with no area.
+
+With `order=households`, every address `q` begins is read, up to 20,000,
+and the `limit` with the most households are given, ties in dictionary
+order: the towns of a municipality, largest first. The municipality's own
+record has the most and comes first (`level` tells it apart). `東京都渋谷区`
+is 2 range reads, as in dictionary order; `福井県福井市`, whose 15,400
+towns are most of them 小字, 17 range reads and 63 KB. A fuzzy result's
+areas are read from the exact file, one range read more.
+
+The payload is `lon,lat|level|municipality_code|area_codes|bbox|population,households`
+(`town-payload` in the file's metadata), written by
+`sources/jp-estat-boundaries/towns.py` from the links `link.py` makes,
+which `pipeline/jp.py address` makes again from every registry it builds
+from. A build before it has the point alone (`lon,lat`, as `ints:6`), and
+its results have none of these fields; `@reearth/whereabouts` reads both.
+
 ## `GET /v1/jp-reverse?lat=&lon=&geometry=`
 
 The 町丁目 a point is in, from the census's small-area boundaries
-(令和2年国勢調査 小地域境界): 231,668 polygons, all 47 prefectures.
+(令和2年国勢調査 小地域境界): 231,668 polygons, all 47 prefectures. Asked
+by an address or a code instead, the polygons of a town, a census area, a
+municipality or a prefecture ([By address or code](#by-address-or-code)).
 
 | Parameter | |
 |---|---|
 | `lat`, `lon` | Required. The point, in decimal degrees |
-| `geometry` | Optional. `1` adds each result's polygon as `rings` |
+| `geometry` | Optional. `1` (or `rings`) adds each result's polygon as `rings`; `geojson` adds it as `geometry`, a GeoJSON Polygon or MultiPolygon |
 
 ```json
 {
@@ -737,29 +797,34 @@ The 町丁目 a point is in, from the census's small-area boundaries
   "results": [
     { "address": "東京都港区芝公園4丁目", "address_from": "registry", "prefecture": "東京都",
       "municipality": "港区", "area": "芝公園4丁目", "municipality_code": "13103",
-      "area_code": "13103009004" }
+      "area_code": "13103009004", "population": 98, "households": 81,
+      "bbox": [139.74332, 35.65301, 139.75036, 35.65982] }
   ],
   "candidates": 3,
-  "attribution": ["「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Placesが作成, 政府標準利用規約（第2.0版）; 「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
+  "attribution": ["「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Whereaboutsが作成, 政府標準利用規約（第2.0版）; 「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）"],
   "license": ["LicenseRef-JP-GSToU-2.0 AND LicenseRef-JP-PDL-1.0"],
   "dataset": { "name": "jp-reverse/manifest.json", "version": "2" },
   "cost": { "range_reads": 4 }
 }
 ```
 
-`address` is written as [`/v1/jp-address`](#get-v1jp-addressqlimit) writes
+`address` is written as [`/v1/jp-address`](#get-v1jp-addressqlimitorder) writes
 one, so that the one's answer is the other's key:
 
 - `address_from` is `registry` when the census area's name matched exactly
   one 町字 of the Address Base Registry (`sources/jp-estat-boundaries/link.py`, "the
   name"): `address` is that 町字's address, as the registry writes it. This
-  is 171,225 of the census's 220,625 areas, 78%.
+  is 171,740 of the census's 220,625 areas, 78%.
 - Otherwise it is `census`: the census's 町丁目 name after the registry's
   name for the municipality, 郡 included (`北海道松前郡松前町`, where the
   census writes `松前町`). That is where the two disagree on what an area is
-  called (`愛知県豊田市小原大倉町`), or where the census's municipality no
-  longer exists: Hamamatsu's seven wards of 2020, which the registry has
-  replaced with three, keep their census names (`静岡県浜松市中区元城町`).
+  called (`愛知県豊田市小原大倉町`).
+- Hamamatsu's seven wards of 2020, which the registry replaced with three on
+  2024-01-01, are named as they are now: an area is matched to the 町字 of
+  the ward that took it (`静岡県浜松市中央区元城町`, which the census
+  calls 中区元城町), and its municipality is that ward (`link.py`, from
+  `sources/jp-estat-boundaries/successors.json`). 515 of their 722 areas are matched by name, the others
+  named by the census after their ward of today.
 - Either way it is normalized by `ja-address`, chome in Arabic numerals
   (`芝公園4丁目`, not the census's `芝公園四丁目`).
 
@@ -767,13 +832,18 @@ Over 2,993 areas sampled, `address` was a key of `/v1/jp-address` for 82.7%
 of them, against 71.9% for the census's own names.
 
 `prefecture`, `municipality` and `area` are its parts, the municipality as
-the registry writes it. `municipality_code` is the census's 5-digit code
-(PREF and CITY), the first five digits of the registry's `lg_code`, and
-`area_code` the census's `KEY_CODE` for the small area. `results` is empty
-when no 町丁目 holds the point: at sea, in the 351 lakes and bays the census
-draws apart, or outside Japan.
+the registry writes it. `municipality_code` is the municipality as the
+registry numbers it today, the first five digits of its `lg_code`: the
+census's PREF and CITY but for Hamamatsu, whose areas are in 22138
+(中央区), 22139 (浜名区) or 22140 (天竜区), not the census's 22131 to 22137.
+`area_code` is the census's `KEY_CODE` for the small area, whose first five
+digits are always the census's. `population` and `households` are the
+census's for the area, over all its parts. `bbox` is the extent of its
+polygon, `[west, south, east, north]`. `results` is empty when no 町丁目
+holds the point: at sea, in the 351 lakes and bays the census draws apart,
+or outside Japan.
 
-The file is built by `pipeline/jp.py reverse` (read by `packages/places/src/jp.ts`): each polygon is
+The file is built by `pipeline/jp.py reverse` (read by `packages/whereabouts/src/jp.ts`): each polygon is
 covered by geohash cells, coarse inside it and fine along its boundary, and
 those cells are its terms. A cell's prefixes are the cells holding it, so
 the point's cells at the precisions the file declares (5, 6 and 7, from 4.9
@@ -790,11 +860,346 @@ editions").
 point is in the polygon when it is inside an odd number of them. The census
 does not say which ring is a hole, so a GeoJSON polygon made of them, which
 reads its first ring as the outline and the rest as holes, is right for a
-町丁目 of one ring and may not be for one of several.
+町丁目 of one ring and may not be for one of several. `geometry=geojson`
+gives the polygon told apart instead (`geojsonOf` in `@reearth/whereabouts`): a
+ring inside an even number of others is an outline, one inside an odd
+number a hole of the smallest that holds it, as even-odd means for rings
+that do not cross; each outline with its holes is a polygon, outlines
+counterclockwise and holes clockwise (RFC 7946), and a Polygon when there
+is one outline, a MultiPolygon when there are more.
+
+### By address or code
+
+`?address=` or `?area_code=`, in place of `lat` and `lon`, answers with the
+polygons they name, for a town found by `/v1/jp-address` to be shown, or a
+municipality or prefecture:
+
+| Parameter | |
+|---|---|
+| `address` | An address, as `/v1/jp-address` writes one (`東京都渋谷区宇田川町`) or with more after it. At most 100 characters |
+| `area_code` | A census `KEY_CODE` (9 digits, or 11 with a chome; an 11-digit code ending `00` is read as the 9 before it too), a municipality's code (5 digits) or a prefecture's (2); or up to 200 of them, comma-separated, as a town's `area_codes` list them |
+| `geometry` | Optional, as above |
+| `limit` | Optional. 1 to 200, default 50: the most results given |
+
+```sh
+curl -G https://whereabouts.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区宇田川町" -d geometry=geojson
+```
+
+```json
+{
+  "address": "東京都渋谷区宇田川町",
+  "normalized": "東京都渋谷区宇田川町",
+  "by": "address",
+  "match": "exact",
+  "matched": 1,
+  "results": [
+    { "address": "東京都渋谷区宇田川町", "address_from": "registry", "prefecture": "東京都",
+      "municipality": "渋谷区", "area": "宇田川町", "municipality_code": "13113",
+      "area_code": "131130180", "population": 813, "households": 590, "level": "area",
+      "bbox": [139.69462, 35.65958, 139.70079, 35.66473],
+      "geometry": { "type": "Polygon", "coordinates": [[[139.70068, 35.65987], …]] } }
+  ],
+  …
+}
+```
+
+An address is normalized by `ja-address`, as `/v1/jp-address` normalizes
+`q`, and looked up exactly, first as a municipality or prefecture
+(`東京都渋谷区`, `東京都`), then as a town: the census areas `link.py` linked
+it to. An address with more after its key (`東京都渋谷区宇田川町21-1`) is
+the longest one it begins with, `match: "within"`, read as `/v1/jp-address`
+reads `q`, with the first number of a hyphenated block address as its chome
+too (`丸の内1-9-1` finds 丸の内1丁目, not 千代田区); one that begins none
+answers no results, with `match: null`.
+
+The addresses `chome.mokuji` is keyed by are the registry's as it was when
+`jp-reverse` was built, by hand, while `/v1/jp-address` links its towns
+again with every registry it is rebuilt from. A town added or renamed since is in
+`/v1/jp-address` with its `area_codes` and not here by its address, which
+then falls back to a shorter one. The `KEY_CODE` is the census's and does
+not change between builds: to show a town found by `/v1/jp-address`, ask
+for its `area_codes`, all of them in one request. `matched` is how many areas there were, of which `limit` are
+given.
+
+A result is a census area (`level: "area"`, the fields of a point's
+results), all its parts as one polygon, or a municipality or prefecture
+(`level: "municipality"` or `"prefecture"`) with `address`, `prefecture`,
+`municipality` (empty for a prefecture), `municipality_code` (two digits for
+a prefecture), `population` and `households`. Each has its `bbox`, and its
+polygon as `geometry` asks.
+
+The municipalities and prefectures are a second file, `municipality.mokuji`
+(the manifest's `jp_reverse_municipalities`, `role: "municipalities"` in
+[`/v1/datasets`](#get-v1datasets)): each the union of its census areas,
+Hamamatsu's by the wards they are in today, a designated city (札幌市) the
+union of its wards, a prefecture of its municipalities, simplified to 2 m
+(20 m for a prefecture) by `sources/jp-estat-boundaries/municipalities.py`.
+1,959 documents, 10.2 MB; a municipality's polygon is 9 KB at the median
+and the largest, 長崎県's, 316 KB of payload. The census's lakes and bays are
+not in any area, so they are holes. The areas are keyed in `chome.mokuji`
+by their `KEY_CODE` and by the registry's addresses linked to them, beside
+their cells. Once the files are open, a town is 3 range reads, a
+municipality 3, an area by its code 3, and an address typed past its key
+more (6 for `静岡県浜松市中央区元城町100-1`).
+
+## `GET /v1/jp-route?mode=&points=&avoid=&detail=`
+
+A drive or a walk in Japan through two points or more: the quickest drive
+by the roads' speeds, or the shortest walk, up to 100 km in a straight line
+between two points. It reads the routing files
+(docs/operations.md, "Routing files"): drives from Overture's roads, with
+OSM's junction names; walks from OSM's footways, paths and streets. The
+search is `@reearth/whereabouts/route`'s, which a page or an app can run
+itself over the same files ([its README](../packages/whereabouts/README.md#routes)).
+It runs in a Worker of its own (operations.md, "Deploying"), which lets an
+isolate search one drive, one walk with a leg over 20 km, or up to three
+other walks at a time: a request that finds no room within 5 seconds is
+answered 503 with `Retry-After: 1`.
+The routing files are not a collection; `/v1/datasets` lists them after the
+collections, as `jp-drive` and `jp-walk` (`endpoint: "/v1/jp-route"`).
+
+| Parameter | |
+|---|---|
+| `mode` | Required. `drive` or `walk` |
+| `points` | Required. 2 to 5 points, `lon,lat` in decimal degrees (GeoJSON's order, not `near=`'s), separated by `;`: the start, the points on the way, the end |
+| `avoid` | Optional, drives only: `motorways,motorroads,tolls` (in any order), the page's 高速・有料道路をなるべく使わない. It keeps off motorways and their links, and off 自動車専用道路 and toll roads of other classes (OSM's `motorroad=yes`, `toll=yes`) where it can, as a car navigation's 一般道優先 does: the search weighs them at 5 times their time, so a drive takes one only where the ordinary roads would take far longer, or where it is the only way, as 関門トンネル is between 本州 and 九州. `seconds` stays the time driven. The three are named apart so that each may be a switch of its own later; for now only the three together are taken, and any other list (`motorways` alone too) is refused with 400 |
+| `detail` | Optional. `1` (the default) gives the line along the roads, their names and numbers, the named junctions, and instructions that name them; `0` reads none of that: the line is the graph's vertices joined straight, nameless |
+
+```sh
+curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
+```
+
+```json
+{
+  "found": true,
+  "mode": "drive",
+  "seconds": 2046,
+  "metres": 33944,
+  "geometry": [[139.765516, 35.680907], [139.765481, 35.680826], …],
+  "legs": [{ "from": [139.7671, 35.6812], "to": [139.6223, 35.4658], "seconds": 2046, "metres": 33944,
+             "line": [0, 825], "snapped": [146.7, 106.0] }],
+  "steps": [{ "line": [0, 9], "metres": 51.4, "name": null, "routes": [] }, …],
+  "roads": [{ "name": "鍛冶橋通り", "routes": [], "metres": 456.1, "line": [30, 48] },
+            { "name": "中央通り", "routes": [{ "name": "国道15号", "network": "JP:national", "ref": "15" }, …],
+              "metres": 187.1, "line": [48, 57] }, …],
+  "junctions": [{ "name": "東京駅南口", "kind": "junction", "at": 15 }, …],
+  "instructions": [
+    { "type": "depart", "at": 0, "point": [139.765516, 35.680907], "name": null, "routes": [], "junction": null, "metres": 51 },
+    { "type": "turn", "direction": "left", "angle": -72, "at": 15, "point": [139.765075, 35.680356],
+      "name": "丸の内室町線", "routes": [], "junction": "東京駅南口", "metres": 330 }, …],
+  "detail": true,
+  "attribution": "© OpenStreetMap contributors. Available under the Open Database License. Data from TomTom. Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.",
+  "license": "ODbL-1.0",
+  "dataset": { "name": "routing/jp-drive-latest.json", "version": "2026-12-07" },
+  "cost": { "range_reads": 99, "bytes": 3210000, "rounds": 6 }
+}
+```
+
+The answer is the package's `Route` ([What a route gives](../packages/whereabouts/README.md#what-a-route-gives)),
+with `dataset` and `cost` as every answer here has them in place of its
+`stats`:
+
+- `geometry` is the line, `[lon, lat]` a point: a GeoJSON LineString's
+  `coordinates` as it is. `line` (of a leg, a step or a road) and `at` (of
+  a junction or an instruction) are indices into it.
+- `seconds` is a drive's time by the file's speeds, with no traffic,
+  lights, tolls or time of day (off motorways too: a toll road is weighed
+  in the search, not in the time), and a walk's at 80 m a minute (4.8
+  km/h), the pace of 徒歩○分 in Japan's property listings, with no stops.
+- `legs` has one for each two points in a row, `snapped` the metres from
+  each to the vertex it was snapped to. A car may turn round at a point on
+  the way.
+- `steps` is each edge taken, `roads` the steps run together while the name
+  and route numbers stay the same; a road's `routes` are its numbers (国道
+  is network `JP:national`, a 都道府県道 `JP:prefectural:<code>`).
+- `instructions` are `depart`, `turn`, `keep`, `continue`, `waypoint` and
+  `arrive`, with a `direction` and `angle` for a turn, the road taken from
+  there and the junction there (the package's README, "Turn-by-turn
+  instructions"). Walks get directions and distances, since most paths have
+  no name.
+- `dataset` is the manifest the files were found by and the date of their
+  upload; `cost.range_reads` the reads the Worker made through its chunk
+  cache, `cost.bytes` their bytes, `cost.rounds` the rounds of reads one
+  after another. Neither counts what opening the files read, which an
+  isolate does once. An answer from the answer cache (below) read nothing:
+  its `cost` is all 0, and `searched_cost` is the `cost` of the search
+  that made it.
+
+No route is still an answer, 200, with `found: false`, `reason`, the
+package's `message`, and `leg`, the leg (from `points[leg]` to
+`points[leg + 1]`) without one:
+
+| `reason` | |
+|---|---|
+| `too-far` | A walk's two points are over 100 km apart in a straight line: walks that long are not offered, and the search read nothing |
+| `no-road-near` | No road a car may start at (or path, for a walk) near a point, as at sea or on an island the network does not reach |
+| `not-connected` | The roads do not join the points, as 広島駅 to 高知駅 off motorways, where every road bridge to 四国 is one |
+| `gave-up` | The search read as many cells as it may (3,000 for a drive; 400 for a walk, 1,200 for one with a leg over 20 km), or found no walk near a drive between the points (a leg over 20 km, below) |
+
+```json
+{ "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 100 km in a straight line", "leg": 0,
+  "attribution": "© OpenStreetMap contributors", "license": "ODbL-1.0",
+  "dataset": { "name": "routing/jp-walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "bytes": 0, "rounds": 0 } }
+```
+
+A request that is not a route (no `mode`, fewer than 2 points or more than
+5, a point that is not `lon,lat`, `avoid` on a walk or other than the three
+together) is refused with 400 and `{ "error": "…" }`; a mode whose files are not uploaded answers 503.
+Answers may be kept for 5 minutes (`Cache-Control: public, max-age=300`).
+
+A route found or not is kept whole in the edge cache for a day, under the
+manifest of the mode's files by key and ETag (a walk with a leg over 20 km
+also the drive files' ETag) and the route asked for (the
+mode, the points as numbers, `avoid` and `detail`), and the same GET asked
+again is answered from there without a search: new files are a new
+manifest ETag, and so a new key (an answer is kept only if it was searched
+over the files that ETag names). A request with `Cache-Control: no-cache`
+or `no-store` is searched, and its answer kept; a HEAD is searched.
+`Server-Timing` on an answer from there is `answer;desc="hit"` and the
+Worker's own timings; on a search, the route Worker's timings (as
+`/v1/autocomplete`'s), then `answer;desc="miss"`, then `forward`, the time
+the Worker waited for the route Worker's answer. Before its `total`, the
+route Worker gives each phase of a search: its own (`request`, `manifest`,
+`admit`, `prepare` for the files opened and a hierarchy's core read,
+`route` for the search, `body`, `stringify`), and the search's within
+`route` (`route_ends`, the cells around the points; `route_corridor`, a
+long walk's drive and its corridor's cells looked up (below); `route_climb`;
+`route_search`; `route_unpack`; `route_detail`, the line file;
+`route_join` with `route_instructions`; and within those `route_io` and
+`route_parse`, the waits for the cells' reads and the reading of their
+JSON), each summed over the legs searched at once, so that `route_io` may
+be more than the phase it is in. In a Worker the clock moves only with
+I/O: a phase is the time to the last I/O within it, a phase of CPU alone
+reads 0, and CPU after the last I/O of the request is in no phase and not
+in `total`, but is in `forward` less `total`, with the hop between the two
+Workers.
+
+### Credit
+
+A route is a Produced Work of the routing files, which are under the
+[Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
+(ODbL 4.3). Wherever a route is shown or passed on, show its `attribution`
+as it is, near the map or the directions, where its users see it without a
+click, with a link to <https://www.openstreetmap.org/copyright> where it
+can be a link. Every answer has it, a route found or not:
+
+- drives: "© OpenStreetMap contributors. Available under the Open Database
+  License. Data from TomTom. Overture Maps Foundation, overturemaps.org.
+  Junction names © OpenStreetMap contributors, ODbL.";
+- walks: "© OpenStreetMap contributors".
+
+The files themselves are published under the same license, with the
+scripts that build them, which is what ODbL asks of a database a Produced
+Work is made from in public.
+
+### What a route costs
+
+Each request searches with readers of its own over files the route
+Worker's isolate keeps open, and everything a search reads is freed when it
+ends. Measured over a
+build of 関東 (drive.mokuji 81 MB, its hierarchies over levels 0 and 1)
+and of the 23 wards (walk.mokuji 14 MB), in Node, which runs the same V8
+(the memory is its heap and the typed arrays' buffers, which the cells
+are kept in):
+
+| Route | Rounds | Read | 64 KiB chunks | CPU | Memory while searching |
+|---|---|---|---|---|---|
+| 渋谷駅 → 六本木駅, drive, 3 km | 4 | 4.5 MB | 101 | 0.3 to 0.6 s | 15 to 22 MB |
+| 東京駅 → 横浜駅, drive, 34 km | 6 | 5.8 to 7.0 MB | 129 | 0.5 to 1.1 s | 26 to 27 MB |
+| 東京駅 → 宇都宮駅, drive, 132 km | 7 | 5.5 to 5.9 MB | 146 | 0.6 to 1.3 s | 25 to 27 MB |
+| 日光駅 → 館山駅, drive, 260 km | 7 | 2.7 to 3.7 MB | 100 | 0.4 to 0.6 s | 14 to 17 MB |
+| 日光 → 宇都宮 → 東京 → 館山, 3 legs | 20 | 9 to 15 MB | 148 to 176 | 1.1 to 1.4 s | 29 to 34 MB |
+| 高崎 → 宇都宮 → 水戸 → 東京 → 小田原, 4 legs | 28 | 20.6 MB | not measured | 1.9 s | 39 MB |
+| 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 1.5 MB |
+| 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.18 s | 5 to 6 MB |
+
+A walk's rounds grow with the area its search explores: over Japan's walk
+file, 東京駅 → 橋本駅 (40 km in a straight line, 45 km on foot) takes 340.
+So a leg over 20 km is searched along a drive: a drive off motorways
+between its points is found first (the drive file and its off-motorway
+hierarchy, without the line file), the walk file's cells within 2 km of the
+drive's line are read in one round, and the walk is searched within them.
+It is the shortest walk near that drive, which may be longer than the
+shortest of all; the drive may follow a toll road or 自動車専用道路 where
+it saves much (as `avoid` drives do), which a walk does not take, and the
+walk keeps to the streets beside it. Not found there, the walk is searched within 4 km, then,
+for a leg up to 40 km, as other walks are; a walk reads at most 1,200
+cells in all, and its legs along a drive are searched one at a time. Over
+Japan's files, in Node, from 東京駅:
+
+| To | In a straight line | On foot | Rounds | Cells | CPU | Memory, most |
+|---|---|---|---|---|---|---|
+| 横浜駅 | 27 km | 29.3 km (the same) | 11 (93 before) | 284 | 0.46 s | 93 MB |
+| 八王子駅 | 39 km | 42.3 km (+0.7%) | 11 (206) | 394 | 0.61 s | 84 MB |
+| 橋本駅 | 40 km | 47.4 km (+6%) | 11 (340) | 445 | 0.61 s | 102 MB |
+| 木更津駅 | 36 km | 72.3 km (+0.6%) | 11 (gave up) | 596 | 0.65 s | 110 MB |
+| 小田原駅 | 73 km | 80.6 km (+0.3%) | 12 | 676 | 0.69 s | 112 MB |
+| 宇都宮駅 | 98 km | 104.8 km (+0.5%) | 10 | 707 | 0.72 s | 107 MB |
+
+The percentages are against the search without a corridor, with no limit
+of cells. Memory is heap and buffers before the collector runs: with the
+heap held to 48 MB, 小田原駅 and 宇都宮駅 peaked at 74 MB. The drive's
+hierarchy core (12 MB) is kept as a drive's is. 40 random walks of 20 to
+100 km over 関東 and around were all found within 2 km. In `wrangler dev`
+over the same files the walks above took 0.27 to 0.56 s. An isolate runs
+one walk with a leg over 20 km at a time.
+
+Each chunk is a lookup in the data center's cache; the ones not there are
+read from R2 in runs, a GET each, and cached for every later request
+(internals.md). The same drive again, or a nearby one, makes no R2 read; a
+new isolate opens the drive files from the cache, 20 chunks.
+
+Over Japan's files (drive.mokuji 301 MB, drive-ch2.mokuji 187 MB),
+東京駅 → 横浜駅 with nothing cached, in a new isolate, misses 223 chunks:
+70 opening the files (drive.mokuji's resident set, 3.3 MB, is 50), 47 the
+hierarchy's core, 87 the cells the search reaches, 11 unpacking the path
+and 8 its line. They were 223 R2 GETs, six at a time, and the drive took
+9.6 s in production on 2026-12-03; they are 27. In Node, over the same
+files, with each R2 GET made to take 200 ms and six at once, which gives
+the 9.3 s it took before, it takes 2.6 s; 東京駅 → 大阪駅 13.4 s before and
+4.3 s now. The route Worker keeps the core of the hierarchy it last
+searched, read and parsed (15 MB for drive-ch2, 13 MB for drive-ch2-local,
+in Node), so that a later drive in the isolate neither reads it nor parses
+its 9.5 MB of JSON: the same drive again there took 0.58 s before and
+0.45 s now, most of it the search's CPU. Answers are the same, rounds
+included. Every number is within the Workers Paid limits (30 s of CPU, 1,000
+Cache API calls and 10,000 subrequests a request). A drive across Tokyo
+holds a quarter of an isolate's 128 MB while it searches, and more for a
+moment as it parses what it read: routes run in a Worker of their own, one
+drive at a time in an isolate, beside one hierarchy's core at most.
+
+Long drives over Japan's files, with every chunk cached, took seconds in
+production on 2026-12-03 where the same drive took about a second in
+Node: 房総半島 (139.8811,35.1709) → 岐阜 (136.7567,35.4097), 439 km, 4.8 to 9.4
+s. Its search finds its ends not connected within 3 km and runs again
+with the streets at 9 km and the main roads at 30 km, reading 1,425 of the drive
+file's cells (10.5 MB) and expanding 150,000 states, and it held 145 MB
+in Node (heap and buffers, without the pointer compression the runtime
+has) at its end, near enough an isolate's 128 MB that the runtime most
+likely spent the difference collecting garbage (the 東京駅 → 大阪駅 below,
+which holds half as much, took the same 0.55 s there as in workerd here).
+The search now keeps its states as numbers in typed arrays rather than as
+strings in Maps (`states.ts` in the package), and the route Worker no
+longer keeps the bytes a request has read to the end of it (18 MB for
+that drive). In Node, over the same files, with the hierarchy's core
+read already:
+
+| Route | Before | Now | Memory at the search's end, before → now |
+|---|---|---|---|
+| 房総 → 岐阜, 439 km | 1.6 s | 1.1 to 1.3 s | 145 → 121 MB |
+| 東京駅 → 大阪駅, 494 km | 0.54 to 0.59 s | 0.36 to 0.40 s | 73 → 67 MB |
+| 青森駅 → 鹿児島中央駅, 1,908 km | 0.59 to 0.79 s | 0.52 to 0.76 s | 60 → 47 MB |
+| 大阪駅 → 神戸駅, 33 km | 0.26 to 0.27 s | 0.18 to 0.27 s | 58 → 54 MB |
+| 東京駅 → 横浜駅, 34 km | 0.31 to 0.47 s | 0.22 s | |
+
+and in workerd (`wrangler dev`), the route Worker over the same files,
+asked the same drive again: 1.8 → 1.2 s, 0.60 → 0.47 s, 0.83 → 0.72 s,
+0.30 → 0.27 s, 0.39 → 0.32 s. The answers are the same, byte for byte.
 
 ## `GET /v1/<dataset>`
 
-Each collection `/v1/datasets` lists answers at `/v1/<id>`, by the kind of
+Each collection `/v1/datasets` lists answers at `/v1/<id>` (the routing
+files it lists after them, at `/v1/jp-route`), by the kind of
 question it answers (`kind` in `src/catalog.ts`; a new collection is a new
 entry there):
 
@@ -812,7 +1217,8 @@ by default `places,jp-pois,jp-address`, and `jp-postal` too when `q` is a
 postal code; `jp-reverse` is asked by a point, not a `q`, and is not one.
 Each answers as its own endpoint does, under its id in `sections`, with its
 `status` and its own credits; nothing ranks one collection's answers
-against another's.
+against another's. An id listed twice is asked once, and a list longer than
+there are collections is refused with 400.
 
 ```json
 { "q": "東京", "sections": { "places": { "status": 200, "results": [ … ], "attribution": [ … ] },
@@ -821,7 +1227,7 @@ against another's.
 
 ## `GET /v1/datasets`
 
-The collections the API answers from: what each answers, where, from which
+The collections the API answers from, and the routing files (below): what each answers, where, from which
 of this repository's sources and how it is rebuilt, when the build served
 was made, and, for a reader that reads the files itself, its endpoint, its
 manifest and every file the manifest lists, as [`/files`](#get-fileskey)
@@ -842,7 +1248,7 @@ URLs, and the credits the files carry.
       "manifest": "/files/jp-address/manifest.json",
       "generation": 2,
       "tokenizer": "ja-address",
-      "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"],
+      "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）"],
       "license": ["LicenseRef-JP-PDL-1.0"],
       "files": [
         { "role": "segment", "countries": ["JP"], "url": "/files/jp-address/2026-11-20/town.mokuji",
@@ -873,14 +1279,29 @@ or census areas, from the build's `sources.lock.json` beside its files
 when neither says.
 
 `id` is `places`, `jp-pois`, `jp-postal`,
-`jp-address` or `jp-reverse`. `role` is what the file is to its manifest: a `segment`, with
+`jp-address` or `jp-reverse`, or `jp-drive` or `jp-walk` (below). `role` is what the file is to its manifest: a `segment`, with
 the `countries` of its region if it has one, or a file listed beside the
 segments, which a collection of the segments does not read: `codes` (with
 its `scheme`, `iata`), the `planet`, a `country` file or a POI `near` file
-(with its `country`), the address `fuzzy` file. `tokenizer` is the
-segments'; a listed file says its own in its metadata. The answer is kept
-at the edge under the manifests' ETags and may be kept by a browser for a
-minute.
+(with its `country`), the address `fuzzy` file, `jp-reverse`'s
+`municipalities` file. `tokenizer` is the
+segments'; a listed file says its own in its metadata.
+
+The routing files [`/v1/jp-route`](#get-v1jp-routemodepointsavoiddetail)
+reads follow the collections, as `jp-drive` and `jp-walk`, with `endpoint:
+"/v1/jp-route"` and `query.method: "route"` (searched by
+`@reearth/whereabouts/route`). Their `manifest` is the routing manifest the
+route Worker reads (`/files/routing/jp-drive-latest.json`), not mokuji's, so
+they have no `generation`, and `count` and `tokenizer` are `null`. `built`
+is the upload's label. A file's `role` is the `graph` (`drive.mokuji`,
+`walk.mokuji`), its `lines` file, or a drive `hierarchy`. `attribution` and
+`license` are the graph file's own, as every route answer carries them.
+`scripts/download.sh` does not fetch them; the files are read from their
+URLs. A routing upload that cannot be read is left out of the answer, not
+the cause of a 503.
+
+The answer is kept at the edge under the manifests' ETags and may be kept
+by a browser for a minute.
 
 ## `GET /files/<key>`
 
@@ -902,7 +1323,7 @@ not for good.
 ## `GET /attribution`
 
 Each dataset's credits and licenses, as a page: what to show where a
-dataset is used, and what a short credit links to (`Re:Earth Places`, linked
+dataset is used, and what a short credit links to (`Re:Earth Whereabouts`, linked
 here, where there is no room for the rest). `/ja/attribution` is the same in
 Japanese, and `/attribution/<id>.txt` a dataset's credits as text, which
 `download.sh` saves with the files. It is made from the catalog (`src/attribution.ts`), so every dataset
@@ -920,15 +1341,15 @@ fetched again. `text/plain`, cached for a minute, as the manifest is.
 
 ```sh
 mkdir jp-postal && cd jp-postal
-curl -fsSO https://places.reearth.land/files/jp-postal/SHA256SUMS
-while read -r sum path; do curl -fsS --create-dirs -o "$path" "https://places.reearth.land/files/jp-postal/$path"; done < SHA256SUMS
+curl -fsSO https://whereabouts.reearth.land/files/jp-postal/SHA256SUMS
+while read -r sum path; do curl -fsS --create-dirs -o "$path" "https://whereabouts.reearth.land/files/jp-postal/$path"; done < SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
 ```js
-import { MokujiCollection, MokujiIndex } from "@reearth/mokuji";
+import { MokujiCollection, MokujiIndex } from "mokuji";
 
-const base = "https://places.reearth.land";
+const base = "https://whereabouts.reearth.land";
 const { datasets } = await (await fetch(`${base}/v1/datasets`)).json();
 const address = datasets.find((d) => d.id === "jp-address");
 const town = await MokujiIndex.open(base + address.files.find((f) => f.role === "segment").url);
@@ -940,6 +1361,43 @@ await fuzzy.search("千代田区丸の内", { any: true, probe: 6, lengthNorm: 0
 Each read is a request to the Worker, and each 64 KiB chunk it touches is
 kept in the edge cache, as the API's own reads are
 ([How it reads](internals.md#how-it-reads)).
+
+## Keeping a copy
+
+A copy in a bucket of one's own, `download.sh`'s folder uploaded as it is,
+is read as the files here are: with mokuji over range requests, from the
+copy's manifest, and with no request to this service. What it needs to stay
+current:
+
+- **What is kept here.** Each collection's manifest points into one dated
+  folder (`<id>/<YYYY-MM-DD>/`), and the bucket keeps each collection's three
+  newest folders (`scripts/publish.py`, `KEEP`): publishing a fourth deletes
+  the oldest. Nothing is deleted for its age, so a collection that has not
+  changed keeps its folders. A page that reads files here by URL, rather
+  than from a copy, can count on a folder until three newer ones have been
+  published.
+- **When a build changes.** `jp-pois`, `jp-postal` and `jp-address` are
+  rebuilt on Mondays (from 03:00 and 04:00 UTC) when what they are made from
+  has changed, and published by the same jobs once their checks pass;
+  `places` and `jp-reverse` are built by hand. A new build is a new
+  `<id>/manifest.json`. Ask for it with `If-None-Match` and its ETag, which
+  is answered 304 while it is the same (it is cached for a minute), or ask
+  for `/files/<id>/SHA256SUMS`, or compare `built` and each file's
+  `content_hash` in `/v1/datasets`. There is no feed; asking once a day
+  keeps a copy a day behind at most, and running `download.sh` again does
+  all of it, fetching only what changed.
+- **A folder can be written twice.** A second publish on the same UTC day
+  writes that day's folder again, to replace a build found broken, so a copy
+  compares hashes, not folder names, as `download.sh` does.
+- **Files first.** Upload a build's files before its manifest, as publishing
+  here does: a manifest naming a file the copy does not have yet fails every
+  query that opens it.
+- **A file that holds more.** When a build's payload changes (jp-address's
+  census areas, below), its section here says so before the build is
+  published, and the file's metadata says how it is laid out;
+  `@reearth/whereabouts` reads the builds before it as it did.
+- **Credits.** `download.sh` writes each collection's `ATTRIBUTION.txt`;
+  they are shown where the copy is used, as they are for the API.
 
 ## `POST /v1/_warm`
 
