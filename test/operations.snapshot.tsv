@@ -6,6 +6,7 @@ route /v1/datasets	public	/v1/datasets
 route /attribution	public	/attribution
 route /ja/attribution	public	/ja/attribution
 route /v1/search	public	/v1/search?q=na
+route /v1/jp-route	public	/v1/jp-route?mode=walk&points=139.7,35.66;139.7028,35.6618
 route /^\/attribution\/([a-z0-9-]+)\.txt$/	public	/attribution/places.txt
 route /v1/places	public	/v1/places?q=na
 route /v1/jp-pois	public	/v1/jp-pois?q=%E6%9D%B1%E4%BA%AC
@@ -31,3 +32,7 @@ param parseReverse lat	public	-
 param parseReverse lon	public	-
 param parseReverse limit	public	-
 param parseReverse (by[0])	public	-
+param parseRoute mode	public	-
+param parseRoute points	public	-
+param parseRoute avoid	public	-
+param parseRoute detail	public	-

@@ -21,6 +21,7 @@ export const LICENSES: Record<string, LicenseTerms> = {
   "CC0-1.0": { name: "CC0 1.0", name_ja: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/" },
   "CC-BY-4.0": { name: "CC BY 4.0", name_ja: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
   "Apache-2.0": { name: "Apache 2.0", name_ja: "Apache 2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
+  "ODbL-1.0": { name: "ODbL 1.0", name_ja: "ODbL 1.0", url: "https://opendatacommons.org/licenses/odbl/1-0/" },
   "CDLA-Permissive-2.0": { name: "CDLA Permissive 2.0", name_ja: "CDLA Permissive 2.0", url: "https://cdla.dev/permissive-2-0/" },
   "LicenseRef-JP-PDL-1.0": {
     name: "Public Data License 1.0", name_ja: "公共データ利用規約 1.0",

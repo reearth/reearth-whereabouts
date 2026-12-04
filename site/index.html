@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Re:Earth Whereabouts — open search for places and addresses</title>
+    <title>Re:Earth Whereabouts — open search for places and routes</title>
     <meta
       name="description"
-      content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
+      content="Place names, Japan's addresses, postal codes, points of interest and routes, from open data: a free API, or files you download and use offline."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="canonical" href="https://whereabouts.reearth.land/" />
@@ -16,10 +16,10 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Re:Earth Whereabouts" />
-    <meta property="og:title" content="Re:Earth Whereabouts — open search for places and addresses" />
+    <meta property="og:title" content="Re:Earth Whereabouts — open search for places and routes" />
     <meta
       property="og:description"
-      content="Place names, Japan's addresses, postal codes and points of interest, from open data: a free API, or files you download and search offline."
+      content="Place names, Japan's addresses, postal codes, points of interest and routes, from open data: a free API, or files you download and use offline."
     />
     <meta property="og:url" content="https://whereabouts.reearth.land/" />
     <meta property="og:locale" content="en_US" />
@@ -73,26 +73,60 @@
         <div class="hero-text">
           <p class="eyebrow">Re:Earth Whereabouts</p>
           <h1>
-            <span lang="en">Open search for places and addresses.</span>
-            <span lang="ja"><span class="line">場所と住所を、</span><span class="line">オープンに検索。</span></span>
+            <span lang="en">Open search for places and routes.</span>
+            <span lang="ja"><span class="line">場所と経路を、</span><span class="line">オープンに検索。</span></span>
           </h1>
           <p class="lede">
-            <span lang="en">Place names of the world, and Japan's addresses, postal codes and points of interest, built from open data. Use the free API, or download the files and search offline.</span>
-            <span lang="ja">世界の地名と、日本の住所・郵便番号・施設を、オープンデータから。無料の API で使うことも、ファイルをダウンロードしてオフラインで検索することもできます。</span>
+            <span lang="en">Place names of the world, and Japan's addresses, postal codes, points of interest and routes, built from open data. Use the free API, or download the files and use them offline.</span>
+            <span lang="ja">世界の地名と、日本の住所・郵便番号・施設・経路を、オープンデータから。無料の API でも、ファイルをダウンロードしてオフラインでも使えます。</span>
           </p>
+          <!-- Places or routes (app.js setMode); a route's options beside it. -->
+          <div class="modes">
+            <div class="switch" role="group" aria-label="Search">
+              <button type="button" data-mode="places" aria-pressed="true"><span lang="en">Places</span><span lang="ja">場所</span></button>
+              <button type="button" data-mode="routes" aria-pressed="false"><span lang="en">Routes</span><span lang="ja">経路</span></button>
+            </div>
+            <div class="travel" id="travel" hidden>
+              <div class="switch" role="group" aria-label="Travel">
+                <button type="button" data-travel="drive" aria-pressed="true"><span lang="en">Drive</span><span lang="ja">車</span></button>
+                <button type="button" data-travel="walk" aria-pressed="false"><span lang="en">Walk</span><span lang="ja">徒歩</span></button>
+              </div>
+              <label class="avoid" id="avoid-label"><input type="checkbox" id="avoid" /><span lang="en">Avoid motorways and tolls</span><span lang="ja">高速・有料道路をなるべく使わない</span></label>
+            </div>
+          </div>
           <form class="search" id="search" role="search">
             <label class="visually-hidden" for="q"><span lang="en">Search</span><span lang="ja">検索</span></label>
             <input id="q" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="東京タワー, 100-0005, Paris…" />
           </form>
+          <form class="ends" id="route" hidden>
+            <div class="end">
+              <label for="from"><span lang="en">From</span><span lang="ja">出発</span></label>
+              <input id="from" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="from-list" placeholder="東京駅" />
+              <ol class="suggest" id="from-list" role="listbox" hidden></ol>
+            </div>
+            <div class="end">
+              <label for="to"><span lang="en">To</span><span lang="ja">到着</span></label>
+              <input id="to" type="search" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="to-list" placeholder="横浜駅" />
+              <ol class="suggest" id="to-list" role="listbox" hidden></ol>
+            </div>
+          </form>
           <div class="examples" id="examples"></div>
+          <div class="route-result" id="route-result" aria-live="polite" hidden></div>
           <ol class="results" id="results" aria-live="polite"></ol>
-          <p class="hint">
+          <p class="credits" id="credits"></p>
+        </div>
+        <div>
+          <div class="map" id="map" aria-label="Map"></div>
+          <!-- What a click on the map does, by mode (app.js setMode); among routes, walks' limit too (setTravel). -->
+          <p class="hint" id="hint-places">
             <span lang="en">Click the map in Japan for the town block there.</span>
             <span lang="ja">地図をクリックすると、その地点の町丁目を表示します。</span>
           </p>
-          <p class="credits" id="credits"></p>
+          <p class="hint" id="hint-routes" hidden>
+            <span lang="en">Click the map for the start, then for the end.<span class="walk-only" hidden> Walks go up to 100 km apart in a straight line.</span></span>
+            <span lang="ja">地図をクリックして、出発地と到着地を選んでください。<span class="walk-only" hidden>徒歩は直線で 100 km までです。</span></span>
+          </p>
         </div>
-        <div class="map" id="map" aria-label="Map"></div>
       </section>
 
       <section class="ways" id="use">
@@ -124,8 +158,8 @@ await lookupPrefix(town, key, 5, [key]);</code></pre>
       <section class="datasets" id="datasets">
         <h2><span lang="en">What you can search</span><span lang="ja">探せるもの</span></h2>
         <p class="section-lede">
-          <span lang="en">Geocoding and reverse geocoding: names and addresses to points, and points to the town block they are in.</span>
-          <span lang="ja">ジオコーディングも逆ジオコーディングも。名前や住所から地点へ、地点からその町丁目へ。</span>
+          <span lang="en">Geocoding, reverse geocoding and routing: names and addresses to points, points to the town block they are in, and routes between them.</span>
+          <span lang="ja">ジオコーディングも逆ジオコーディングも、経路も。名前や住所から地点へ、地点からその町丁目へ、地点から地点へ。</span>
         </p>
         <table class="dataset-table">
           <thead>
@@ -159,7 +193,7 @@ await lookupPrefix(town, key, 5, [key]);</code></pre>
       <section class="start" id="start">
         <h2><span lang="en">Start</span><span lang="ja">はじめる</span></h2>
         <ul class="links">
-          <li><a href="https://github.com/reearth/reearth-whereabouts#endpoints"><span lang="en">API reference</span><span lang="ja">API リファレンス</span></a></li>
+          <li><a href="https://github.com/reearth/reearth-whereabouts/blob/main/docs/api.md"><span lang="en">API reference</span><span lang="ja">API リファレンス</span></a></li>
           <li><a href="/v1/datasets"><span lang="en">Catalog</span><span lang="ja">カタログ</span></a></li>
           <li><a href="https://github.com/reearth/reearth-whereabouts#offline"><span lang="en">Download for offline</span><span lang="ja">オフライン用のダウンロード</span></a></li>
           <li><a href="https://github.com/reearth/reearth-whereabouts">GitHub</a></li>
@@ -169,6 +203,12 @@ await lookupPrefix(town, key, 5, [key]);</code></pre>
     </main>
 
     <footer class="footer">
+      <!-- The operating policy, after reearth-papers'; README.md, docs/api.md and docs/openapi.json say the same (DESIGN.md). -->
+      <p class="notice" id="notice" tabindex="-1">
+        <span lang="en">Operated by <a href="https://eukarya.io/">Eukarya Inc.</a> as part of the <a href="https://reearth.io/">Re:Earth</a> ecosystem. This is a best-effort community service: no SLA, no uptime guarantee, no support commitment. The endpoints and the data may change or stop without notice; use it at your own risk, and for production, keep a copy of your own.</span>
+        <span lang="ja"><a href="https://eukarya.io/">株式会社Eukarya</a> が <a href="https://reearth.io/">Re:Earth</a> エコシステムの一部として運営しています。ベストエフォートのコミュニティサービスで、SLA・稼働の保証・サポートの約束はありません。エンドポイントやデータは予告なく変更・停止することがあります。ご利用は自己責任で。本番で使うなら、手元にコピーを置いてください。</span>
+      </p>
+      <button class="notice-more" id="notice-more" type="button" aria-controls="notice" hidden><span lang="en">More</span><span lang="ja">詳しく</span></button>
       <p>© Re:Earth and contributors</p>
     </footer>
 

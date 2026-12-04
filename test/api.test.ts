@@ -7,10 +7,13 @@ import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/whereab
 import { cellSize, cellsAround, encode } from "@reearth/whereabouts/geohash";
 import { DATASETS } from "../src/catalog.ts";
 import { recordDemand, recordedPrefix } from "../src/demand.ts";
-import { als, CHUNK, newStats, parseRange, remember } from "../src/read.ts";
+import { als, CHUNK, newStats, parseRange, readRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
+import openapiText from "../docs/openapi.json?raw";
+import { MokujiIndex } from "mokuji";
+import { routeService, settleRoutes, uploadRouting } from "./route-files.ts";
 
 // An answer as the tests read it: field by field, as a client would, each
 // endpoint's own shape (src/index.ts, src/jp.ts, src/catalog.ts). The
@@ -38,9 +41,11 @@ interface Fixtures {
   FIXTURE_JP_REVERSE_MANIFEST: ArrayBuffer;
   FIXTURE_JP_REVERSE: ArrayBuffer;
   FIXTURE_JP_MUNICIPALITY: ArrayBuffer;
+  FIXTURE_LEGACY_EAST: ArrayBuffer;
   WARM_SECRET: string;
 }
-const env = workerEnv as Env & Fixtures;
+// ROUTE is the route Worker run here (route-files.ts), not vitest.config.ts's stand-in.
+const env = { ...workerEnv, ROUTE: routeService() } as Env & Fixtures;
 
 /** The Worker's bindings with other values, as the tests point it at other
  * manifests or a fake demand dataset (Env types each manifest variable as
@@ -70,6 +75,9 @@ beforeAll(async () => {
   await env.reearth_places.put("fixtures/jp/reverse.mokuji", env.FIXTURE_JP_REVERSE);
   await env.reearth_places.put("fixtures/jp/municipality.mokuji", env.FIXTURE_JP_MUNICIPALITY);
   await env.reearth_places.put("fixtures/blob.bin", blob);
+  // /v1/jp-route's probe below walks over them, and the catalog lists them.
+  await uploadRouting("drive");
+  await uploadRouting("walk");
 });
 
 /** A request as the edge hands it to the Worker. */
@@ -80,6 +88,7 @@ async function call(path: string, init?: RequestInit<IncomingRequestCfProperties
   const res = await worker.fetch(request(`https://whereabouts.test${path}`, init), env, ctx);
   // Let the chunk cache writes land before the next request.
   await waitOnExecutionContext(ctx);
+  await settleRoutes();
   return res;
 }
 
@@ -89,6 +98,21 @@ function timing(res: Response, name: string) {
 }
 
 const NO_CACHE = { headers: { "Cache-Control": "no-cache" } };
+
+describe("a file from the CLI before 0.1.0", () => {
+  // Production serves files the old CLI wrote until each is rebuilt, and
+  // rolling back serves them again: the reader has to keep reading them.
+  it("answers as the same file rebuilt does", async () => {
+    const legacy = await MokujiIndex.open(new Blob([env.FIXTURE_LEGACY_EAST]));
+    const rebuilt = await MokujiIndex.open(new Blob([env.FIXTURE_EAST]));
+    expect(legacy.numDocs).toBe(rebuilt.numDocs);
+    for (const typed of ["tokyo", "honsh", "akashi"]) {
+      const [a, b] = await Promise.all([legacy.complete(typed, 10), rebuilt.complete(typed, 10)]);
+      expect(a.payloads.length).toBeGreaterThan(0);
+      expect(a.payloads).toEqual(b.payloads);
+    }
+  });
+});
 
 describe("parseRange", () => {
   it("reads the three forms", () => {
@@ -127,6 +151,77 @@ describe("remember", () => {
   });
 });
 
+describe("readRange", () => {
+  // An object of 24 chunks, each byte of its chunk's number and place, and a
+  // bucket that notes the chunks each R2 GET is asked for.
+  const size = 24 * CHUNK;
+  const object = (chunks: number) => Uint8Array.from({ length: chunks * CHUNK }, (_, i) => (Math.floor(i / CHUNK) * 7 + i) & 0xff);
+  const bytes = object(24);
+  const slice = (start: number, end: number) => bytes.slice(start, end + 1);
+  async function bucket(key: string, chunks = 24) {
+    await env.reearth_places.put(key, object(chunks));
+    const asked: [number, number][] = [];
+    const get = (k: string, o?: R2GetOptions) => {
+      const r = o?.range as { offset: number; length: number } | undefined;
+      if (r) asked.push([r.offset / CHUNK, (r.offset + r.length) / CHUNK - 1]);
+      return env.reearth_places.get(k, o);
+    };
+    return { asked, env: { reearth_places: { get } as unknown as R2Bucket } };
+  }
+  const request = () => ({ stats: newStats(), ctx: createExecutionContext() });
+
+  it("reads the chunks a request's reads miss in one turn in runs, one R2 GET each, across a few chunks no read wants", async () => {
+    const key = `fixtures/read/${crypto.randomUUID()}`;
+    const { asked, env: e } = await bucket(key);
+    const meta = { size, etag: "v1" };
+    const a = request();
+    const got = await als.run(a, () =>
+      Promise.all([
+        readRange(e, key, meta, 10, 2 * CHUNK + 5),
+        readRange(e, key, meta, 5 * CHUNK + 1, 5 * CHUNK + 9),
+        readRange(e, key, meta, 2 * CHUNK + 3, 2 * CHUNK + 4),
+        readRange(e, key, meta, 20 * CHUNK, size - 1),
+      ])
+    );
+    expect(got).toEqual([slice(10, 2 * CHUNK + 5), slice(5 * CHUNK + 1, 5 * CHUNK + 9), slice(2 * CHUNK + 3, 2 * CHUNK + 4), slice(20 * CHUNK, size - 1)]);
+    // Chunks 0 to 2 and 5, across 3 and 4; and 20 to 23, apart.
+    expect(asked).toEqual([[0, 5], [20, 23]]);
+    expect(a.stats).toMatchObject({ misses: 8, hits: 1, r2reads: 2 });
+    // A chunk read across, wanted later in the request, is not read again.
+    expect(await als.run(a, () => readRange(e, key, meta, 4 * CHUNK, 4 * CHUNK + 1))).toEqual(slice(4 * CHUNK, 4 * CHUNK + 1));
+    expect(asked).toHaveLength(2);
+    await waitOnExecutionContext(a.ctx);
+
+    // Another request finds in the cache the chunks read for a read, the one
+    // read across and asked for later among them, and reads the other from R2.
+    const b = request();
+    expect(await als.run(b, () => readRange(e, key, meta, 2 * CHUNK, 4 * CHUNK))).toEqual(slice(2 * CHUNK, 4 * CHUNK));
+    expect(asked.slice(2)).toEqual([[3, 3]]);
+    expect(b.stats).toMatchObject({ misses: 1, hits: 2, r2reads: 1 });
+  });
+
+  it("reads across 8 chunks no read wants at most, and 64 chunks in one GET at most", async () => {
+    const key = `fixtures/read/${crypto.randomUUID()}`;
+    const { asked, env: e } = await bucket(key, 70);
+    const meta = { size: 70 * CHUNK, etag: "v1" };
+    const a = request();
+    const got = await als.run(a, () =>
+      Promise.all([readRange(e, key, meta, 0, 0), readRange(e, key, meta, 10 * CHUNK, 10 * CHUNK), readRange(e, key, meta, 19 * CHUNK, 19 * CHUNK)])
+    );
+    expect(got.map((g) => g.length)).toEqual([1, 1, 1]);
+    // Nine chunks between 0 and 10, eight between 10 and 19.
+    expect(asked).toEqual([[0, 0], [10, 19]]);
+    await waitOnExecutionContext(a.ctx);
+    const b = request();
+    const whole = await als.run(b, () => readRange(e, key, meta, 0, 70 * CHUNK - 1));
+    const want = object(70);
+    expect(whole.length === want.length && whole.every((x, i) => x === want[i])).toBe(true);
+    // Chunks 0, 10 and 19 are cached, and read across: 64 chunks in a GET at most.
+    expect(asked.slice(2)).toEqual([[1, 64], [65, 69]]);
+    await waitOnExecutionContext(b.ctx);
+  });
+});
+
 describe("/files, JSON", () => {
   it("serves a manifest whole, as JSON, cached briefly, and answers If-None-Match", async () => {
     const res = await call("/files/fixtures/jp/address.manifest.json", { headers: { Range: "bytes=0-9" } });
@@ -155,8 +250,10 @@ describe("/v1/datasets", () => {
     const res = await call("/v1/datasets");
     expect(res.status).toBe(200);
     const { datasets } = await res.json<Answer>();
-    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]);
-    expect(datasets.map((d: Answer) => d.endpoint)).toEqual(["/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse"]);
+    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse", "jp-drive", "jp-walk"]);
+    expect(datasets.map((d: Answer) => d.endpoint)).toEqual([
+      "/v1/places", "/v1/jp-pois", "/v1/jp-postal", "/v1/jp-address", "/v1/jp-reverse", "/v1/jp-route", "/v1/jp-route",
+    ]);
     const places = datasets[0];
     expect(places).toMatchObject({ coverage: "world", sources: ["geonames"], updates: "by hand", built: null });
     // No lock beside the fixtures: a place is two documents, so no count;
@@ -353,6 +450,35 @@ describe("/v1/<dataset> and /v1/search", () => {
     expect((await call(`/v1/search?q=na&datasets=${ids}`)).status).toBe(200);
     expect((await call(`/v1/search?q=na&datasets=${ids},places`)).status).toBe(400);
   });
+
+  it("lists the routing files in /v1/datasets, by their manifests, credited as their graph files are", async () => {
+    const { datasets }: Answer = await (await call("/v1/datasets")).json();
+    const drive = datasets.find((d: Answer) => d.id === "jp-drive");
+    const walk = datasets.find((d: Answer) => d.id === "jp-walk");
+    expect(drive).toMatchObject({
+      endpoint: "/v1/jp-route", coverage: "JP", sources: ["overture-transportation", "osm-japan"], built: "2026-12-03", count: null,
+      manifest: "/files/fixtures/route/jp-drive-latest.json", license: ["ODbL-1.0"],
+    });
+    expect(drive.licenses.map((l: Answer) => l.name_ja)).toEqual(["ODbL 1.0"]);
+    // The drive file's own credit, as a route's (route-api.test.ts), not the manifest's.
+    const route: Answer = await (await call("/v1/jp-route?mode=drive&points=139.6,35.614368;139.636465,35.614368")).json();
+    expect(route.found).toBe(true);
+    expect(drive.attribution).toEqual([route.attribution]);
+    expect(drive.files.map((f: Answer) => f.role)).toEqual(["graph", "lines", "hierarchy", "hierarchy", "hierarchy", "hierarchy"]);
+    expect(drive.files[0]).toMatchObject({ url: `/files/fixtures/route/2026-12-03/jp-drive/drive.mokuji` });
+    expect(drive.files[0].content_hash).toMatch(/^sha2-256:[0-9a-f]{64}$/);
+    expect(walk.files.map((f: Answer) => f.role)).toEqual(["graph", "lines"]);
+    expect(walk.updates_ja).toMatch(/^毎週/);
+  });
+
+  it("leaves out a routing upload it cannot read, and lists the rest", async () => {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://whereabouts.test/v1/datasets"), envWith({ ROUTE_WALK_MANIFEST: "fixtures/route/none.json" }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    const { datasets }: Answer = await res.json();
+    expect(datasets.map((d: Answer) => d.id)).toEqual(["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse", "jp-drive"]);
+  });
 });
 
 describe("/attribution", () => {
@@ -364,9 +490,16 @@ describe("/attribution", () => {
     for (const id of ["places", "jp-pois", "jp-postal", "jp-address", "jp-reverse"]) expect(page).toContain(`id="${id}"`);
     expect(page).toContain("GeoNames (geonames.org), CC BY 4.0");
     expect(page).toContain('<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>');
+    // The routing files, from the catalog too, after what a route shown credits.
+    expect(page.indexOf('id="route"')).toBeGreaterThan(page.indexOf('id="jp-reverse"'));
+    expect(page.indexOf('id="jp-drive"')).toBeGreaterThan(page.indexOf('id="route"'));
+    expect(page).toContain('id="jp-walk"');
+    expect(page).toContain("Overture Maps Foundation");
+    expect(page).toContain('<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>');
     const ja = await (await call("/ja/attribution")).text();
     expect(ja).toContain('<html lang="ja"');
     expect(ja).toContain("世界の地名");
+    expect(ja).toContain("日本の徒歩の経路");
   });
 
   it("gives a dataset's credits as text, and 404 for none", async () => {
@@ -1492,5 +1625,184 @@ describe("operations.snapshot.tsv", () => {
     const missing = await call(withKey(probe, "_private/tools/none.mokuji"), NO_CACHE);
     expect(hidden.status).toBe(missing.status);
     if (probe.includes("{key}")) expect(await hidden.text()).toBe(await missing.text());
+  });
+});
+
+// docs/openapi.json, served at /openapi.json (scripts/build-site.py), kept in
+// step with the code: it has every public route and every query parameter of
+// operations.snapshot.tsv, which check-operations.ts reads from the code, and
+// what the Worker answers is what it describes.
+describe("docs/openapi.json", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Schema = any;
+  const spec: Schema = JSON.parse(openapiText);
+  const rows = operations.split("\n").slice(1).filter(Boolean).map((line) => line.split("\t"));
+  const publicRows = rows.filter(([, cls]) => cls === "public").map(([op]) => op.split(" "));
+
+  // A route row as the definition's paths, for the rows not written as one.
+  const PATHS_OF: Record<string, string[]> = {
+    "/files/": ["/files/{key}", "/files/{id}/SHA256SUMS"],
+    "/^\\/attribution\\/([a-z0-9-]+)\\.txt$/": ["/attribution/{id}.txt"],
+  };
+  // The functions whose parameters each path reads (src/index.ts route, ask
+  // and search; src/jp.ts; src/route.ts), and the parameters its own
+  // function reads that it does not take: /v1/places and /v1/jp-pois set
+  // types= and drop file= (ask).
+  const READS: Record<string, { own: string[]; also?: string[]; not?: string[] }> = {
+    "/v1/autocomplete": { own: ["parseAutocomplete"] },
+    "/v1/places": { own: ["parseAutocomplete"], not: ["types", "file"] },
+    "/v1/jp-pois": { own: ["parseAutocomplete"], not: ["types", "file"] },
+    "/v1/search": { own: ["search"], also: ["parseAutocomplete", "parseJp"] },
+    "/v1/jp-postal": { own: ["parseJp"] },
+    "/v1/jp-address": { own: ["parseJp"] },
+    "/v1/jp-reverse": { own: ["parseReverse"] },
+    "/v1/jp-route": { own: ["parseRoute"] },
+  };
+  // A parameter read by a name held in a variable (parseReverse).
+  const NAMES: Record<string, string[]> = { "(name)": ["lat", "lon"], "(by[0])": ["address", "area_code"] };
+
+  const paramRows = publicRows
+    .filter(([kind]) => kind === "param")
+    .map(([, fn, name]) => ({ fn, name, names: name.startsWith("(") ? NAMES[name] : [name] }));
+
+  function resolve(s: Schema): Schema {
+    while (s?.$ref) {
+      const ref: string = s.$ref;
+      s = ref.slice(2).split("/").reduce((o: Schema, k: string) => o?.[k], spec);
+      if (!s) throw new Error(`unresolved ${ref}`);
+    }
+    return s;
+  }
+  const queryParams = (path: string): string[] =>
+    (spec.paths[path]?.get?.parameters ?? []).map(resolve).filter((p: Schema) => p.in === "query").map((p: Schema) => p.name);
+
+  it("has a path for every public route, and none other", () => {
+    const routes = publicRows.filter(([kind]) => kind === "route").map(([, path]) => path);
+    expect(routes.filter((r) => !r.startsWith("/") || (r.includes("^") && !PATHS_OF[r]))).toEqual([]);
+    const expected = routes.flatMap((r) => PATHS_OF[r] ?? [r]).sort();
+    expect(Object.keys(spec.paths).sort()).toEqual(expected);
+  });
+
+  it("knows which parameters each path reads", () => {
+    const fns = new Set(Object.values(READS).flatMap((r) => [...r.own, ...(r.also ?? [])]));
+    expect(paramRows.filter((r) => !fns.has(r.fn) || !r.names).map((r) => `${r.fn} ${r.name}`)).toEqual([]);
+  });
+
+  it.each(Object.keys(READS))("lists the query parameters %s takes, and no others", (path) => {
+    const { own, also = [], not = [] } = READS[path];
+    const listed = queryParams(path);
+    const taken = paramRows.filter((r) => own.includes(r.fn)).flatMap((r) => r.names).filter((n) => !not.includes(n));
+    expect(taken.filter((n) => !listed.includes(n))).toEqual([]);
+    const known = paramRows.filter((r) => own.includes(r.fn) || also.includes(r.fn)).flatMap((r) => r.names).filter((n) => !not.includes(n));
+    expect(listed.filter((n) => !known.includes(n))).toEqual([]);
+  });
+
+  /** Where `value` differs from `schema`: its type, enum or const, a
+   * required field missing, or a field the schema does not declare (stricter
+   * than OpenAPI, so that a field the Worker adds is described too); a oneOf
+   * that more than one alternative matches. `extra` are the fields an
+   * allOf's other branches declare. */
+  function differences(value: unknown, schema: Schema, at: string, extra: Set<string> = new Set()): string[] {
+    const s = resolve(schema);
+    if (s.allOf) {
+      const props = (b: Schema): string[] => {
+        const r = resolve(b);
+        return [...Object.keys(r.properties ?? {}), ...(r.oneOf ?? r.anyOf ?? []).flatMap(props)];
+      };
+      return s.allOf.flatMap((b: Schema, i: number) =>
+        differences(value, b, at, new Set([...extra, ...s.allOf.filter((_: Schema, j: number) => j !== i).flatMap(props)])),
+      );
+    }
+    const alternatives: Schema[] | undefined = s.oneOf ?? s.anyOf;
+    if (alternatives) {
+      const each = alternatives.map((b) => differences(value, b, at, extra));
+      const matched = each.filter((d) => d.length === 0).length;
+      if (s.oneOf && matched > 1) return [`${at}: ${matched} alternatives of oneOf match`];
+      return matched ? [] : [`${at}: none of the alternatives (${each.map((d) => d[0]).join("; ")})`];
+    }
+    if ("const" in s && value !== s.const) return [`${at}: not ${JSON.stringify(s.const)}`];
+    if (s.enum && !s.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not in the enum`];
+    if (s.type) {
+      const types: string[] = Array.isArray(s.type) ? s.type : [s.type];
+      const is = (t: string) =>
+        t === "null" ? value === null
+        : t === "integer" ? Number.isInteger(value)
+        : t === "array" ? Array.isArray(value)
+        : t === "object" ? typeof value === "object" && value !== null && !Array.isArray(value)
+        : typeof value === t;
+      if (!types.some(is)) return [`${at}: ${JSON.stringify(value)?.slice(0, 40)} is not ${types.join(" or ")}`];
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap((v, i) => {
+        const item = s.prefixItems?.[i] ?? s.items;
+        return item ? differences(v, item, `${at}[${i}]`) : [];
+      });
+    }
+    if (typeof value === "object" && value !== null) {
+      const o = value as Record<string, unknown>;
+      const missing = (s.required ?? []).filter((k: string) => !(k in o)).map((k: string) => `${at}.${k}: missing`);
+      return [
+        ...missing,
+        ...Object.entries(o).flatMap(([k, v]) => {
+          if (s.properties?.[k]) return differences(v, s.properties[k], `${at}.${k}`);
+          if (typeof s.additionalProperties === "object") return differences(v, s.additionalProperties, `${at}.${k}`);
+          if (s.additionalProperties === true || extra.has(k) || !s.properties) return [];
+          return [`${at}.${k}: not in the definition`];
+        }),
+      ];
+    }
+    return [];
+  }
+
+  const e = encodeURIComponent;
+  const ASKED: [string, number][] = [
+    ["/v1/autocomplete?q=na", 200],
+    [`/v1/autocomplete?q=${e("東京")}&types=place,poi&near=35.68,139.76&lang=en`, 200],
+    ["/v1/places?q=na&prefer=JP", 200],
+    [`/v1/jp-pois?q=${e("東京")}&near=35.68,139.76`, 200],
+    ["/v1/jp-postal?q=1000001", 200],
+    [`/v1/jp-postal?q=${e("東京都千代田区")}`, 200],
+    [`/v1/jp-address?q=${e("東京")}`, 200],
+    [`/v1/jp-address?q=${e("東京都千代田区丸の内1-9-1")}&order=households`, 200],
+    [`/v1/jp-address?q=${e("千代田区丸の内")}`, 200],
+    ["/v1/jp-reverse?lat=35.681236&lon=139.767125&geometry=1", 200],
+    ["/v1/jp-reverse?lat=35.681236&lon=139.767125&geometry=geojson", 200],
+    [`/v1/jp-reverse?address=${e("東京都渋谷区宇田川町")}&geometry=geojson`, 200],
+    ["/v1/jp-reverse?area_code=131130180&geometry=1", 200],
+    [`/v1/jp-reverse?address=${e("東京都渋谷区")}`, 200],
+    [`/v1/search?q=${e("東京")}`, 200],
+    ["/v1/search?q=1000001&datasets=jp-postal,jp-address", 200],
+    ["/v1/datasets", 200],
+    ["/v1/jp-route?mode=walk&points=139.7,35.66;139.7028,35.6618", 200],
+    ["/v1/jp-route?mode=drive&points=139.6,35.614368;139.636465,35.614368", 200],
+    ["/v1/jp-route?mode=walk&points=139.7,35.66;139.9,35.9", 200],
+    ["/v1/places", 400],
+    ["/v1/jp-route?mode=fly&points=0,0;1,1", 400],
+    ["/v1/search?q=9999999&datasets=jp-postal,jp-address", 200],
+    ["/v1/autocomplete?q=na&file=fixtures/none.mokuji", 404],
+    ["/files/fixtures/none.mokuji", 404],
+    ["/files/fixtures/SHA256SUMS", 200],
+    ["/attribution", 200],
+    ["/ja/attribution", 200],
+    ["/attribution/places.txt", 200],
+    ["/attribution/none.txt", 404],
+  ];
+
+  // The path a request is answered at: of the templates it fits, the one
+  // with the most written out (/files/{id}/SHA256SUMS before /files/{key}).
+  const templateOf = (pathname: string) =>
+    Object.keys(spec.paths)
+      .filter((p) => new RegExp(`^${p.split(/\{[^}]+\}/).map((s) => s.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join(".+")}$`).test(pathname))
+      .sort((a, b) => b.replace(/\{[^}]+\}/g, "").length - a.replace(/\{[^}]+\}/g, "").length)[0];
+
+  it.each(ASKED)("describes what %s answers (%i)", async (path, status) => {
+    const res = await call(path, NO_CACHE);
+    expect(res.status).toBe(status);
+    const template = templateOf(path.split("?")[0]);
+    expect(template).toBeDefined();
+    const response = resolve(spec.paths[template].get.responses[String(status)]);
+    const [type, { schema }] = Object.entries<Schema>(response.content)[0];
+    expect(res.headers.get("Content-Type")).toMatch(new RegExp(`^${type}`));
+    if (type === "application/json") expect(differences(await res.json(), schema, "$")).toEqual([]);
   });
 });

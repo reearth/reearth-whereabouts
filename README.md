@@ -1,10 +1,10 @@
 # Re:Earth Whereabouts
 
-[![Re:Earth Whereabouts — open search for places and addresses](site/og-en.png)](https://whereabouts.reearth.land/)
+[![Re:Earth Whereabouts — open search for places and routes](site/og-en.png)](https://whereabouts.reearth.land/)
 
-Open search for places and addresses, built from open data alone: place
-names of the world, and Japan's addresses, postal codes, points of interest
-and 町丁目. Each dataset is a set of [Mokuji](https://github.com/reearth/mokuji)
+Open search for places and routes, built from open data alone: place
+names of the world, and Japan's addresses, postal codes, points of interest,
+町丁目 and routes. Each dataset is a set of [Mokuji](https://github.com/reearth/mokuji)
 files, published as they are: ask them through the free API, read them from
 a browser with range requests, or download them and search offline.
 <https://whereabouts.reearth.land>
@@ -25,8 +25,12 @@ library run in the Worker.
 | `jp-postal` | `/v1/jp-postal` | Japan's postal codes, both ways | [Japan Post](sources/jp-postal/README.md) | weekly, when the table changes |
 | `jp-address` | `/v1/jp-address` | Japan's addresses to the 町字, as typed or loosely written, with the census areas each is | [Address Base Registry](sources/jp-abr/README.md), linked to the [census small areas](sources/jp-estat-boundaries/README.md) | weekly, when the registry changes |
 | `jp-reverse` | `/v1/jp-reverse` | The 町丁目 a point is in; the polygon of an address, an area code or a municipality | [census small areas](sources/jp-estat-boundaries/README.md), named by the registry | by hand, with each census |
+| `jp-drive` | `/v1/jp-route?mode=drive` | Driving routes in Japan, with the roads' names and numbers and the named junctions | [Overture's roads](sources/overture-transportation/README.md), with [OSM](sources/osm-japan/README.md)'s junction names | monthly, with Overture's release |
+| `jp-walk` | `/v1/jp-route?mode=walk` | Walking routes in Japan, up to 100 km | [OSM](sources/osm-japan/README.md)'s footways, paths and streets | weekly |
 
 `places` is GeoNames' world; the `jp-` collections are Japan's own data.
+`jp-drive` and `jp-walk` are the routing files, not a collection: one
+endpoint, `/v1/jp-route`, reads both, and `download.sh` does not fetch them.
 `/v1/autocomplete` still answers place names and, with `types=poi`, POIs
 ranked together, and [`/v1/search`](docs/api.md#get-v1searchqlimitdatasets) asks
 several collections at once, a section each.
@@ -41,6 +45,7 @@ curl -G https://whereabouts.reearth.land/v1/search --data-urlencode "q=東京タ
 curl -G https://whereabouts.reearth.land/v1/jp-address --data-urlencode "q=東京都千代田区丸の内1-9-1"
 curl "https://whereabouts.reearth.land/v1/jp-reverse?lat=35.6586&lon=139.7454"
 curl -G https://whereabouts.reearth.land/v1/jp-reverse --data-urlencode "address=東京都渋谷区" -d geometry=geojson
+curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
 ```
 
 | Endpoint | What it answers |
@@ -51,11 +56,22 @@ curl -G https://whereabouts.reearth.land/v1/jp-reverse --data-urlencode "address
 | `/v1/jp-address?q=` | an address to its town, as typed or written loosely |
 | `/v1/jp-reverse?lat=&lon=` | the 町丁目 a point is in |
 | `/v1/jp-reverse?address=`, `?area_code=` | the polygons of an address, a census area, a municipality or a prefecture |
+| `/v1/jp-route?mode=&points=` | a drive or a walk in Japan through two points or more, with its line, roads and turn-by-turn instructions |
 | `/v1/datasets` | the catalog: each dataset's files, licenses and credits |
 | `/files/<key>` | the files themselves, with range requests |
 
-Every answer carries the credits of what it returns. The parameters,
-answers and ranking are in [docs/api.md](docs/api.md).
+Every answer carries the credits of what it returns. A route is made from
+OpenStreetMap and Overture Maps under the Open Database License, and has to
+be shown with its `attribution` where its users see it, without a click
+([docs/api.md](docs/api.md#credit)). The parameters, answers and ranking are
+in [docs/api.md](docs/api.md), and the OpenAPI definition is at
+<https://whereabouts.reearth.land/openapi.json> ([docs/openapi.json](docs/openapi.json)).
+
+Operated by [Eukarya Inc.](https://eukarya.io/) as part of the
+[Re:Earth](https://reearth.io/) ecosystem. This is a best-effort community
+service: no SLA, no uptime guarantee, no support commitment. The endpoints
+and the data may change or stop without notice; use it at your own risk,
+and for production, keep a copy of your own ([Offline](#offline)).
 
 ## The files, from a browser
 
@@ -75,7 +91,10 @@ await lookupPrefix(town, q, 5, [q]);   // 丸の内1丁目, 2丁目, 3丁目
 
 Each dataset's `query` in the catalog says how its files are asked.
 [`packages/whereabouts`](packages/whereabouts) (`@reearth/whereabouts`, in this repository)
-asks them as the API does, and is what the Worker runs.
+asks them as the API does, and is what the Worker runs. Its
+[`@reearth/whereabouts/route`](packages/whereabouts/README.md#routes) finds walks
+and drives in Japan from the routing files, which `/v1/jp-route` reads too;
+a route carries their credit (ODbL), to be shown with it.
 
 ## Offline
 
@@ -120,7 +139,7 @@ freely, commercially too, with its credits shown:
 pnpm install
 pnpm test        # the Worker in the Workers runtime, against test/fixtures
 pnpm typecheck   # the Worker, packages/whereabouts and the scripts
-pnpm dev         # the site and the Worker on localhost
+pnpm dev         # the site, the Worker and the route Worker on localhost
 ```
 
 A push to `main` deploys. Running with real data, the bucket's layout,

@@ -169,7 +169,66 @@ html[data-lang="ja"] .hero h1 {
   margin: 16px 0 24px;
   color: var(--ink-dim);
 }
-.search input {
+[hidden] {
+  display: none !important;
+}
+/* Places or routes, and a route's options beside: one row over the box. */
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+.travel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  /* A row of its own, so that 車 and 徒歩 stay where they are whether the
+     checkbox is there or not (app.js, setTravel). */
+  flex-basis: 100%;
+}
+.switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.switch button {
+  border: 0;
+  background: none;
+  border-radius: 999px;
+  padding: 3px 14px;
+  font: 500 0.85rem/1.5 var(--font);
+  color: var(--ink-dim);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.switch button:hover {
+  color: var(--ink);
+}
+.switch button[aria-pressed="true"] {
+  background: var(--pin-soft);
+  color: var(--pin);
+}
+.avoid {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.avoid input {
+  margin: 0;
+  accent-color: var(--pin);
+}
+.search input,
+.ends input {
   width: 100%;
   font: 1.05rem var(--font);
   padding: 14px 16px;
@@ -180,9 +239,168 @@ html[data-lang="ja"] .hero h1 {
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.search input:focus {
+.search input:focus,
+.ends input:focus {
   border-color: var(--pin);
   box-shadow: 0 0 0 3px var(--pin-soft);
+}
+/* A route's two ends, as one box of two rows, each named on its left. */
+.ends {
+  display: grid;
+}
+.end {
+  position: relative;
+}
+.end label {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+  pointer-events: none;
+  z-index: 2;
+}
+.ends input {
+  padding: 11px 16px 11px 64px;
+  position: relative;
+}
+html[data-lang="en"] .ends input {
+  padding-left: 60px;
+}
+.ends input:focus {
+  z-index: 1;
+}
+.end:first-child input {
+  border-radius: 10px 10px 0 0;
+}
+.end:last-child input {
+  margin-top: -1px;
+  border-radius: 0 0 10px 10px;
+}
+/* An end's suggestions, over what is below the box. */
+.suggest {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 3;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.suggest li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+.suggest li:hover,
+.suggest li[aria-selected="true"] {
+  background: var(--pin-soft);
+}
+.suggest .kind {
+  grid-row: span 2;
+  align-self: center;
+  font: 500 11px/1 var(--mono);
+  color: var(--pin);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 3px 5px;
+}
+.suggest .name,
+.suggest .where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suggest .where {
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+}
+/* A route found: time and distance, its roads, its directions folded, and
+   its credit and what it read, small, under it. */
+.route-result {
+  margin-top: 12px;
+  transition: opacity 0.2s ease;
+}
+.route-result.busy {
+  opacity: 0.5;
+}
+.route-result .summary {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.route-result .summary.empty {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+/* Two lines at most: a long drive's roads end in an ellipsis. */
+.route-result .roads {
+  margin: 2px 0 0;
+  font-size: 0.9rem;
+  color: var(--ink-dim);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.route-result .roads span + span::before {
+  content: " → ";
+}
+.steps {
+  margin-top: 8px;
+  font-size: 0.9rem;
+}
+.steps summary {
+  cursor: pointer;
+  color: var(--pin);
+  width: fit-content;
+}
+.steps ol {
+  margin: 6px 0 0;
+  padding-left: 1.6em;
+}
+.steps[open] ol {
+  animation: open 0.25s ease;
+}
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.steps li {
+  padding: 2px 0;
+}
+.steps .road {
+  font-weight: 500;
+}
+.steps .at,
+.steps .m {
+  color: var(--ink-dim);
+}
+.steps .at::before {
+  content: "· ";
+}
+.steps .m::before {
+  content: "· ";
+}
+.route-result .credits a {
+  color: inherit;
+}
+.route-result .credits + .credits {
+  margin-top: 0;
 }
 /* One-click queries under the box, as on Mokuji's page. */
 .examples {
@@ -205,6 +423,11 @@ html[data-lang="ja"] .hero h1 {
 .examples button:focus-visible {
   border-color: var(--pin);
   color: var(--ink);
+}
+.examples .travel-tag {
+  margin-left: 6px;
+  font-size: 0.75rem;
+  color: var(--pin);
 }
 .results {
   list-style: none;
@@ -257,7 +480,9 @@ html[data-lang="ja"] .hero h1 {
 .hint {
   font-size: 0.9rem;
   color: var(--ink-dim);
-  margin: 16px 0 0;
+  margin: 8px 0 0;
+  /* Japanese breaks between phrases, as the headline does. */
+  word-break: auto-phrase;
 }
 .credits {
   font-size: 0.75rem;
@@ -300,6 +525,18 @@ html[data-lang="ja"] .hero h1 {
 .map .candidate.hot::before {
   width: 20px;
   height: 20px;
+}
+/* The name of the road under the pointer on a route (app.js, route-hit). */
+.map .road-tip .maplibregl-popup-content {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 0.8rem var(--font);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+.map .road-tip .maplibregl-popup-tip {
+  display: none;
 }
 
 /* ---- three ways: the same size, none set apart; each its words, then
@@ -382,6 +619,10 @@ html[data-lang="ja"] .hero h1 {
   cursor: pointer;
   color: var(--pin);
   white-space: nowrap;
+}
+/* A route's two names wrap, to leave the column its width. */
+.dataset-table .try.route {
+  white-space: normal;
 }
 .dataset-table .try:hover {
   text-decoration: underline;
@@ -490,6 +731,28 @@ html[data-lang="ja"] .hero h1 {
   color: var(--ink-dim);
   font-size: 0.85rem;
 }
+.footer p {
+  margin: 0;
+}
+/* Who runs it and what is not promised: small, and on a phone two lines
+   until 詳しく opens it (app.js, notice; whole without the script). */
+.footer .notice {
+  max-width: 52rem;
+  margin-bottom: 12px;
+  line-height: 1.6;
+}
+.footer .notice:focus {
+  outline: none;
+}
+.notice-more {
+  margin: -12px 0 6px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--pin);
+  cursor: pointer;
+}
 
 @media (max-width: 860px) {
   .hero {
@@ -532,6 +795,17 @@ html[data-lang="ja"] .hero h1 {
   }
   section + section {
     margin-top: 64px;
+  }
+  .footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .footer .notice.foldable:not(.open) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 }
 
@@ -578,6 +852,9 @@ section.credit-set + section.credit-set {
 .credit-set .sources {
   margin: 0;
   max-width: none;
+}
+main.attribution .section-lede.routing {
+  margin-top: 40px;
 }
 main.attribution .json {
   margin: 28px 0 0;

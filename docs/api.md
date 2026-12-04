@@ -5,6 +5,19 @@ results are ranked. The overview and the three ways to use the data are in
 the [README](../README.md); how the Worker reads the files is in
 [internals.md](internals.md).
 
+The OpenAPI definition is at <https://whereabouts.reearth.land/openapi.json>
+([`docs/openapi.json`](openapi.json), copied there by
+`scripts/build-site.py`): every endpoint below, its parameters and the
+shape of its answers. `test/api.test.ts` checks that it lists every public
+route and parameter of `test/operations.snapshot.tsv` and that the Worker's
+answers are as it describes them, so a change to either is a change to it.
+
+Operated by [Eukarya Inc.](https://eukarya.io/) as part of the
+[Re:Earth](https://reearth.io/) ecosystem. This is a best-effort community
+service: no SLA, no uptime guarantee, no support commitment. The endpoints
+and the data may change or stop without notice; use it at your own risk,
+and for production, keep a copy of your own ([Keeping a copy](#keeping-a-copy)).
+
 ## `GET /`
 
 The landing page, in English; `/ja/` is the same page in Japanese, and `/`
@@ -277,8 +290,8 @@ round trips rose from 3.2 to 4.7 and 5.6 at the mean.
 not, and their results have `source: null`.
 
 `Server-Timing` reports whether the answer came from the answer cache
-(`answer`, `hit` or `miss`), chunk cache hits and misses, reads, R2 time for
-chunks, R2 metadata calls (heads and manifest reads) and their time, the time
+(`answer`, `hit` or `miss`), chunk cache hits and misses, reads, R2 GETs of chunks (`r2`, a run of
+missing chunks being one) and their time, R2 metadata calls (heads and manifest reads) and their time, the time
 spent opening the dataset in this request (`open`, 0 when the isolate had it
 open), and total time.
 
@@ -922,9 +935,264 @@ their cells. Once the files are open, a town is 3 range reads, a
 municipality 3, an area by its code 3, and an address typed past its key
 more (6 for `静岡県浜松市中央区元城町100-1`).
 
+## `GET /v1/jp-route?mode=&points=&avoid=&detail=`
+
+A drive or a walk in Japan through two points or more: the quickest drive
+by the roads' speeds, or the shortest walk, up to 100 km in a straight line
+between two points. It reads the routing files
+(docs/operations.md, "Routing files"): drives from Overture's roads, with
+OSM's junction names; walks from OSM's footways, paths and streets. The
+search is `@reearth/whereabouts/route`'s, which a page or an app can run
+itself over the same files ([its README](../packages/whereabouts/README.md#routes)).
+It runs in a Worker of its own (operations.md, "Deploying"), which lets an
+isolate search one drive, one walk with a leg over 20 km, or up to three
+other walks at a time: a request that finds no room within 5 seconds is
+answered 503 with `Retry-After: 1`.
+The routing files are not a collection; `/v1/datasets` lists them after the
+collections, as `jp-drive` and `jp-walk` (`endpoint: "/v1/jp-route"`).
+
+| Parameter | |
+|---|---|
+| `mode` | Required. `drive` or `walk` |
+| `points` | Required. 2 to 5 points, `lon,lat` in decimal degrees (GeoJSON's order, not `near=`'s), separated by `;`: the start, the points on the way, the end |
+| `avoid` | Optional, drives only: `motorways,motorroads,tolls` (in any order), the page's 高速・有料道路をなるべく使わない. It keeps off motorways and their links, and off 自動車専用道路 and toll roads of other classes (OSM's `motorroad=yes`, `toll=yes`) where it can, as a car navigation's 一般道優先 does: the search weighs them at 5 times their time, so a drive takes one only where the ordinary roads would take far longer, or where it is the only way, as 関門トンネル is between 本州 and 九州. `seconds` stays the time driven. The three are named apart so that each may be a switch of its own later; for now only the three together are taken, and any other list (`motorways` alone too) is refused with 400 |
+| `detail` | Optional. `1` (the default) gives the line along the roads, their names and numbers, the named junctions, and instructions that name them; `0` reads none of that: the line is the graph's vertices joined straight, nameless |
+
+```sh
+curl "https://whereabouts.reearth.land/v1/jp-route?mode=drive&points=139.7671,35.6812;139.6223,35.4658"
+```
+
+```json
+{
+  "found": true,
+  "mode": "drive",
+  "seconds": 2046,
+  "metres": 33944,
+  "geometry": [[139.765516, 35.680907], [139.765481, 35.680826], …],
+  "legs": [{ "from": [139.7671, 35.6812], "to": [139.6223, 35.4658], "seconds": 2046, "metres": 33944,
+             "line": [0, 825], "snapped": [146.7, 106.0] }],
+  "steps": [{ "line": [0, 9], "metres": 51.4, "name": null, "routes": [] }, …],
+  "roads": [{ "name": "鍛冶橋通り", "routes": [], "metres": 456.1, "line": [30, 48] },
+            { "name": "中央通り", "routes": [{ "name": "国道15号", "network": "JP:national", "ref": "15" }, …],
+              "metres": 187.1, "line": [48, 57] }, …],
+  "junctions": [{ "name": "東京駅南口", "kind": "junction", "at": 15 }, …],
+  "instructions": [
+    { "type": "depart", "at": 0, "point": [139.765516, 35.680907], "name": null, "routes": [], "junction": null, "metres": 51 },
+    { "type": "turn", "direction": "left", "angle": -72, "at": 15, "point": [139.765075, 35.680356],
+      "name": "丸の内室町線", "routes": [], "junction": "東京駅南口", "metres": 330 }, …],
+  "detail": true,
+  "attribution": "© OpenStreetMap contributors. Available under the Open Database License. Data from TomTom. Overture Maps Foundation, overturemaps.org. Junction names © OpenStreetMap contributors, ODbL.",
+  "license": "ODbL-1.0",
+  "dataset": { "name": "routing/jp-drive-latest.json", "version": "2026-12-07" },
+  "cost": { "range_reads": 99, "bytes": 3210000, "rounds": 6 }
+}
+```
+
+The answer is the package's `Route` ([What a route gives](../packages/whereabouts/README.md#what-a-route-gives)),
+with `dataset` and `cost` as every answer here has them in place of its
+`stats`:
+
+- `geometry` is the line, `[lon, lat]` a point: a GeoJSON LineString's
+  `coordinates` as it is. `line` (of a leg, a step or a road) and `at` (of
+  a junction or an instruction) are indices into it.
+- `seconds` is a drive's time by the file's speeds, with no traffic,
+  lights, tolls or time of day (off motorways too: a toll road is weighed
+  in the search, not in the time), and a walk's at 80 m a minute (4.8
+  km/h), the pace of 徒歩○分 in Japan's property listings, with no stops.
+- `legs` has one for each two points in a row, `snapped` the metres from
+  each to the vertex it was snapped to. A car may turn round at a point on
+  the way.
+- `steps` is each edge taken, `roads` the steps run together while the name
+  and route numbers stay the same; a road's `routes` are its numbers (国道
+  is network `JP:national`, a 都道府県道 `JP:prefectural:<code>`).
+- `instructions` are `depart`, `turn`, `keep`, `continue`, `waypoint` and
+  `arrive`, with a `direction` and `angle` for a turn, the road taken from
+  there and the junction there (the package's README, "Turn-by-turn
+  instructions"). Walks get directions and distances, since most paths have
+  no name.
+- `dataset` is the manifest the files were found by and the date of their
+  upload; `cost.range_reads` the reads the Worker made through its chunk
+  cache, `cost.bytes` their bytes, `cost.rounds` the rounds of reads one
+  after another. Neither counts what opening the files read, which an
+  isolate does once. An answer from the answer cache (below) read nothing:
+  its `cost` is all 0, and `searched_cost` is the `cost` of the search
+  that made it.
+
+No route is still an answer, 200, with `found: false`, `reason`, the
+package's `message`, and `leg`, the leg (from `points[leg]` to
+`points[leg + 1]`) without one:
+
+| `reason` | |
+|---|---|
+| `too-far` | A walk's two points are over 100 km apart in a straight line: walks that long are not offered, and the search read nothing |
+| `no-road-near` | No road a car may start at (or path, for a walk) near a point, as at sea or on an island the network does not reach |
+| `not-connected` | The roads do not join the points, as 広島駅 to 高知駅 off motorways, where every road bridge to 四国 is one |
+| `gave-up` | The search read as many cells as it may (3,000 for a drive; 400 for a walk, 1,200 for one with a leg over 20 km), or found no walk near a drive between the points (a leg over 20 km, below) |
+
+```json
+{ "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 100 km in a straight line", "leg": 0,
+  "attribution": "© OpenStreetMap contributors", "license": "ODbL-1.0",
+  "dataset": { "name": "routing/jp-walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "bytes": 0, "rounds": 0 } }
+```
+
+A request that is not a route (no `mode`, fewer than 2 points or more than
+5, a point that is not `lon,lat`, `avoid` on a walk or other than the three
+together) is refused with 400 and `{ "error": "…" }`; a mode whose files are not uploaded answers 503.
+Answers may be kept for 5 minutes (`Cache-Control: public, max-age=300`).
+
+A route found or not is kept whole in the edge cache for a day, under the
+manifest of the mode's files by key and ETag (a walk with a leg over 20 km
+also the drive files' ETag) and the route asked for (the
+mode, the points as numbers, `avoid` and `detail`), and the same GET asked
+again is answered from there without a search: new files are a new
+manifest ETag, and so a new key (an answer is kept only if it was searched
+over the files that ETag names). A request with `Cache-Control: no-cache`
+or `no-store` is searched, and its answer kept; a HEAD is searched.
+`Server-Timing` on an answer from there is `answer;desc="hit"` and the
+Worker's own timings; on a search, the route Worker's timings (as
+`/v1/autocomplete`'s), then `answer;desc="miss"`, then `forward`, the time
+the Worker waited for the route Worker's answer. Before its `total`, the
+route Worker gives each phase of a search: its own (`request`, `manifest`,
+`admit`, `prepare` for the files opened and a hierarchy's core read,
+`route` for the search, `body`, `stringify`), and the search's within
+`route` (`route_ends`, the cells around the points; `route_corridor`, a
+long walk's drive and its corridor's cells looked up (below); `route_climb`;
+`route_search`; `route_unpack`; `route_detail`, the line file;
+`route_join` with `route_instructions`; and within those `route_io` and
+`route_parse`, the waits for the cells' reads and the reading of their
+JSON), each summed over the legs searched at once, so that `route_io` may
+be more than the phase it is in. In a Worker the clock moves only with
+I/O: a phase is the time to the last I/O within it, a phase of CPU alone
+reads 0, and CPU after the last I/O of the request is in no phase and not
+in `total`, but is in `forward` less `total`, with the hop between the two
+Workers.
+
+### Credit
+
+A route is a Produced Work of the routing files, which are under the
+[Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
+(ODbL 4.3). Wherever a route is shown or passed on, show its `attribution`
+as it is, near the map or the directions, where its users see it without a
+click, with a link to <https://www.openstreetmap.org/copyright> where it
+can be a link. Every answer has it, a route found or not:
+
+- drives: "© OpenStreetMap contributors. Available under the Open Database
+  License. Data from TomTom. Overture Maps Foundation, overturemaps.org.
+  Junction names © OpenStreetMap contributors, ODbL.";
+- walks: "© OpenStreetMap contributors".
+
+The files themselves are published under the same license, with the
+scripts that build them, which is what ODbL asks of a database a Produced
+Work is made from in public.
+
+### What a route costs
+
+Each request searches with readers of its own over files the route
+Worker's isolate keeps open, and everything a search reads is freed when it
+ends. Measured over a
+build of 関東 (drive.mokuji 81 MB, its hierarchies over levels 0 and 1)
+and of the 23 wards (walk.mokuji 14 MB), in Node, which runs the same V8
+(the memory is its heap and the typed arrays' buffers, which the cells
+are kept in):
+
+| Route | Rounds | Read | 64 KiB chunks | CPU | Memory while searching |
+|---|---|---|---|---|---|
+| 渋谷駅 → 六本木駅, drive, 3 km | 4 | 4.5 MB | 101 | 0.3 to 0.6 s | 15 to 22 MB |
+| 東京駅 → 横浜駅, drive, 34 km | 6 | 5.8 to 7.0 MB | 129 | 0.5 to 1.1 s | 26 to 27 MB |
+| 東京駅 → 宇都宮駅, drive, 132 km | 7 | 5.5 to 5.9 MB | 146 | 0.6 to 1.3 s | 25 to 27 MB |
+| 日光駅 → 館山駅, drive, 260 km | 7 | 2.7 to 3.7 MB | 100 | 0.4 to 0.6 s | 14 to 17 MB |
+| 日光 → 宇都宮 → 東京 → 館山, 3 legs | 20 | 9 to 15 MB | 148 to 176 | 1.1 to 1.4 s | 29 to 34 MB |
+| 高崎 → 宇都宮 → 水戸 → 東京 → 小田原, 4 legs | 28 | 20.6 MB | not measured | 1.9 s | 39 MB |
+| 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 1.5 MB |
+| 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.18 s | 5 to 6 MB |
+
+A walk's rounds grow with the area its search explores: over Japan's walk
+file, 東京駅 → 橋本駅 (40 km in a straight line, 45 km on foot) takes 340.
+So a leg over 20 km is searched along a drive: a drive off motorways
+between its points is found first (the drive file and its off-motorway
+hierarchy, without the line file), the walk file's cells within 2 km of the
+drive's line are read in one round, and the walk is searched within them.
+It is the shortest walk near that drive, which may be longer than the
+shortest of all; the drive may follow a toll road or 自動車専用道路 where
+it saves much (as `avoid` drives do), which a walk does not take, and the
+walk keeps to the streets beside it. Not found there, the walk is searched within 4 km, then,
+for a leg up to 40 km, as other walks are; a walk reads at most 1,200
+cells in all, and its legs along a drive are searched one at a time. Over
+Japan's files, in Node, from 東京駅:
+
+| To | In a straight line | On foot | Rounds | Cells | CPU | Memory, most |
+|---|---|---|---|---|---|---|
+| 横浜駅 | 27 km | 29.3 km (the same) | 11 (93 before) | 284 | 0.46 s | 93 MB |
+| 八王子駅 | 39 km | 42.3 km (+0.7%) | 11 (206) | 394 | 0.61 s | 84 MB |
+| 橋本駅 | 40 km | 47.4 km (+6%) | 11 (340) | 445 | 0.61 s | 102 MB |
+| 木更津駅 | 36 km | 72.3 km (+0.6%) | 11 (gave up) | 596 | 0.65 s | 110 MB |
+| 小田原駅 | 73 km | 80.6 km (+0.3%) | 12 | 676 | 0.69 s | 112 MB |
+| 宇都宮駅 | 98 km | 104.8 km (+0.5%) | 10 | 707 | 0.72 s | 107 MB |
+
+The percentages are against the search without a corridor, with no limit
+of cells. Memory is heap and buffers before the collector runs: with the
+heap held to 48 MB, 小田原駅 and 宇都宮駅 peaked at 74 MB. The drive's
+hierarchy core (12 MB) is kept as a drive's is. 40 random walks of 20 to
+100 km over 関東 and around were all found within 2 km. In `wrangler dev`
+over the same files the walks above took 0.27 to 0.56 s. An isolate runs
+one walk with a leg over 20 km at a time.
+
+Each chunk is a lookup in the data center's cache; the ones not there are
+read from R2 in runs, a GET each, and cached for every later request
+(internals.md). The same drive again, or a nearby one, makes no R2 read; a
+new isolate opens the drive files from the cache, 20 chunks.
+
+Over Japan's files (drive.mokuji 301 MB, drive-ch2.mokuji 187 MB),
+東京駅 → 横浜駅 with nothing cached, in a new isolate, misses 223 chunks:
+70 opening the files (drive.mokuji's resident set, 3.3 MB, is 50), 47 the
+hierarchy's core, 87 the cells the search reaches, 11 unpacking the path
+and 8 its line. They were 223 R2 GETs, six at a time, and the drive took
+9.6 s in production on 2026-12-03; they are 27. In Node, over the same
+files, with each R2 GET made to take 200 ms and six at once, which gives
+the 9.3 s it took before, it takes 2.6 s; 東京駅 → 大阪駅 13.4 s before and
+4.3 s now. The route Worker keeps the core of the hierarchy it last
+searched, read and parsed (15 MB for drive-ch2, 13 MB for drive-ch2-local,
+in Node), so that a later drive in the isolate neither reads it nor parses
+its 9.5 MB of JSON: the same drive again there took 0.58 s before and
+0.45 s now, most of it the search's CPU. Answers are the same, rounds
+included. Every number is within the Workers Paid limits (30 s of CPU, 1,000
+Cache API calls and 10,000 subrequests a request). A drive across Tokyo
+holds a quarter of an isolate's 128 MB while it searches, and more for a
+moment as it parses what it read: routes run in a Worker of their own, one
+drive at a time in an isolate, beside one hierarchy's core at most.
+
+Long drives over Japan's files, with every chunk cached, took seconds in
+production on 2026-12-03 where the same drive took about a second in
+Node: 房総半島 (139.8811,35.1709) → 岐阜 (136.7567,35.4097), 439 km, 4.8 to 9.4
+s. Its search finds its ends not connected within 3 km and runs again
+with the streets at 9 km and the main roads at 30 km, reading 1,425 of the drive
+file's cells (10.5 MB) and expanding 150,000 states, and it held 145 MB
+in Node (heap and buffers, without the pointer compression the runtime
+has) at its end, near enough an isolate's 128 MB that the runtime most
+likely spent the difference collecting garbage (the 東京駅 → 大阪駅 below,
+which holds half as much, took the same 0.55 s there as in workerd here).
+The search now keeps its states as numbers in typed arrays rather than as
+strings in Maps (`states.ts` in the package), and the route Worker no
+longer keeps the bytes a request has read to the end of it (18 MB for
+that drive). In Node, over the same files, with the hierarchy's core
+read already:
+
+| Route | Before | Now | Memory at the search's end, before → now |
+|---|---|---|---|
+| 房総 → 岐阜, 439 km | 1.6 s | 1.1 to 1.3 s | 145 → 121 MB |
+| 東京駅 → 大阪駅, 494 km | 0.54 to 0.59 s | 0.36 to 0.40 s | 73 → 67 MB |
+| 青森駅 → 鹿児島中央駅, 1,908 km | 0.59 to 0.79 s | 0.52 to 0.76 s | 60 → 47 MB |
+| 大阪駅 → 神戸駅, 33 km | 0.26 to 0.27 s | 0.18 to 0.27 s | 58 → 54 MB |
+| 東京駅 → 横浜駅, 34 km | 0.31 to 0.47 s | 0.22 s | |
+
+and in workerd (`wrangler dev`), the route Worker over the same files,
+asked the same drive again: 1.8 → 1.2 s, 0.60 → 0.47 s, 0.83 → 0.72 s,
+0.30 → 0.27 s, 0.39 → 0.32 s. The answers are the same, byte for byte.
+
 ## `GET /v1/<dataset>`
 
-Each collection `/v1/datasets` lists answers at `/v1/<id>`, by the kind of
+Each collection `/v1/datasets` lists answers at `/v1/<id>` (the routing
+files it lists after them, at `/v1/jp-route`), by the kind of
 question it answers (`kind` in `src/catalog.ts`; a new collection is a new
 entry there):
 
@@ -952,7 +1220,7 @@ there are collections is refused with 400.
 
 ## `GET /v1/datasets`
 
-The collections the API answers from: what each answers, where, from which
+The collections the API answers from, and the routing files (below): what each answers, where, from which
 of this repository's sources and how it is rebuilt, when the build served
 was made, and, for a reader that reads the files itself, its endpoint, its
 manifest and every file the manifest lists, as [`/files`](#get-fileskey)
@@ -1004,15 +1272,29 @@ or census areas, from the build's `sources.lock.json` beside its files
 when neither says.
 
 `id` is `places`, `jp-pois`, `jp-postal`,
-`jp-address` or `jp-reverse`. `role` is what the file is to its manifest: a `segment`, with
+`jp-address` or `jp-reverse`, or `jp-drive` or `jp-walk` (below). `role` is what the file is to its manifest: a `segment`, with
 the `countries` of its region if it has one, or a file listed beside the
 segments, which a collection of the segments does not read: `codes` (with
 its `scheme`, `iata`), the `planet`, a `country` file or a POI `near` file
 (with its `country`), the address `fuzzy` file, `jp-reverse`'s
 `municipalities` file. `tokenizer` is the
-segments'; a listed file says its own in its metadata. The answer is kept
-at the edge under the manifests' ETags and may be kept by a browser for a
-minute.
+segments'; a listed file says its own in its metadata.
+
+The routing files [`/v1/jp-route`](#get-v1jp-routemodepointsavoiddetail)
+reads follow the collections, as `jp-drive` and `jp-walk`, with `endpoint:
+"/v1/jp-route"` and `query.method: "route"` (searched by
+`@reearth/whereabouts/route`). Their `manifest` is the routing manifest the
+route Worker reads (`/files/routing/jp-drive-latest.json`), not mokuji's, so
+they have no `generation`, and `count` and `tokenizer` are `null`. `built`
+is the upload's label. A file's `role` is the `graph` (`drive.mokuji`,
+`walk.mokuji`), its `lines` file, or a drive `hierarchy`. `attribution` and
+`license` are the graph file's own, as every route answer carries them.
+`scripts/download.sh` does not fetch them; the files are read from their
+URLs. A routing upload that cannot be read is left out of the answer, not
+the cause of a 503.
+
+The answer is kept at the edge under the manifests' ETags and may be kept
+by a browser for a minute.
 
 ## `GET /files/<key>`
 

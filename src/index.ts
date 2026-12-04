@@ -23,6 +23,11 @@
 //                             a section of answers each (special uses)
 //   GET /v1/autocomplete      place names, and with types=poi Japan's POIs,
 //                             ranked together, as before /v1/<dataset>
+//   GET /v1/jp-route          a drive or a walk through two points or more,
+//                             over the routing files, which are not a
+//                             collection: answered by the route Worker
+//                             (route-worker.ts), reached by the ROUTE
+//                             service binding
 //   POST /v1/_warm            fills the chunk cache (warm.ts); off by default
 //
 // The reader is the mokuji package (npm, reearth/mokuji's js/), pinned in
@@ -49,9 +54,12 @@ import { cellSize, metres } from "@reearth/whereabouts/geohash";
 import { als, current, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.ts";
 import type { IncomingRequest, Stats } from "./read.ts";
 import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog.ts";
+import { MANIFEST_ETAG, alongDrive, answerEtag, parseRoute, routingManifest } from "./route.ts";
 import type { DatasetDef } from "./catalog.ts";
 import { attribution, attributionFile } from "./attribution.ts";
 import { jpAddress, jpPostal, jpReverse } from "./jp.ts";
+import { CORS, json } from "./http.ts";
+import type { Json } from "./http.ts";
 import { warm } from "./warm.ts";
 
 // Long enough for any name worth completing; longer is not a prefix anyone typed.
@@ -75,27 +83,16 @@ const ANSWER_TTL_S = 7 * 86400;
 // manifest changes.
 const CLIENT_MAX_AGE_S = 300;
 const ANSWER_ORIGIN = "https://whereabouts.reearth.land/__answer/";
+// How long the edge keeps a route's answer (forwardRoute): its key names the
+// routing manifest's ETag, as an autocomplete answer's does, but a change to
+// the search is not in it, so a deploy that changes answers leaves the old
+// ones served for this long at most.
+const ROUTE_ANSWER_TTL_S = 86400;
 // How long a reader of /files may keep a file's bytes without asking again.
 const FILES_MAX_AGE_S = 300;
 
-export const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Range",
-  "Access-Control-Expose-Headers": "Content-Range, Content-Length, Server-Timing, ETag",
-  "Access-Control-Max-Age": "86400",
-};
-
-function json(body: unknown, status: number, extra: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, "Content-Type": "application/json; charset=utf-8", ...extra },
-  });
-}
-
-/** A JSON answer with the headers every answer of the API has; the handlers
- * in other files are given it. */
-export type Json = typeof json;
+export { CORS };
+export type { Json };
 
 /** What to complete: place names or POIs (parseAutocomplete). */
 export type Type = "place" | "poi";
@@ -199,6 +196,7 @@ async function files(request: Request, env: Env, key: string): Promise<Response>
     const t0 = Date.now();
     const obj = await env.reearth_places.get(key);
     stats.r2ms += Date.now() - t0;
+    stats.r2reads += 1;
     if (!obj) throw new Error(`${key} disappeared from the bucket`);
     return new Response(obj.body, {
       headers: { ...common, "Content-Length": String(meta.size), "Server-Timing": serverTiming(stats) },
@@ -589,9 +587,117 @@ async function route(request: IncomingRequest, env: Env): Promise<Response> {
   const credit = /^\/attribution\/([a-z0-9-]+)\.txt$/.exec(url.pathname);
   if (credit) return attributionFile(request, env, credit[1]);
   if (url.pathname === "/v1/search") return search(request, url, env);
+  if (url.pathname === "/v1/jp-route") return forwardRoute(request, env);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
   return json({ error: "not found" }, 404);
+}
+
+/**
+ * GET /v1/jp-route, answered by the route Worker (route-worker.ts) through the
+ * ROUTE service binding: a search holds tens of MB while it runs, and an
+ * isolate that goes over its 128 MB takes every request in it down, so
+ * routes are searched in isolates of their own. Its answer is passed on as
+ * it is, with how long it took (Server-Timing `forward`); a route Worker
+ * that is not there, or fails, is a 503 here.
+ *
+ * A 200 is kept in the answer cache, under the manifest of the mode's files
+ * and its ETag and the route asked for (routeAnswerKey), and the same GET
+ * again is answered from there without the route Worker: the landing page's
+ * example routes, and a route a page asks for again, are not searched again.
+ * Its `cost` is then 0 (nothing read), and Server-Timing says `answer;desc="hit"`.
+ * It is kept only if the route Worker read the manifest at the ETag the key
+ * names: each Worker's isolate keeps its own copy, re-checked a minute
+ * after it was read, so for a while after an upload the two can differ. A
+ * request with `Cache-Control: no-cache` is searched, and its answer kept.
+ */
+async function forwardRoute(request: Request, env: Env): Promise<Response> {
+  if (!env.ROUTE) return json({ error: "no route service configured" }, 503);
+  const stats = current().stats;
+  const failed = () => json({ error: "route search failed; try again" }, 503, { "Retry-After": "1" });
+  const kept = request.method === "GET" ? await routeAnswerKey(new URL(request.url), env) : null;
+  if (kept && !bypass(request)) {
+    const hit = await fromRouteCache(kept.key, stats);
+    if (hit) return hit;
+  }
+  try {
+    const t0 = Date.now();
+    const res = await env.ROUTE.fetch(request);
+    // The route Worker answers every error itself, with CORS headers; a 5xx
+    // without them is the runtime's (an isolate killed, say), not an answer.
+    if (res.status >= 500 && !res.headers.has("Access-Control-Allow-Origin")) {
+      console.error("route Worker failed", res.status, await res.text());
+      return failed();
+    }
+    // Its Server-Timing, and the time from here: the service binding's hop
+    // and the route Worker's whole answer, as this Worker waited for it.
+    const headers = new Headers(res.headers);
+    const searchedAt = headers.get(MANIFEST_ETAG);
+    headers.delete(MANIFEST_ETAG);
+    const forward = `forward;dur=${Date.now() - t0}`;
+    headers.set("Server-Timing", [headers.get("Server-Timing"), ...(kept ? [`answer;desc="miss"`] : []), forward].filter(Boolean).join(", "));
+    if (kept && res.status === 200 && searchedAt === kept.etag && res.body) {
+      const [mine, copy] = res.body.tee();
+      keep(caches.default.put(kept.key, new Response(copy, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `public, max-age=${ROUTE_ANSWER_TTL_S}` } })));
+      return new Response(mine, { status: res.status, headers });
+    }
+    return new Response(res.body, { status: res.status, headers });
+  } catch (e) {
+    console.error("route Worker failed", e);
+    return failed();
+  }
+}
+
+/** A route's answer from the answer cache, with its cost 0 and the cost of
+ * the search that made it as `searched_cost`; null if there is none, or it
+ * cannot be read (and the route is searched). */
+async function fromRouteCache(key: string, stats: Stats): Promise<Response | null> {
+  try {
+    const cached = await caches.default.match(key);
+    if (!cached) return null;
+    // What forwardRoute put there: the route Worker's answer, whose cost is
+    // what that search read; this one read nothing. The landing page shows
+    // the search's (site/app.js, routeCost).
+    const body = await cached.json<{ cost?: Record<string, number>; searched_cost?: Record<string, number> }>();
+    if (body.cost) {
+      body.searched_cost = body.cost;
+      body.cost = { range_reads: 0, bytes: 0, rounds: 0 };
+    }
+    stats.answer = "hit";
+    return json(body, 200, { "Cache-Control": `public, max-age=${CLIENT_MAX_AGE_S}`, "Server-Timing": serverTiming(stats) });
+  } catch (e) {
+    console.error("a kept route could not be read", e);
+    return null;
+  }
+}
+
+/** Where the answer cache keeps a route, and the manifest ETag it is kept
+ * under: the manifest of the mode's files by key and ETag, then the route
+ * asked for, as parseRoute reads it (so that 139.60 and 139.6 are one
+ * point). Null for a request the route Worker refuses (parseRoute's errors,
+ * or no manifest of the mode to read), which it answers itself. */
+async function routeAnswerKey(url: URL, env: Env): Promise<{ key: string; etag: string } | null> {
+  const input = parseRoute(url.searchParams);
+  if ("error" in input) return null;
+  const key = input.mode === "drive" ? env.ROUTE_DRIVE_MANIFEST : env.ROUTE_WALK_MANIFEST;
+  if (!key) return null;
+  const manifest = await loadManifest(env, key, routingManifest(input.mode)).catch(() => null);
+  if (!manifest) return null;
+  // A walk along a drive is kept under the drive manifest's ETag as well.
+  let driveEtag: string | null = null;
+  if (alongDrive(input) && env.ROUTE_DRIVE_MANIFEST) {
+    const drive = await loadManifest(env, env.ROUTE_DRIVE_MANIFEST, routingManifest("drive")).catch(() => null);
+    if (!drive) return null;
+    driveEtag = drive.etag;
+  }
+  const etag = answerEtag(input, manifest.etag, driveEtag);
+  const params = new URLSearchParams({
+    mode: input.mode,
+    points: input.points.map((p) => p.join(",")).join(";"),
+    avoid: input.avoid.join(","),
+    detail: input.detail ? "1" : "0",
+  });
+  return { key: `${ANSWER_ORIGIN}route/${encodeURIComponent(key)}/${encodeURIComponent(etag)}?${params}`, etag };
 }
 
 /** The places and POI collections, by id: what types= names in

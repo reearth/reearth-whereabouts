@@ -22,11 +22,34 @@ explain; this page links there.
 ## Rules
 
 - **The search is real.** The box asks `/v1/search` (and `/v1/jp-pois?near=`,
-  below), a click on the map asks
+  below), a route asks `/v1/jp-route`, a click on the map among places asks
   `/v1/jp-reverse`, and the datasets and sources are read from
   `/v1/datasets`, so the page lists what is served. Nothing is a recording.
 - **One click to try, under the box** (`EXAMPLES`, as on Mokuji's page): one
-  query of each kind of answer, the page's language first.
+  query of each kind of answer, the page's language first; in routes,
+  `ROUTE_EXAMPLES`, a drive and a walk.
+- **Places or routes, by a switch over the box** (場所 / 経路), the one row
+  routes add to the hero; no sentence explains them. In routes the box is
+  two, 出発 and 到着, each suggesting places as the box finds them
+  (`/v1/search`, those in Japan with a point), with 車 / 徒歩 and, for
+  drives, 高速・有料道路をなるべく使わない (Avoid motorways and tolls;
+  `avoid=motorways,motorroads,tolls`) on a row of their own under the
+  switch, the checkbox's room kept for a walk, so that nothing moves
+  between 車 and 徒歩. A route is asked once both ends
+  are chosen, and again when an option changes. Both ends are dots on
+  the map as soon as they are chosen, before the route is found. In routes a click on the
+  map places the start, then the end, the field showing the point as
+  lat, lon (as on Mokuji's page), and a click with both placed starts
+  again; in places it shows its 町丁目. A line under the map says which.
+- **A route is drawn along its roads** in the accent, its ends dots as a
+  search's look, drawn with the line (a circle layer, not markers), each joined to the road the route starts or ends on by a
+  dashed line, the map moved to show it; a road hovered says its name.
+  Under the box: its time and distance (a walk's at 80 m a minute), the
+  roads it takes (each once, the short and the nameless left out, two lines
+  at most), and its directions folded, closed until opened, every step shown when open. No route is said
+  plainly in that place, why (`NO_ROUTE`), and nowhere else.
+- **What a route read is shown, small,** under its credit (`cost`: bytes
+  and rounds of reads), for those who would read the files themselves.
 - **A place says where it is:** in Japan its prefecture and municipality, from
   `/v1/jp-reverse` (富士山 in 富士宮市, not the hills of the name), elsewhere
   its continent, from the file it was found in; places' answers name no
@@ -51,7 +74,9 @@ explain; this page links there.
   result of that name, a POI kept over a place; a POI that is a natural
   feature is labelled 自然, not 施設.
 - **Credits go with what is shown:** under the results, those of the
-  datasets the results came from.
+  datasets the results came from; under a route, its answer's
+  `attribution` as it is, OpenStreetMap linked to its copyright page and
+  ODbL to its terms, without a click (ODbL's Produced Work).
 - **The three ways are the same size** and none is set apart.
 - **One accent.** Green (`--pin`) marks what was found, the current link and
   what can be tried. Nothing else.
@@ -65,6 +90,12 @@ explain; this page links there.
 - **Licenses are shown by name, linked to their terms,** and what to credit
   is on `/attribution` (src/attribution.ts), which the table's note links to:
   no one is sent to the JSON for it.
+- **Who runs it, and that nothing is guaranteed, is said once, small, in the
+  footer** (`notice`): after reearth-papers' operating policy, and as
+  README.md, docs/api.md and docs/openapi.json (`info.description`) say it;
+  change the four together. On a
+  phone it is two lines until 詳しく opens it, rather than taking the
+  screen. The OpenAPI definition (`/openapi.json`) is in the docs, not here.
 - **The headline is provisional.**
 - **Light and dark, phone and desktop,** each checked by looking before a
   change is called done. No horizontal scroll at 390px.
@@ -77,7 +108,11 @@ reearth-terrain, reearth-buildings and reearth-papers (`public/`). Change all
 four together.
 
 `app.js` names the datasets by their catalog ids (`TRY`, `KIND`) and reads the fields of `/v1/search`'s answers; if
-`src/catalog.ts` or the answers change, change this too.
+`src/catalog.ts` or the answers change, change this too. It reads
+`/v1/jp-route`'s fields too (`found`, `seconds`, `metres`, `geometry`,
+`roads`, `instructions`, `reason`, `attribution`, `license`, `cost`;
+src/route.ts, docs/api.md), and tells the routing files' rows by a manifest
+that `download.sh` does not fetch (`FETCHED`, as its `known`).
 Near the map it names `/v1/search`'s datasets itself, and tells a postal
 code as `src/index.ts` does (`SEARCH_DEFAULT`, `digits`); change them
 together.

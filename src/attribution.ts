@@ -6,6 +6,11 @@
 // the files' own (SPEC.md §6), the licenses' names and terms src/licenses.ts.
 // It uses the landing page's stylesheet and the shared nav bar (site/).
 //
+// The routing files /v1/jp-route reads (jp-drive, jp-walk) are in the
+// catalog too, after the collections, credited as their graph files are, as
+// every answer of /v1/jp-route is; what a route shown has to credit, which
+// differs, is said once before them (routingAbout).
+//
 // GET /attribution/<id>.txt is a dataset's credits as text, to keep with a
 // copy of its files: scripts/download.sh saves it as ATTRIBUTION.txt.
 
@@ -28,6 +33,7 @@ interface Words {
   credits: string;
   json: string;
   about: "about" | "about_ja";
+  routingAbout: string;
 }
 
 const ESCAPED: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -45,6 +51,7 @@ const TEXT: Record<Lang, Words> = {
     credits: "Credits",
     json: `The same, for a program: <a href="/v1/datasets"><code>/v1/datasets</code></a> (<code>attribution</code>, <code>licenses</code>).`,
     about: "about",
+    routingAbout: `Walking and driving routes in Japan (<code>/v1/jp-route</code>) are made from OpenStreetMap and Overture Maps, under the Open Database License. A route is a Produced Work of that database: wherever one is shown, show its credit (the answer's <code>attribution</code>) where its users see it, near the map or the directions, without a click, with a link to <a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a>. A link to this page alone is not enough for routes.`,
   },
   ja: {
     title: "出典 — Re:Earth Whereabouts",
@@ -57,13 +64,13 @@ const TEXT: Record<Lang, Words> = {
     credits: "出典",
     json: `プログラムから読むなら同じものが <a href="/v1/datasets"><code>/v1/datasets</code></a> にあります（<code>attribution</code>、<code>licenses</code>）。`,
     about: "about_ja",
+    routingAbout: `日本の徒歩と車の経路（<code>/v1/jp-route</code>）は、OpenStreetMap と Overture Maps から Open Database License のもとで作っています。経路はそのデータベースの「生成物」（Produced Work）にあたります。経路を表示するときは、その出典（答えの <code>attribution</code>）を、地図や道順の近くの、クリックしなくても見える場所に表示し、<a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a> へのリンクを付けてください。経路については、このページへのリンクだけでは足りません。`,
   },
 };
 
 export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
   const t = TEXT[lang];
-  const sections = datasets
-    .map((d) => {
+  const section = (d: DatasetEntry) => {
       const licenses = d.licenses
         .map((l) => (l.url ? `<a href="${esc(l.url)}">${esc(lang === "ja" ? l.name_ja : l.name)}</a>` : esc(l.id)))
         .join(lang === "ja" ? "、" : ", ");
@@ -77,8 +84,14 @@ export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
         <ul class="sources">${credits}</ul>
         <p class="text"><a href="/attribution/${esc(d.id)}.txt" download="ATTRIBUTION-${esc(d.id)}.txt">${esc(t.text)}（${esc(d.id)}.txt）</a><span>${esc(t.textNote)}</span></p>
       </section>`;
-    })
-    .join("\n");
+  };
+  // The routing files after the collections, with what a route shown credits.
+  const isRouting = (d: DatasetEntry) => d.endpoint === "/v1/jp-route";
+  const routing = datasets.filter(isRouting);
+  const sections = [
+    ...datasets.filter((d) => !isRouting(d)).map(section),
+    ...(routing.length ? [`<p class="section-lede routing" id="route">${t.routingAbout}</p>`, ...routing.map(section)] : []),
+  ].join("\n");
   return `<!doctype html>
 <html lang="${lang}" data-lang="${lang}">
 <head>

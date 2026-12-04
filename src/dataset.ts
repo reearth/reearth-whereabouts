@@ -15,9 +15,9 @@
 // cache.
 
 import { MokujiCollection, MokujiIndex } from "mokuji";
-import type { Manifest } from "mokuji";
+import type { Manifest, OpenOptions } from "mokuji";
 import { current, forgetHeads, head, keep, readRange, remember } from "./read.ts";
-import type { FileMeta, Remembered } from "./read.ts";
+import type { BucketEnv, FileMeta, Remembered } from "./read.ts";
 import { segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
 import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/whereabouts/complete";
 import { credits, nearFile as nearFileOf, poiCredits } from "@reearth/whereabouts/open";
@@ -77,9 +77,9 @@ export interface ManifestDataset extends ServedDataset {
 }
 
 /** A manifest as this isolate holds it (loadManifest). */
-export interface ManifestEntry {
+export interface ManifestEntry<M = WhereaboutsManifest> {
   etag: string;
-  manifest: WhereaboutsManifest;
+  manifest: M;
   checked: number;
   refreshing?: boolean;
 }
@@ -100,10 +100,11 @@ const MANIFEST_TTL_MS = 60_000;
 
 // `${key}@${etag}` -> Promise<MokujiIndex>
 const indexes = new Map<string, Remembered<MokujiIndex>>();
-// manifest key -> { etag, manifest, checked, refreshing }
-const manifests = new Map<string, ManifestEntry>();
+// manifest key -> { etag, manifest, checked, refreshing }; a key is read
+// with one check (loadManifest), so its entry holds what that check gives.
+const manifests = new Map<string, ManifestEntry<unknown>>();
 // manifest key -> Promise<entry>, while an isolate that has none fetches it
-const firstLoads = new Map<string, Remembered<ManifestEntry>>();
+const firstLoads = new Map<string, Remembered<ManifestEntry<unknown>>>();
 // `${manifest key}@${etag}|${segment paths}` -> Promise<dataset>
 const datasets = new Map<string, Remembered<ManifestDataset>>();
 
@@ -127,9 +128,10 @@ export class DatasetError extends Error {
  * chunks are the content's, else the object's size and ETag from a head (a
  * file= measurement, an older manifest). */
 async function openIndex(
-  env: Env,
+  env: BucketEnv,
   key: string,
   entry: { content_hash?: unknown; length?: unknown } | null = null,
+  options: OpenOptions = {},
 ): Promise<{ index: MokujiIndex; meta: FileMeta } | null> {
   const hash = entry?.content_hash;
   const length = entry?.length;
@@ -139,7 +141,7 @@ async function openIndex(
   const index = await remember(indexes, `${key}@${meta.etag}`, () =>
     MokujiIndex.open({
       read: (offset, length) => readRange(env, key, meta, offset, offset + length - 1),
-    })
+    }, options)
   );
   return { index, meta };
 }
@@ -151,14 +153,24 @@ async function openIndex(
  * takes it from the edge cache, where it is kept for MANIFEST_TTL_MS, and
  * reads R2 only when that has none either. A rewritten manifest is therefore
  * served within twice MANIFEST_TTL_MS, and one request later than that.
+ *
+ * `check` says whether the JSON is a manifest of the kind asked for, and
+ * throws a DatasetError if not: by default a mokuji collection's
+ * (MANIFEST.md), as the collections are; the routing files' are their own
+ * (src/route.ts). An isolate holding a key's manifest does not check it
+ * again: a key is read with one check.
  */
-export async function loadManifest(env: Env, key: string): Promise<ManifestEntry> {
-  const known = manifests.get(key);
+export async function loadManifest<M = WhereaboutsManifest>(
+  env: BucketEnv,
+  key: string,
+  check: (value: unknown, key: string) => M = collectionManifest as (value: unknown, key: string) => M,
+): Promise<ManifestEntry<M>> {
+  const known = manifests.get(key) as ManifestEntry<M> | undefined;
   if (known) {
     if (Date.now() - known.checked >= MANIFEST_TTL_MS && !known.refreshing) {
       known.refreshing = true;
       keep(
-        fetchManifest(env, key, known)
+        fetchManifest(env, key, known, check)
           .catch((e) => console.error("manifest re-check failed", e))
           .finally(() => {
             known.refreshing = false;
@@ -167,23 +179,41 @@ export async function loadManifest(env: Env, key: string): Promise<ManifestEntry
     }
     return known;
   }
-  return remember(firstLoads, key, async () => {
+  const loaded = remember(firstLoads, key, async (): Promise<ManifestEntry<unknown>> => {
     const cached = await caches.default.match(manifestCacheKey(key));
     if (cached) {
       // What fetchManifest put there: a manifest it checked, and its ETag.
-      const entry: ManifestEntry = { etag: cached.headers.get("X-Etag") ?? "", manifest: await cached.json<WhereaboutsManifest>(), checked: Date.now() };
+      // Checked again, as the key may have been put there under another check.
+      const entry: ManifestEntry<M> = { etag: cached.headers.get("X-Etag") ?? "", manifest: check(await cached.json(), key), checked: Date.now() };
       manifests.set(key, entry);
       return entry;
     }
-    return fetchManifest(env, key, null);
+    return fetchManifest(env, key, null, check);
   }).finally(() => firstLoads.delete(key));
+  return loaded as Promise<ManifestEntry<M>>;
 }
 
 const manifestCacheKey = (key: string) => `https://whereabouts.reearth.land/__manifest/${encodeURIComponent(key)}`;
 
+/** A mokuji collection's manifest (MANIFEST.md), of a version this reader
+ * implements, listing its segments; loadManifest's default check. */
+function collectionManifest(manifest: unknown, key: string): WhereaboutsManifest {
+  const version = isRecord(manifest) ? manifest.mokuji_manifest : undefined;
+  if (String(version ?? "").split(".")[0] !== "0") {
+    throw new DatasetError(503, `manifest version ${version} is not one this reader implements`);
+  }
+  if (!isManifest(manifest)) throw new DatasetError(503, `manifest ${key} lists no segments`);
+  return manifest;
+}
+
 /** The manifest from R2, conditionally on its ETag when one is `known`, kept
  * in isolate memory and in the edge cache when it is new. */
-async function fetchManifest(env: Env, key: string, known: ManifestEntry | null): Promise<ManifestEntry> {
+async function fetchManifest<M>(
+  env: BucketEnv,
+  key: string,
+  known: ManifestEntry<M> | null,
+  check: (value: unknown, key: string) => M,
+): Promise<ManifestEntry<M>> {
   const stats = current().stats;
   const t0 = Date.now();
   const obj = await env.reearth_places.get(key, known ? { onlyIf: { etagDoesNotMatch: known.etag } } : undefined);
@@ -197,13 +227,8 @@ async function fetchManifest(env: Env, key: string, known: ManifestEntry | null)
     return known;
   }
   const text = await obj.text();
-  const manifest: unknown = JSON.parse(text);
-  const version = isRecord(manifest) ? manifest.mokuji_manifest : undefined;
-  if (String(version ?? "").split(".")[0] !== "0") {
-    throw new DatasetError(503, `manifest version ${version} is not one this reader implements`);
-  }
-  if (!isManifest(manifest)) throw new DatasetError(503, `manifest ${key} lists no segments`);
-  const entry: ManifestEntry = { etag: obj.etag, manifest, checked: Date.now() };
+  const manifest = check(JSON.parse(text), key);
+  const entry: ManifestEntry<M> = { etag: obj.etag, manifest, checked: Date.now() };
   manifests.set(key, entry);
   keep(
     caches.default.put(
@@ -348,10 +373,10 @@ async function openSolo(
 
 /** A file a manifest lists beside its segments, by its entry ({ path,
  * length }), as a MokujiIndex: checked as a segment is, and opened once per
- * isolate. */
-export async function openListed(env: Env, manifestKey: string, entry: ListedFile): Promise<MokujiIndex> {
+ * isolate, with `options` the first time. */
+export async function openListed(env: BucketEnv, manifestKey: string, entry: ListedFile, options: OpenOptions = {}): Promise<MokujiIndex> {
   const key = resolveKey(manifestKey, entry.path);
-  const found = await openIndex(env, key, entry);
+  const found = await openIndex(env, key, entry, options);
   if (!found) throw new DatasetError(503, `${key} is not in the bucket`);
   if (found.meta.size !== entry.length) {
     throw new DatasetError(503, `${key} is ${found.meta.size} bytes, not the ${entry.length} the manifest says`);

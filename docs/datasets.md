@@ -56,6 +56,10 @@ sources/
   jp-ksj-n02/            国土数値情報's railway stations, their ridership and
                          municipalities, plus DATASET-*.pdf, the pages that
                          state the licenses
+  overture-transportation/, osm-japan/
+                         road and path networks for the routing files: no
+                         normalize.py or sample, since the routing build
+                         reads them whole
 indexes/
   places-world.json      which sources, tokenizer, shard rule, license family
   pois-jp.json           the POI index of Japan
@@ -64,7 +68,11 @@ pipeline/
   pois.py                the same for a POI index, with its own prior
   policy.py              which names are indexed, and the ranking prior
   shard.py               the continent rule
-  mokuji.py, tools.json  the mokuji CLI, built at a pinned commit
+  mokuji.py, tools.json  the mokuji CLI, a pinned release
+  routing.py, routing.json  the routing files' license check, gate and
+                         metadata, around the build scripts beside it
+  drive-route/, walk-route/  the routing files' build scripts, each with a
+                         README on how its file is made
 schema/
   source.schema.json
   index.schema.json
@@ -111,7 +119,9 @@ rest reads with the standard library.
   `LicenseRef-JP-GSToU-2.0`. `attribution` is the exact string that indexes
   built from this source carry in their mokuji metadata (SPEC §6), and
   therefore what the API returns.
-- `kind` is one or more of `place`, `poi`, `address`, `postal`, `boundary`.
+- `kind` is one or more of `place`, `poi`, `address`, `postal`, `boundary`,
+  `names`, or `network` for roads and paths that the routing files are made
+  of (operations.md, "Routing files").
 - `coverage` is `world` or a list of ISO 3166-1 alpha-2 codes. It feeds the
   published coverage table.
 - `fetch` lists every file a build reads, including the small ones: GeoNames'
@@ -353,9 +363,10 @@ python3 pipeline/build.py indexes/places-world.json --out build/v1
 
 `pipeline/build.py` does, in order:
 
-1. Checks the license family, and builds the mokuji CLI at the commit
-   `pipeline/tools.json` pins (a `git archive` of a local clone, or a clone
-   from GitHub).
+1. Checks the license family, and gets the mokuji CLI at the release
+   `pipeline/tools.json` pins: the release's binary, checked against its
+   hash, or where there is none for the platform, a build of the release's
+   commit (a `git archive` of a local clone, or a clone from GitHub).
 2. Reads every record, keeps the categories asked for, and writes one corpus
    line per record into its shard: the continent of its country by
    `countryInfo.txt`. A record with no country is in no shard. With
@@ -1521,7 +1532,7 @@ counted:
   "index": "places-world",
   "built_at": "2026-10-01T00:40:00Z",
   "pipeline": { "commit": "…", "dirty": true },
-  "mokuji": { "repo": "https://github.com/reearth/mokuji", "commit": "6dfeed4…" },
+  "mokuji": { "repo": "https://github.com/reearth/mokuji", "version": "0.4.0", "commit": "b2101be…" },
   "files": [
     {
       "source": "geonames",
@@ -1592,8 +1603,10 @@ commercial or not, with a credit line as the only obligation.
 - **Japan Post's postal code data** claims no copyright and may be freely
   distributed, in no license's words: `LicenseRef-JP-JapanPost-ZipCode`
   ([jp-postal](../sources/jp-postal/README.md#license)).
-- **ODbL** (OpenStreetMap, Overture Divisions) is accepted because it is kept
-  in separate index files. Our reading of ODbL is that search results shown in
+- **ODbL** (OpenStreetMap, Overture Divisions and Transportation) is accepted
+  because it is kept in separate index files. The routing files are the
+  first: `pipeline/routing.json` puts them in the `odbl` family, and
+  `scripts/validate.py` checks their sources as it checks an index's. Our reading of ODbL is that search results shown in
   an application are a Produced Work, which needs a credit line only, while the
   index files themselves are a derivative database and are published under
   ODbL. Keeping ODbL data out of the `permissive` files means that a user who
@@ -1609,6 +1622,8 @@ commercial or not, with a credit line as the only obligation.
 | `jp-abr` | アドレス・ベース・レジストリ | served as `jp-address-v2`, built in mokuji `demo/addresses` and `demo/fuzzy` from the town master of 2026-11-15; no source folder yet |
 | `jp-postal` | 日本郵便 KEN_ALL | served as `jp-postal-v1`, built in mokuji `demo/postal` from the table of 2026-10-30; no source folder yet |
 | `jp-ksj-n02` | 国土数値情報 鉄道データ, 駅別乗降客数データ and 行政区域データ: 9,046 stations, with their lines, ridership and municipality | in `sources/jp-ksj-n02`; pois-v6 built from N02-25 (2025年度), S12-25 and N03-2026 |
+| `overture-transportation` | Overture Maps Transportation, Japan's roads (ODbL) | in `sources/overture-transportation`; the drive files, uploaded under `routing/` and read by `/v1/jp-route` (operations.md, "Routing files") |
+| `osm-japan` | Geofabrik's OSM extract of Japan (ODbL) | in `sources/osm-japan`; the walk files, and the drive files' junction names and which roads are toll roads or 自動車専用道路, uploaded under `routing/` and read by `/v1/jp-route` |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
 | `wikidata` | multilingual names, sitelinks | measured coverage only (concept memo, Wikidata でどこまで埋まるか) |
 

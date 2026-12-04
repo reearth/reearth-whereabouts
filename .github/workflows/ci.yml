@@ -43,13 +43,23 @@ jobs:
       # with a class.
       - run: node scripts/check-operations.ts
 
+      # test/fixtures are what test/fixtures/build.sh makes with the mokuji
+      # CLI pipeline/tools.json pins (its release binary, downloaded and
+      # checked by pipeline/mokuji.py), byte for byte.
+      - name: Fixtures
+        run: |
+          set -eu
+          (cd test/fixtures && sh build.sh > /dev/null)
+          git diff --exit-code --stat test/fixtures
+
       # The Worker in the Workers runtime, against test/fixtures.
       - run: pnpm test
 
       # Each guard in scripts/mutants/mutants.tsv, removed, fails its test.
       - run: sh scripts/mutants/run.sh
 
-      # Validates wrangler.jsonc and bundles the Worker. A dummy token keeps
+      # Validates wrangler.jsonc and route/wrangler.jsonc and bundles both
+      # Workers (package.json `deploy:dry-run`). A dummy token keeps
       # the CLI from failing authentication on pull requests.
       - name: Wrangler dry-run
         run: pnpm run deploy:dry-run

@@ -1,8 +1,8 @@
 # How the Worker works
 
 How the Worker reads the files and caches what it reads, what a query costs
-in time, what is recorded of queries, how the edge is warmed, and what is
-next. The endpoints are in [api.md](api.md).
+in time, what is recorded of queries, how the edge is warmed, how routes are
+made faster, and what is next. The endpoints are in [api.md](api.md).
 
 ## How it reads
 
@@ -15,7 +15,14 @@ under its key is read under its new hash once the new manifest is (below);
 read from R2 whose object is not the size the file was opened at fails the
 request and is not cached: the file was replaced after its manifest was
 read. A replacement of the same size is not caught. Reads of one request that land in
-a chunk already being fetched share that fetch. What an isolate keeps
+a chunk already being fetched share that fetch. The chunks the reads of a
+request ask for in one turn of the event loop are gathered by object, and
+the ones not in the cache are read from R2 in runs, a range GET each, of
+up to 64 chunks and across up to 8 that no read asked for (kept for the
+request, not cached), then cut into chunks and cached each under its own
+key: a Worker has six connections waiting at once, and the rest queue
+behind them. A cold drive across Japan's routing files misses 223 chunks,
+which were 223 GETs and are 27 (api.md, "What a route costs"). What an isolate keeps
 (opened files, sizes and ETags, the manifest) is shared between requests
 once it has settled, and not before: the runtime settles a promise only in
 the request that made it, and drops it if that request ends first, as one
@@ -151,6 +158,89 @@ read is at least one Cache API lookup, and every chunk missed is an R2 read
 and a cache write, all of which count as subrequests; the default budget of
 100 blocks keeps one call to a few hundred.
 
+## Routes
+
+`/v1/jp-route` is CPU-bound once its chunks are cached: the search and
+the parsing of the cells it reads take most of a route's time. What a
+route reads and holds is in api.md ("What a route costs"); this section
+is how to find where its time goes, what has been done, and what is left.
+
+**Measuring in production.** Ask with `Cache-Control: no-cache`, which
+skips the answer cache (and keeps the new answer), and ask each route
+twice: the first may open the files in a new isolate or miss chunks.
+Server-Timing says where the time went, phase by phase (api.md,
+`/v1/jp-route`): `forward` is what the Worker waited for the route Worker,
+`total` the route Worker's own, and `r2`, `open` and `chunk_miss` what a
+cold request spent reading. The clock moves only with I/O, so the CPU
+after the last I/O is in `forward` less `total`. `wrangler tail
+--format json` of `whereabouts-jp-route` gives each request's `cpuTime`
+and `wallTime`; it also shows the URL, and so the points asked for, which
+the Worker's own logs leave out (`route/wrangler.jsonc`), so it is for
+the developer's own requests.
+
+**Measuring locally.** Node runs the same V8 over the same files,
+downloaded from R2 and opened as Blobs (`driveOver` and `walkOver`, as
+`src/route.ts` does, or `DriveCH.open` and `WalkGraph.open`; see
+`pipeline/drive-route/cli-ch.ts`), and `--cpu-prof` says which functions
+the time goes to. Production took 4 to 5 times Node's CPU for the same
+warm route, so a change is measured in Node and checked in production.
+Answers are compared byte for byte before and after, over drives and walks
+short and long, with points on the way and with `avoid`.
+
+**What has been done:**
+
+| Change | What it gave |
+|---|---|
+| Chunks not cached read from R2 in runs, a GET each (d8cb747) | A cold 東京駅 → 横浜駅 makes 27 GETs, not 223: 9.6 s in production before, 2.6 s after in Node with each GET made to take 200 ms |
+| The core of the hierarchy last searched kept in the isolate (d8cb747) | A later drive over that hierarchy neither reads nor parses its 9.5 MB of JSON |
+| The search's states in typed arrays; read bytes freed (435348a) | The 439 km drive 房総半島 → 岐阜 holds 121 MB, not 145 MB |
+| Whole answers in the edge cache for a day (435348a) | A route asked again: 0.12 s |
+| Phases in Server-Timing; less work per state (dbbec9a) | 3 to 5% |
+| A key looked up once a state, in typed arrays (`KeyMap`, `SlotHeap`; ad68beb) | 1.6 times in Node |
+
+In production, asked twice with `no-cache` before and after ad68beb (2026-12-04),
+`forward`:
+
+| Drive | Before | After |
+|---|---|---|
+| 139.7000,35.6600 → 139.7360,35.6690 (渋谷, 3.4 km) | 1.15 to 1.24 s | 0.55 to 0.87 s |
+| 135.4959,34.7025 → 135.5260,34.6840 (大阪, 3.4 km) | 2.1 to 2.4 s | 0.88 to 1.08 s |
+| 139.8811,35.1709 → 136.76,35.40 (房総半島 → 岐阜, 439 km) | 3.9 s | 3.0 s |
+
+Tried and not taken: the search and the cell decoding in Rust compiled to
+WASM. The search was 1.3 to 1.8 times
+faster, decoding no faster than `JSON.parse`, and WASM's memory grew to
+70 MB, which it never gives back.
+
+**What is left.** For speed, by what each would give:
+
+1. **Numbering a cell's vertices when it is read.** The search turns each
+   vertex's key into a slot as it goes, and that is most of what ad68beb
+   did not take away: a search over a graph numbered beforehand ran 3 to 5
+   times faster. A large change to `drive.ts`, `drive-ch.ts` and `walk.ts`.
+2. **Cells in a binary format.** Decoding binary cells took a 25th of the
+   time of parsing their JSON, in Node. It changes the drive and walk files
+   and their builds, and is best done together with 1.
+3. **A narrower retry.** A drive whose ends are not connected within 3 km
+   (streets and main roads alike) is searched again with the streets at
+   9 km and the main roads at 30 km, from either end (`drive-ch.ts`), as
+   the 439 km drive is. Widening only the end that needs it would read
+   less; the radius is now one for both ends, and some answers could
+   change.
+4. **WASM again**, if after 1 and 2 the search is still most of the time.
+5. **A hierarchy over the walking graph.** A walk's rounds grow with the
+   area it explores (343 for 東京駅 → 橋本駅, 39 km), and each round is a
+   read. A leg over 20 km is now searched within a corridor 2 km either
+   side of a drive off motorways, read in one round (`walk-corridor.ts`):
+   10 to 12 rounds up to 100 km, but the walk found is the shortest near
+   that drive (6% longer to 橋本), and the drive's hierarchy core is read
+   for it. A hierarchy over the walking graph, as driving has, would find
+   the shortest of all in a few rounds, at ten times the drive hierarchy's
+   vertices.
+
+And not for speed: **the code's version in the answer cache's key.** A
+change to what a route answers is served only after a day, or after new
+files.
 
 ## Next steps
 

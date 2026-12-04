@@ -35,8 +35,8 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "enum": ["place", "poi", "address", "postal", "boundary", "names"] },
-      "description": "What the source's records are. `names`: names alone, added to another source's records of the same id (an index's `names`), not places of their own."
+      "items": { "enum": ["place", "poi", "address", "postal", "boundary", "names", "network"] },
+      "description": "What the source's records are. `names`: names alone, added to another source's records of the same id (an index's `names`), not places of their own. `network`: roads or paths, read by the routing build (pipeline/routing.py) rather than normalized into records."
     },
     "coverage": {
       "oneOf": [

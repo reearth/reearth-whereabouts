@@ -4,8 +4,8 @@
   "segments": [
     {
       "path": "reverse.mokuji",
-      "content_hash": "sha2-256:8dd2324b8f6f40e11645e183efb3aff904910b8669a5a9535886cab59666da8b",
-      "length": 34465,
+      "content_hash": "sha2-256:e924855d4856aee4275600cdc2c74c7f957474d7b42b05df87151ff9dd584143",
+      "length": 34524,
       "region": {
         "countries": [
           "JP"
@@ -15,7 +15,7 @@
   ],
   "jp_reverse_municipalities": {
     "path": "municipality.mokuji",
-    "content_hash": "sha2-256:8e3145185a84046486d7fd2af53aedf85e933c42e3835ce0db07c85961ce9834",
-    "length": 36994
+    "content_hash": "sha2-256:7d728ca6c00503f47eb12dbf549ca8ea8416b7b0c73ec0043f7947a7de6cdcf8",
+    "length": 37052
   }
 }

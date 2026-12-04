@@ -7,6 +7,7 @@ manifest: its files under a dated folder, then that manifest pointed at them.
     python3 scripts/publish.py jp-address --build build/jp-address --label 2026-11-21
     python3 scripts/publish.py jp-pois --inputs    # what the next build would be made from, as JSON
     python3 scripts/publish.py jp-pois --changed   # exit 0 if that differs from what is served, 3 if not
+    python3 scripts/publish.py routing-jp-drive --build work/drive --label 2026-12-07   # read by /v1/jp-route
 
 The layout, for each collection's prefix (jp-pois, jp-postal, jp-address;
 README.md, "Data"):
@@ -35,6 +36,26 @@ Steps, each stopping the publish when it fails:
    scripts/smoke.ts asks production; if it fails, the previous manifest is
    put back.
 5. Dated folders beyond the KEEP newest are deleted.
+
+The routing files (routing-jp-drive, routing-jp-walk; pipeline/routing.py) are
+uploaded the same way, and /v1/jp-route reads the last upload of each kind
+through routing/<kind>-latest.json (src/route.ts), within the Worker's
+manifest check; /v1/datasets lists them as jp-drive and jp-walk
+(src/catalog.ts ROUTINGS), and there is no smoke test or switch. Their layout:
+
+    routing/<label>/<kind>/<files>    the build's files (pipeline/routing.json), with its
+                                      manifest.json, sources.lock.json and attribution.json
+    routing/<kind>-latest.json        the manifest of the last upload, paths under <label>/,
+                                      with build_inputs: what --changed compares with
+
+Steps 1 and 2 are as above (the sizes held to the last upload's); then
+`routing/<kind>-latest.json` is replaced, and a kind's folders beyond the KEEP
+newest are deleted, the other kind's left alone. Then, as a one-off migration
+(drop_legacy, to be removed later), the kind's objects from before the jp-
+rename: routing/<date>/drive/ (or walk/) and routing/drive-latest.json (or
+walk-latest.json), all of them: the new manifest names only jp- folders, and a
+copy of the old manifest it replaces no longer reads them. /files serves every key
+outside _private/, so the files can be read by anyone who knows their keys.
 
 A second publish on one day writes the same folder again: a build found
 broken can be replaced the same day. Its files are read by their hashes
@@ -199,6 +220,53 @@ _postal = jp_inputs("jp-postal", "https://www.post.japanpost.jp/service/search/z
 _abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullset/mt_town_fullset_all.csv.zip",
                  also=["jp-estat-boundaries"])
 
+# What builds the routing files: the workflow (its steps and ch.ts's
+# arguments), the scripts of pipeline/ it runs, the sources' folders, and
+# package.json, which pins the mokuji writer the build scripts import.
+# pipeline/routing.py and routing.json check a build rather than make it,
+# and are left out, so that a new expectation does not rebuild.
+ROUTING_CODE = {
+    "jp-drive": [".github/workflows/update-jp-drive.yml", "package.json",
+                 "pipeline/drive-route/fetch.py", "pipeline/drive-route/junctions.py", "pipeline/drive-route/motorroads.py",
+                 "pipeline/drive-route/prepare.py",
+                 "pipeline/drive-route/build.ts", "pipeline/drive-route/ch.ts",
+                 # OFF_MOTORWAYS, which build.ts and ch.ts write into the files
+                 "packages/whereabouts/src/route/drive.ts",
+                 "sources/overture-transportation", "sources/osm-japan"],
+    "jp-walk": [".github/workflows/update-jp-walk.yml", "package.json",
+                "pipeline/walk-route/prepare.py", "pipeline/walk-route/build.ts", "sources/osm-japan"],
+}
+
+
+def watched(kind):
+    """The source whose version a kind's update watches (pipeline/routing.json)."""
+    return json.loads((ROOT / "pipeline" / "routing.json").read_text())[kind]["watch"]
+
+
+def routing_inputs(kind):
+    """(now, of) for a kind of routing file: the version of the source it
+    watches (Overture's latest release for the drives, the day of
+    Geofabrik's extract for the walks) and its code, now and as a build read
+    them."""
+    def now():
+        if kind == "jp-drive":
+            version = json.loads(get("https://stac.overturemaps.org/catalog.json"))["latest"]
+        else:
+            version = subprocess.run([sys.executable, str(ROOT / "sources" / "osm-japan" / "fetch.py"), "--version"],
+                                     check=True, capture_output=True, text=True).stdout.strip()
+        return {watched(kind): version, "code": code_of("HEAD", ROUTING_CODE[kind])}
+
+    def of(build):
+        commit, version = locked(build)
+        return {watched(kind): version(watched(kind)), "code": code_of(commit, ROUTING_CODE[kind]), "commit": commit}
+    return now, of
+
+
+ROUTING_PREFIX = "routing"
+_drive = routing_inputs("jp-drive")
+_walk = routing_inputs("jp-walk")
+
+
 def manual_of(source):
     """What a build of a collection made by hand read: its main source's
     version and the commit, from its sources.lock.json."""
@@ -227,6 +295,11 @@ DATASETS = {
                "inputs_key": "build_inputs", "inputs": not_watched, "inputs_of": manual_of("geonames")},
     "jp-reverse": {"prefix": "jp-reverse", "listed": ["jp_reverse_municipalities"], "inputs_key": "build_inputs",
                    "inputs": not_watched, "inputs_of": manual_of("jp-estat-boundaries")},
+    # Not a collection (above): `served` is the last upload's manifest, which /v1/jp-route reads.
+    "routing-jp-drive": {"prefix": ROUTING_PREFIX, "routing": "jp-drive", "inputs_key": "build_inputs",
+                         "served": f"{ROUTING_PREFIX}/jp-drive-latest.json", "inputs": _drive[0], "inputs_of": _drive[1]},
+    "routing-jp-walk": {"prefix": ROUTING_PREFIX, "routing": "jp-walk", "inputs_key": "build_inputs",
+                        "served": f"{ROUTING_PREFIX}/jp-walk-latest.json", "inputs": _walk[0], "inputs_of": _walk[1]},
 }
 
 
@@ -314,6 +387,106 @@ def publish(name, build, label, dry_run, resized=False):
         rclone("purge", f"{REMOTE}/{prefix}/{old}")
 
 
+def publish_routing(name, build, label, dry_run, resized=False):
+    """A build of routing files to routing/<label>/<kind>/, and
+    routing/<kind>-latest.json to its manifest; nothing switches, and
+    nothing is asked of production."""
+    d = DATASETS[name]
+    kind, prefix, key = d["routing"], d["prefix"], d["inputs_key"]
+    manifest = json.loads((build / "manifest.json").read_text())
+    if manifest.get("routing") != kind:
+        sys.exit(f"{build}/manifest.json is of {manifest.get('routing')!r}, not {kind}")
+    listed = {e["path"]: e["length"] for e in manifest["files"]}
+    for path, length in listed.items():
+        if (build / path).stat().st_size != length:
+            sys.exit(f"{path} is not the size the build's manifest says")
+
+    latest = remote_json(d["served"])
+    if latest and not resized:
+        before = {e["path"].rsplit("/", 1)[-1]: e["length"] for e in latest["files"]}
+        for path, length in listed.items():
+            if path in before and abs(length - before[path]) > SIZE_DRIFT * before[path]:
+                sys.exit(f"{path} is {length:,} bytes against {before[path]:,} last uploaded: "
+                         f"more than {SIZE_DRIFT:.0%} apart")
+
+    folder = f"{label}/{kind}"
+    new = json.loads(json.dumps(manifest))
+    for e in new["files"]:
+        e["path"] = f"{folder}/{e['path']}"
+    new[key] = d["inputs_of"](build) | {"label": label}
+    print(json.dumps(new[key], ensure_ascii=False), file=sys.stderr)
+    if dry_run:
+        print(json.dumps(new, indent=2, ensure_ascii=False))
+        drop_legacy(prefix, kind, new, dry_run=True)
+        return
+
+    dest = f"{REMOTE}/{prefix}/{folder}"
+    for f in [*listed, *META]:
+        content_type = "application/json" if f.endswith(".json") else "application/octet-stream"
+        rclone("copyto", str(build / f), f"{dest}/{f}", "--header-upload", f"Content-Type: {content_type}",
+               "--s3-upload-concurrency", "8")
+    sizes = {line.split()[-1]: int(line.split()[0]) for line in rclone("ls", dest, capture=True).splitlines()}
+    for path, length in listed.items():
+        if sizes.get(path) != length:
+            sys.exit(f"{dest}/{path} is {sizes.get(path)} bytes in the bucket, not {length}")
+
+    local_new = build / "manifest.published.json"
+    local_new.write_text(json.dumps(new, indent=2, ensure_ascii=False) + "\n")
+    rclone("copyto", str(local_new), f"{REMOTE}/{d['served']}", "--header-upload", "Content-Type: application/json")
+    print(f"{d['served']} now names {label}", file=sys.stderr)
+
+    # The dated folders that hold this kind, oldest first; the other kind's
+    # files in them stay.
+    dirs = rclone("lsf", "--dirs-only", "-R", "--max-depth", "2", f"{REMOTE}/{prefix}", capture=True).split()
+    labels = sorted({p.split("/")[0] for p in dirs
+                     if p.rstrip("/").split("/")[1:] == [kind] and re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.split("/")[0])})
+    for old in labels[:-KEEP]:
+        print(f"deleting {prefix}/{old}/{kind}/", file=sys.stderr)
+        rclone("purge", f"{REMOTE}/{prefix}/{old}/{kind}")
+
+    drop_legacy(prefix, kind, new)
+
+
+# One-off migration, to be removed once each kind has had a jp- upload:
+# before the jp- rename the kinds were drive and walk, uploaded to
+# routing/<date>/drive/ and routing/drive-latest.json (and walk's). Until
+# that upload, jp-<kind>-latest.json may be a copy of the old manifest,
+# naming the old folders.
+LEGACY_KINDS = {"jp-drive": "drive", "jp-walk": "walk"}
+
+
+def drop_legacy(prefix, kind, latest, dry_run=False):
+    """After routing/<kind>-latest.json is written with `latest`, the same
+    kind's objects under its name from before the jp- rename: every
+    routing/<date>/<old>/ folder and routing/<old>-latest.json, and nothing
+    else; never a folder `latest` lists a file in (a guard: an upload's
+    manifest names only its jp- folder). --dry-run lists them, and says so
+    when the bucket cannot be listed."""
+    old = LEGACY_KINDS[kind]
+    named = {e["path"].rsplit("/", 1)[0] for e in latest["files"]}
+    try:
+        dirs = rclone("lsf", "--dirs-only", "-R", "--max-depth", "2", f"{REMOTE}/{prefix}", capture=True).split()
+        keys = rclone("lsf", "--files-only", "--max-depth", "1", f"{REMOTE}/{prefix}", capture=True).split()
+    except subprocess.CalledProcessError:
+        if not dry_run:
+            raise
+        print(f"could not list {prefix}/: the objects from before the jp- rename are not listed", file=sys.stderr)
+        return
+    folders = sorted(p.rstrip("/") for p in dirs if re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}/{old}/?", p))
+    verb = "would delete" if dry_run else "deleting"
+    for f in folders:
+        if f in named:
+            print(f"keeping {prefix}/{f}/: {prefix}/{kind}-latest.json names it", file=sys.stderr)
+            continue
+        print(f"{verb} {prefix}/{f}/ (from before the jp- rename)", file=sys.stderr)
+        if not dry_run:
+            rclone("purge", f"{REMOTE}/{prefix}/{f}")
+    if f"{old}-latest.json" in keys:
+        print(f"{verb} {prefix}/{old}-latest.json (from before the jp- rename)", file=sys.stderr)
+        if not dry_run:
+            rclone("deletefile", f"{REMOTE}/{prefix}/{old}-latest.json")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("dataset", choices=sorted(DATASETS))
@@ -330,7 +503,7 @@ def main():
     if a.inputs:
         print(json.dumps(d["inputs"](), ensure_ascii=False))
     elif a.changed:
-        served = (remote_json(f"{d['prefix']}/manifest.json") or {}).get(d["inputs_key"], {})
+        served = (remote_json(d.get("served", f"{d['prefix']}/manifest.json")) or {}).get(d["inputs_key"], {})
         now = d["inputs"]()
         changed = {k: [served.get(k), v] for k, v in now.items() if served.get(k) != v}
         print(json.dumps(changed, ensure_ascii=False))
@@ -340,7 +513,8 @@ def main():
     else:
         if not (a.build and a.label and re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.label)):
             p.error("--build and --label YYYY-MM-DD are needed")
-        publish(a.dataset, a.build, a.label, a.dry_run, a.resized)
+        run = publish_routing if "routing" in d else publish
+        run(a.dataset, a.build, a.label, a.dry_run, a.resized)
 
 
 if __name__ == "__main__":
