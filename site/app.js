@@ -39,7 +39,14 @@ if (window.maplibregl) {
     center: [139.7454, 35.6586],
     zoom: 11,
     attributionControl: { compact: true },
+    // Seen from straight above, north up: a tilted or turned raster map
+    // leaves the dots looking off the ground.
+    maxPitch: 0,
+    dragRotate: false,
+    pitchWithRotate: false,
   });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.on("load", () => {
     map.addSource("area", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
