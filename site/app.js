@@ -30,17 +30,13 @@ let marker = null;
 if (window.maplibregl) {
   map = new maplibregl.Map({
     container: "map",
-    // Re:Earth Papers' rendering of the Protomaps basemap, with its labels.
-    style: {
-      version: 8,
-      sources: { papers: { type: "raster", url: `https://papers.reearth.land/styles/protomaps-${dark ? "dark" : "light"}/tilejson.json`, tileSize: 512 } },
-      layers: [{ id: "papers", type: "raster", source: "papers" }],
-    },
+    // Re:Earth Papers' Protomaps basemap, drawn here from its vector tiles.
+    style: `https://papers.reearth.land/styles/protomaps-${dark ? "dark" : "light"}/style.json`,
     center: [139.7454, 35.6586],
     zoom: 11,
     attributionControl: { compact: true },
-    // Seen from straight above, north up: a tilted or turned raster map
-    // leaves the dots looking off the ground.
+    // Seen from straight above, north up, as the page's dots and lines are
+    // meant to be read.
     maxPitch: 0,
     dragRotate: false,
     pitchWithRotate: false,
@@ -49,10 +45,13 @@ if (window.maplibregl) {
   map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   map.on("load", () => {
+    // The page's areas and lines go under the basemap's labels, so that the
+    // names stay readable; a route's ends go over them.
+    const labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
     map.addSource("area", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     const pin = getComputedStyle(html).getPropertyValue("--pin").trim() || "#0d7a68";
-    map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": pin, "fill-opacity": 0.15 } });
-    map.addLayer({ id: "area-line", type: "line", source: "area", paint: { "line-color": pin, "line-width": 2 } });
+    map.addLayer({ id: "area-fill", type: "fill", source: "area", paint: { "fill-color": pin, "fill-opacity": 0.15 } }, labels);
+    map.addLayer({ id: "area-line", type: "line", source: "area", paint: { "line-color": pin, "line-width": 2 } }, labels);
     // A route (showRoute): the line along the roads, on a casing of the
     // page's surface so it reads over the basemap's own roads; each named
     // road a wider, unseen line of its own, which a hover names.
@@ -60,13 +59,13 @@ if (window.maplibregl) {
     map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     // From each point asked for to the road the route starts or ends on, dashed.
     map.addLayer({ id: "route-gap", type: "line", source: "route", filter: ["==", ["get", "part"], "gap"],
-      layout: { "line-cap": "round" }, paint: { "line-color": pin, "line-width": 2, "line-dasharray": [1, 2] } });
+      layout: { "line-cap": "round" }, paint: { "line-color": pin, "line-width": 2, "line-dasharray": [1, 2] } }, labels);
     map.addLayer({ id: "route-casing", type: "line", source: "route", filter: ["==", ["get", "part"], "line"],
-      layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": surface, "line-width": 8 } });
+      layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": surface, "line-width": 8 } }, labels);
     map.addLayer({ id: "route-line", type: "line", source: "route", filter: ["==", ["get", "part"], "line"],
-      layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": pin, "line-width": 4.5 } });
+      layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": pin, "line-width": 4.5 } }, labels);
     map.addLayer({ id: "route-hit", type: "line", source: "route", filter: ["==", ["get", "part"], "road"],
-      paint: { "line-color": pin, "line-opacity": 0, "line-width": 16 } });
+      paint: { "line-color": pin, "line-opacity": 0, "line-width": 16 } }, labels);
     // The ends, as a search's dots look (style.css, .candidate), but drawn
     // with the line, so that they never part from it.
     map.addLayer({ id: "route-end", type: "circle", source: "route", filter: ["==", ["get", "part"], "end"],
@@ -702,6 +701,9 @@ async function findRoute() {
   const points = [ends.from, ends.to].map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
   const params = new URLSearchParams({ mode: travel, points });
   if (travel === "drive" && $("avoid").checked) params.set("avoid", "motorways,motorroads,tolls");
+  // The ends are on the map at once, the line once found: a click shows
+  // where it landed before the search answers.
+  showRoute(null);
   // The route shown dims while the next is searched; with none, the wait is said.
   box.classList.add("busy");
   if (!lastRoute?.found) box.innerHTML = `<p class="summary empty">${escape(t("Searching…", "探しています…"))}</p>`;
