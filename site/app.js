@@ -62,7 +62,8 @@ if (window.maplibregl) {
     map.on("mouseleave", "route-hit", () => roadTip.remove());
     if (pendingRoute !== undefined) showRoute(pendingRoute);
   });
-  map.on("click", (e) => reverse(e.lngLat.lat, e.lngLat.lng));
+  // A click shows the 町丁目 there among places, and sets a route's end among routes.
+  map.on("click", (e) => (mode === "routes" ? routeClick(e.lngLat) : reverse(e.lngLat.lat, e.lngLat.lng)));
   // The area a visitor brought the map to themselves (a move with an
   // originalEvent; the page's own flights have none), at NEAR_ZOOM or closer:
   // a search looks there for POIs too (nearby). The page flying elsewhere
@@ -649,14 +650,15 @@ function showRoute(body) {
       })),
   ];
   source.setData({ type: "FeatureCollection", features });
-  if (!body) return;
-  const points = [ends.from, ends.to].filter(Boolean);
+  // The ends chosen, one before the other is (a click on the map), among routes only.
+  const points = mode === "routes" ? [ends.from, ends.to].filter(Boolean) : [];
   for (const p of points) {
     const el = document.createElement("div");
     el.className = "candidate end";
     el.title = p.name;
     endMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map));
   }
+  if (!body) return;
   const all = [...geometry, ...points.map((p) => [p.lon, p.lat])];
   if (!all.length) return;
   const lons = all.map((c) => c[0]);
@@ -828,6 +830,19 @@ for (const b of document.querySelectorAll("[data-travel]")) {
   });
 }
 $("avoid").addEventListener("change", findRoute);
+
+// A click on the map among routes: the start, then the end, and a click
+// with both set starts again. The field shows the point as lat, lon.
+function routeClick({ lat, lng: lon }) {
+  const end = { name: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, lon, lat };
+  if (!ends.from) endFields.from.set(end);
+  else if (!ends.to) endFields.to.set(end);
+  else {
+    endFields.from.set(end);
+    endFields.to.set(null);
+  }
+  findRoute();
+}
 $("route").addEventListener("submit", (e) => e.preventDefault());
 
 function tryRoute(i) {
@@ -845,7 +860,8 @@ function tryRoute(i) {
 
 // Places or routes: the box or the two ends, each with its examples. What
 // the other showed on the map is put away, and a route is shown again on
-// coming back to it. A click on the map shows its 町丁目 in either.
+// coming back to it. A click on the map shows its 町丁目 among places, and
+// sets an end among routes (routeClick).
 let mode = "places";
 function setMode(next) {
   if (mode === next) return;
@@ -856,6 +872,8 @@ function setMode(next) {
   $("route").hidden = !routes;
   $("travel").hidden = !routes;
   $("route-result").hidden = !routes;
+  $("hint-places").hidden = routes;
+  $("hint-routes").hidden = !routes;
   // What either was still asking is not shown in the other; a route left
   // unanswered is asked again on coming back.
   clearTimeout(timer);

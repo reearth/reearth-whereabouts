@@ -479,7 +479,9 @@ html[data-lang="en"] .ends input {
 .hint {
   font-size: 0.9rem;
   color: var(--ink-dim);
-  margin: 16px 0 0;
+  margin: 8px 0 0;
+  /* Japanese breaks between phrases, as the headline does. */
+  word-break: auto-phrase;
 }
 .credits {
   font-size: 0.75rem;
