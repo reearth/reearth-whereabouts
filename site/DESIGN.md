@@ -44,9 +44,9 @@ explain; this page links there.
 - **A route is drawn along its roads** in the accent, its ends dots as a
   search's look, drawn with the line (a circle layer, not markers), each joined to the road the route starts or ends on by a
   dashed line, the map moved to show it; a road hovered says its name.
-  Under the box: its time and distance (a walk, its distance alone), the
+  Under the box: its time and distance (a walk's at 80 m a minute), the
   roads it takes (each once, the short and the nameless left out, two lines
-  at most), and its directions folded, closed until opened. No route is said
+  at most), and its directions folded, closed until opened, every step shown when open. No route is said
   plainly in that place, why (`NO_ROUTE`), and nowhere else.
 - **What a route read is shown, small,** under its credit (`cost`: bytes
   and rounds of reads), for those who would read the files themselves.

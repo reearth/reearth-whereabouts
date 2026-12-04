@@ -117,14 +117,14 @@
         </div>
         <div>
           <div class="map" id="map" aria-label="Map"></div>
-          <!-- What a click on the map does, by mode (app.js setMode). -->
+          <!-- What a click on the map does, by mode (app.js setMode); among routes, walks' limit too (setTravel). -->
           <p class="hint" id="hint-places">
             <span lang="en">Click the map in Japan for the town block there.</span>
             <span lang="ja">地図をクリックすると、その地点の町丁目を表示します。</span>
           </p>
           <p class="hint" id="hint-routes" hidden>
-            <span lang="en">Click the map for the start, then for the end.</span>
-            <span lang="ja">地図をクリックして、出発地と到着地を選んでください。</span>
+            <span lang="en">Click the map for the start, then for the end.<span class="walk-only" hidden> Walks go up to 100 km apart in a straight line.</span></span>
+            <span lang="ja">地図をクリックして、出発地と到着地を選んでください。<span class="walk-only" hidden>徒歩は直線で 100 km までです。</span></span>
           </p>
         </div>
       </section>

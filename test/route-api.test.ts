@@ -118,11 +118,12 @@ describe("GET /v1/jp-route", () => {
     expect(body.seconds).toBe(body.legs[0].seconds + body.legs[1].seconds);
   });
 
-  it("walks, with no time, along the ways", async () => {
+  it("walks, at 80 m a minute, along the ways", async () => {
     const body: Answer = await (await call(`mode=walk&points=${points(path(2, 2), path(40, 30))}`)).json();
     expect(body).toMatchObject({ found: true, mode: "walk", detail: true, license: "ODbL-1.0" });
-    expect(body.seconds).toBeUndefined();
     expect(body.metres).toBeGreaterThan(0);
+    expect(body.seconds).toBe(body.legs.reduce((t: number, l: { seconds: number }) => t + l.seconds, 0));
+    expect(Math.abs(body.seconds - (body.metres / 80) * 60)).toBeLessThan(2);
     expect(body.attribution).toContain("OpenStreetMap");
     expect(body.dataset).toEqual({ name: "fixtures/route/jp-walk-latest.json", version: LABEL });
   });

@@ -995,9 +995,10 @@ with `dataset` and `cost` as every answer here has them in place of its
 - `geometry` is the line, `[lon, lat]` a point: a GeoJSON LineString's
   `coordinates` as it is. `line` (of a leg, a step or a road) and `at` (of
   a junction or an instruction) are indices into it.
-- `seconds` is the time by the file's speeds, with no traffic, lights,
-  tolls or time of day (off motorways too: a toll road is weighed in the
-  search, not in the time); walks have none.
+- `seconds` is a drive's time by the file's speeds, with no traffic,
+  lights, tolls or time of day (off motorways too: a toll road is weighed
+  in the search, not in the time), and a walk's at 80 m a minute (4.8
+  km/h), the pace of 徒歩○分 in Japan's property listings, with no stops.
 - `legs` has one for each two points in a row, `snapped` the metres from
   each to the vertex it was snapped to. A car may turn round at a point on
   the way.
