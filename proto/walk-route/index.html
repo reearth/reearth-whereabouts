@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>徒歩経路の試作 — Re:Earth Whereabouts</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <script type="importmap">{ "imports": { "mokuji": "/mokuji/index.js" } }</script>
+    <style>
+      :root { color-scheme: light dark; --fg: #1d2421; --muted: #5d6b65; --line: #d5ddd9; --bg: #fbfcfb; --panel: #fff; --accent: #0d7a68; }
+      @media (prefers-color-scheme: dark) { :root { --fg: #e6ece9; --muted: #9aa8a2; --line: #34403b; --bg: #141917; --panel: #1b2220; --accent: #4cc2a9; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 15px/1.6 system-ui, "Hiragino Sans", sans-serif; color: var(--fg); background: var(--bg); display: grid; grid-template-columns: minmax(300px, 380px) 1fr; height: 100vh; }
+      aside { overflow: auto; padding: 20px; border-right: 1px solid var(--line); background: var(--panel); }
+      h1 { font-size: 17px; margin: 0 0 4px; }
+      .lead, .note { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+      .ends { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 14px; margin-bottom: 12px; }
+      .ends b { color: var(--muted); font-weight: 500; }
+      label { display: block; font-size: 13px; color: var(--muted); margin-top: 10px; }
+      select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font: inherit; color: inherit; }
+      .check { display: flex; gap: 8px; align-items: center; color: var(--fg); font-size: 14px; }
+      .samples { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
+      .samples button, button.reset { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: inherit; cursor: pointer; }
+      #result { margin-top: 16px; }
+      .summary { font-size: 20px; font-weight: 700; }
+      .summary small { font-size: 13px; font-weight: 400; color: var(--muted); }
+      .ways { margin: 12px 0 0; padding-left: 1.4em; font-size: 13px; }
+      .ways .unnamed { color: var(--muted); }
+      .cost { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+      #map { height: 100vh; cursor: crosshair; }
+      @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh; height: auto; } #map { height: 60vh; } }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>徒歩経路の試作</h1>
+      <p class="lead">東京23区の OpenStreetMap の歩ける道を、geohash のセルごとの mokuji ファイルにして、経路が通るセルだけを range request で読みます。地図を2回クリックすると、出発地と到着地になります。</p>
+      <div class="ends"><b>出発</b><span id="from">地図をクリック</span><b>到着</b><span id="to">—</span></div>
+      <div class="samples" id="samples"></div>
+      <label class="check"><input type="checkbox" id="avoid" /> 車いすで通れる道だけを通る（スロープのない階段を避ける）</label>
+      <label for="read">ファイルの読み方</label>
+      <select id="read">
+        <option value="ring">range request・まわりのセルもまとめて</option>
+        <option value="none">range request・通るセルだけ</option>
+        <option value="blob">ファイル全体を取る（線の分と合わせて約 16 MB）</option>
+      </select>
+      <div id="result"></div>
+      <p class="note" style="margin-top:18px">距離は道に沿った長さで、階段は 1.5 倍として比べています。出発地と到着地は、近くの屋外の道の点に寄せています。400 セル（ファイルの4分の1ほど）を読んでも着かないときは、探すのをやめます。地図の線と道の名前は、経路が見つかってから、通るセルの分だけを読みます。</p>
+      <p class="note" id="credit">道と経路: © OpenStreetMap contributors（ODbL）</p>
+    </aside>
+    <div id="map"></div>
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script type="module" src="/page.js"></script>
+  </body>
+</html>

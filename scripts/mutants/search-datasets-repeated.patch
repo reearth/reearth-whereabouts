@@ -1,0 +1,13 @@
+diff --git a/src/index.ts b/src/index.ts
+index 1197bb9..ac54052 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -630,7 +630,7 @@ async function search(request: IncomingRequest, url: URL, env: Env): Promise<Res
+   const asked = url.searchParams.get("datasets")?.split(",").map((s) => s.trim()).filter(Boolean);
+   const digits = /^[\d\s〒\-‐‑–—−ー－]+$/.test(q.normalize("NFKC"));
+   if (asked && asked.length > DATASETS.length) return json({ error: "datasets lists more entries than there are collections" }, 400);
+-  const ids = [...new Set(asked ?? [...SEARCH_DEFAULT, ...(digits ? ["jp-postal"] : [])])];
++  const ids = asked ?? [...SEARCH_DEFAULT, ...(digits ? ["jp-postal"] : [])];
+   const unknown = ids.filter((id) => !DATASETS.some((d) => d.id === id && d.kind !== "reverse"));
+   if (unknown.length) return json({ error: `datasets cannot include ${unknown.join(", ")}` }, 400);
+   const answers = await Promise.all(ids.map(async (id) => {

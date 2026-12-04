@@ -29,7 +29,7 @@ import urllib.request
 ENDPOINT = "https://query.wikidata.org/sparql"
 # The query service asks automated clients for a User-Agent that says what
 # they are and where to find them; the repository's, not a person's.
-USER_AGENT = "reearth-places-build/1.0 (https://github.com/reearth/reearth-places)"
+USER_AGENT = "reearth-whereabouts-build/1.0 (https://github.com/reearth/reearth-whereabouts)"
 QUERY = """SELECT ?item ?gn ?label ?links (GROUP_CONCAT(DISTINCT ?alias; separator="|") AS ?aliases) WHERE {
   ?item wdt:P17 wd:Q17; wdt:P1566 ?gn; wikibase:sitelinks ?links.
   ?item rdfs:label ?label FILTER(lang(?label) = "ja")

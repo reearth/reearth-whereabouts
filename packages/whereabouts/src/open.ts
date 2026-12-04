@@ -1,14 +1,15 @@
-// Opening Re:Earth Places' collections from their files: over HTTP range
-// requests from places.reearth.land (or any copy of the bucket), or from
+// Opening Re:Earth Whereabouts' collections from their files: over HTTP range
+// requests from whereabouts.reearth.land (or any copy of the bucket), or from
 // files on disk or picked by the reader, for use with no server at all.
 //
-//   import { connect } from "@reearth/places";
-//   const places = await connect("https://places.reearth.land");
-//   await places.autocomplete("places", "東京タワ");
-//   await places.address("東京都千代田区丸の内1-9-1");
+//   import { connect } from "@reearth/whereabouts";
+//   const whereabouts = await connect("https://whereabouts.reearth.land");
+//   await whereabouts.autocomplete("places", "東京タワ");
+//   await whereabouts.address("東京都千代田区丸の内1-9-1");
+//   await whereabouts.area({ address: "東京都渋谷区宇田川町" }, { geometry: "geojson" });
 //
 //   // offline: a copy download.sh made, read from disk
-//   const local = await connect("places-data", { read: (p) => openAsBlob(`places-data/${p}`) });
+//   const local = await connect("whereabouts-data", { read: (p) => openAsBlob(`whereabouts-data/${p}`) });
 //   await local.postal("100-0005");
 //
 // A collection is what the API's /v1/datasets lists: a manifest (MANIFEST.md)
@@ -20,23 +21,25 @@ import type { Manifest } from "mokuji";
 import { attrsOf } from "./attrs.ts";
 import { complete, segmentsByCountry, soloFrom, spreadStations } from "./complete.ts";
 import type { CodeFile, CompleteOptions, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "./complete.ts";
-import { address, postal, reverse } from "./jp.ts";
+import { address, postal, reverse, reverseArea } from "./jp.ts";
+import type { AddressOrder, GeometryOption } from "./jp.ts";
 
-/** A collection's manifest as Re:Earth Places writes it: mokuji's, with the
+/** A collection's manifest as Re:Earth Whereabouts writes it: mokuji's, with the
  * files it lists beside its segments (pipeline/build.py, pipeline/pois.py,
  * pipeline/jp.py), which other readers ignore (MANIFEST.md §2). */
-export interface PlacesManifest extends Manifest {
+export interface WhereaboutsManifest extends Manifest {
   places_codes?: Record<string, ListedFile>;
   places_planet?: ListedFile;
   places_countries?: Record<string, ListedFile>;
   pois_near?: Record<string, NearEntry>;
   pois_stations?: string;
   jp_address_fuzzy?: ListedFile;
+  jp_reverse_municipalities?: ListedFile;
 }
 
 /** A collection as openManifest opens it. */
 export interface OpenedDataset extends Dataset {
-  manifest: PlacesManifest;
+  manifest: WhereaboutsManifest;
   version: string;
   codes: Record<string, CodeFile>;
   planet: SoloFile | null;
@@ -45,6 +48,7 @@ export interface OpenedDataset extends Dataset {
   nearListed: Record<string, NearEntry> | null;
   stationsSource: string | null;
   fuzzy: (() => Promise<MokujiIndex>) | null;
+  municipalities: (() => Promise<MokujiIndex>) | null;
 }
 
 /** The credits of an answer: each attribution and license once. */
@@ -54,7 +58,9 @@ export interface Credits {
 }
 
 /** One collection of the catalog (/v1/datasets, src/catalog.ts): connect()
- * reads its `id` and `manifest`, the URL of its manifest.json. */
+ * reads its `id` and `manifest`, the URL of its manifest.json. The routing
+ * files the catalog lists after them (`endpoint: "/v1/jp-route"`) are not
+ * opened here. */
 export interface CatalogEntry {
   id: string;
   manifest: string;
@@ -95,9 +101,9 @@ function asCatalog(value: unknown): Catalog {
 
 /** A manifest read as JSON, checked as far as it lists segments; the rest is
  * as the pipeline writes it. */
-function asManifest(value: unknown): PlacesManifest {
+function asManifest(value: unknown): WhereaboutsManifest {
   if (!isObject(value) || !Array.isArray(value.segments)) throw new Error("the manifest lists no segments");
-  return value as unknown as PlacesManifest;
+  return value as unknown as WhereaboutsManifest;
 }
 
 /** A near file as complete() reads it: the precisions its terms are keyed
@@ -119,6 +125,15 @@ export function credits(dataset: Pick<Dataset, "collection">): Credits {
   return {
     attribution: [...new Set(segments.map((s) => s.attribution).filter(given))],
     license: [...new Set(segments.map((s) => s.license).filter(given))],
+  };
+}
+
+/** Credits with a file's own added: one listed beside the segments, which
+ * the collection's credits do not count. */
+export function withFile(given: Credits, index: MokujiIndex): Credits {
+  return {
+    attribution: [...new Set([...given.attribution, ...(index.attribution ? [index.attribution] : [])])],
+    license: [...new Set([...given.license, ...(index.license ? [index.license] : [])])],
   };
 }
 
@@ -155,10 +170,10 @@ export function poiCredits(dataset: Pick<Dataset, "collection">, places: { codes
  * A collection as complete() and the Japanese functions read it, from its
  * manifest and `open(path)`, which opens a file the manifest names (a path
  * relative to the manifest) as a MokujiIndex. Files beside the segments (the
- * planet, a country's file, a near file, the fuzzy address file) are opened
- * when first asked.
+ * planet, a country's file, a near file, the fuzzy address file, the
+ * municipality file) are opened when first asked.
  */
-export async function openManifest(manifest: PlacesManifest, open: (path: string) => Promise<MokujiIndex>): Promise<OpenedDataset> {
+export async function openManifest(manifest: WhereaboutsManifest, open: (path: string) => Promise<MokujiIndex>): Promise<OpenedDataset> {
   const once = new Map<string, Promise<MokujiIndex>>();
   const file = (path: string) => {
     let opened = once.get(path);
@@ -178,6 +193,7 @@ export async function openManifest(manifest: PlacesManifest, open: (path: string
     ? (key: string) => (Object.hasOwn(entries, key) ? file(entries[key].path).then((index) => make(entries[key], index, key)) : Promise.resolve(null))
     : null);
   const fuzzy = manifest.jp_address_fuzzy;
+  const municipalities = manifest.jp_reverse_municipalities;
   return {
     manifest,
     version: String(manifest.generation),
@@ -190,13 +206,14 @@ export async function openManifest(manifest: PlacesManifest, open: (path: string
     nearListed: manifest.pois_near ?? null,
     stationsSource: typeof manifest.pois_stations === "string" ? manifest.pois_stations : null,
     fuzzy: fuzzy ? () => file(fuzzy.path) : null,
+    municipalities: municipalities ? () => file(municipalities.path) : null,
     segmentFor: segmentsByCountry(manifest.segments),
     collection: new MokujiCollection(manifest, segments),
   };
 }
 
 /**
- * Re:Earth Places at `base` (https://places.reearth.land, or any server of
+ * Re:Earth Whereabouts at `base` (https://whereabouts.reearth.land, or any server of
  * the same files): its catalog (/v1/datasets) read once, and each collection
  * opened from the files the catalog lists, read with HTTP range requests.
  * Every answer is computed here, as the API computes it; the API itself is
@@ -219,6 +236,9 @@ export async function connect(base: string, { catalog, fetch: fetcher = globalTh
     if (!found) {
       const d = byId.get(id);
       if (!d) throw new Error(`no dataset ${id}; the catalog has ${[...byId.keys()].join(", ")}`);
+      // The routing files the catalog lists (jp-drive, jp-walk) are no
+      // collection: @reearth/whereabouts/route opens them.
+      if (d.endpoint === "/v1/jp-route") throw new Error(`${id} is routing files, not a collection: open them with @reearth/whereabouts/route`);
       opened.set(id, (found = (async () => {
         if (read) {
           const local = d.manifest.replace(/^\/files\//, "");
@@ -251,15 +271,28 @@ export async function connect(base: string, { catalog, fetch: fetcher = globalTh
       const d = await dataset(id);
       return { ...(await postal(d.collection.segments[0], q, limit)), ...credits(d) };
     },
-    /** An address to its towns, as typed or written loosely. */
-    async address(q: string, { limit = 10, id = "jp-address" }: { limit?: number; id?: string } = {}) {
+    /** An address to its towns, as typed or written loosely; `order:
+     * "households"` puts the largest of what it begins first. */
+    async address(q: string, { limit = 10, order = "address", id = "jp-address" }: { limit?: number; order?: AddressOrder; id?: string } = {}) {
       const d = await dataset(id);
-      return { ...(await address(d.collection.segments[0], d.fuzzy?.(), q, limit)), ...credits(d) };
+      return { ...(await address(d.collection.segments[0], d.fuzzy?.(), q, limit, { order })), ...credits(d) };
     },
     /** The 町丁目 a point is in. */
-    async reverse(lat: number, lon: number, { geometry = false, id = "jp-reverse" }: { geometry?: boolean; id?: string } = {}) {
+    async reverse(lat: number, lon: number, { geometry = false, id = "jp-reverse" }: { geometry?: GeometryOption; id?: string } = {}) {
       const d = await dataset(id);
       return { lat, lon, ...(await reverse(d.collection.segments[0], lat, lon, { geometry })), ...credits(d) };
+    },
+    /** The polygons of an address, an area code, or a municipality's or
+     * prefecture's code (reverseArea). */
+    async area(
+      query: { address: string } | { code: string },
+      { geometry = false, limit = 20, id = "jp-reverse" }: { geometry?: GeometryOption; limit?: number; id?: string } = {},
+    ) {
+      const d = await dataset(id);
+      const found = await reverseArea(d.collection.segments[0], d.municipalities ? await d.municipalities() : null, query, { geometry, limit });
+      if ("error" in found) return found;
+      const municipalityFile = found.results.some((r) => r.level !== "area") && d.municipalities ? await d.municipalities() : null;
+      return { ...found, ...(municipalityFile ? withFile(credits(d), municipalityFile) : credits(d)) };
     },
   };
 }
@@ -267,4 +300,4 @@ export async function connect(base: string, { catalog, fetch: fetcher = globalTh
 export { spreadStations };
 
 /** What connect() gives. */
-export type Places = Awaited<ReturnType<typeof connect>>;
+export type Whereabouts = Awaited<ReturnType<typeof connect>>;

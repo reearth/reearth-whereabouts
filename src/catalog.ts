@@ -12,11 +12,13 @@
 
 import type { ManifestSegment, SearchOptions } from "mokuji";
 import { credits, DatasetError, isManifest, isRecord, loadManifest, manifestDataset, messageOf, openListed, resolveKey } from "./dataset.ts";
-import type { ManifestDataset } from "./dataset.ts";
+import type { ManifestDataset, ManifestEntry } from "./dataset.ts";
+import { listed as routingFile, routingManifest } from "./route.ts";
+import type { Mode, RoutingManifest } from "./route.ts";
 import { current, keep } from "./read.ts";
-import { FUZZY } from "@reearth/places/jp";
-import type { ListedFile } from "@reearth/places/complete";
-import type { CatalogEntry, PlacesManifest } from "@reearth/places/open";
+import { FUZZY } from "@reearth/whereabouts/jp";
+import type { ListedFile } from "@reearth/whereabouts/complete";
+import type { CatalogEntry, WhereaboutsManifest } from "@reearth/whereabouts/open";
 import { licensesOf } from "./licenses.ts";
 import type { License } from "./licenses.ts";
 import type { Json } from "./index.ts";
@@ -35,6 +37,7 @@ export interface QueryDescription {
   fallback?: string;
   then?: string;
   payload?: string;
+  also?: string;
 }
 
 /** A collection the API answers from (DATASETS). */
@@ -51,8 +54,9 @@ export interface DatasetDef {
   query: QueryDescription;
 }
 
-/** The role a file plays in a collection (listedFiles). */
-export type FileRole = "segment" | "codes" | "planet" | "country" | "near" | "fuzzy";
+/** The role a file plays in a collection (listedFiles), or in the routing
+ * files (routingFiles): the graph, its line file, a hierarchy. */
+export type FileRole = "segment" | "codes" | "planet" | "country" | "near" | "fuzzy" | "municipalities" | "graph" | "lines" | "hierarchy";
 
 /** A file a manifest names, as /v1/datasets lists it. */
 export interface FileEntry {
@@ -80,7 +84,8 @@ export interface DatasetEntry extends CatalogEntry {
   built: string | null;
   count: number | null;
   manifest: string;
-  generation: number;
+  /** Not given for the routing files, whose manifest is not mokuji's. */
+  generation?: number;
   tokenizer: string | null;
   attribution: string[];
   license: string[];
@@ -100,14 +105,16 @@ interface JsonText {
 }
 
 const JSON_TTL_S = 60;
-const JSON_ORIGIN = "https://places.reearth.land/__json/";
-const CATALOG_ORIGIN = "https://places.reearth.land/__datasets/";
+const JSON_ORIGIN = "https://whereabouts.reearth.land/__json/";
+const CATALOG_ORIGIN = "https://whereabouts.reearth.land/__datasets/";
 // What a catalog answer holds, in its cache key with the manifests' ETags:
 // bumped when a Worker answers with other fields, or the edge serves the
 // old shape for a day (2: about, sources, query, the fuzzy file's search;
 // 3: no experimental; 4: count; 5: licenses, and jp-pois's natural features
-// in its about).
-const CATALOG_SHAPE = 5;
+// in its about; 6: the municipality file, jp-address's census sources and
+// jp-reverse's lookups by address and code; 7: jp-address updated by hand;
+// 8: weekly again, through the relay in Tokyo; 9: the routing files).
+const CATALOG_SHAPE = 9;
 
 /** Whether /files serves `key` as a JSON object rather than in ranges. */
 export function isJsonKey(key: string): boolean {
@@ -208,7 +215,7 @@ export async function sha256sums(request: Request, env: Env, dir: string, cors: 
  * Every file a manifest names, with the role it plays (MANIFEST.md, and the
  * keys this repository's builds add beside `segments`), as /files URLs.
  */
-export function listedFiles(manifestKey: string, manifest: PlacesManifest): FileEntry[] {
+export function listedFiles(manifestKey: string, manifest: WhereaboutsManifest): FileEntry[] {
   const file = (
     role: FileRole,
     entry: ListedFile | ManifestSegment,
@@ -229,6 +236,7 @@ export function listedFiles(manifestKey: string, manifest: PlacesManifest): File
     // The approximate search's options, as mokuji's search() takes them, for
     // a client that asks the file itself.
     ...(manifest.jp_address_fuzzy ? [file("fuzzy", manifest.jp_address_fuzzy, { search: FUZZY })] : []),
+    ...(manifest.jp_reverse_municipalities ? [file("municipalities", manifest.jp_reverse_municipalities)] : []),
   ];
 }
 
@@ -247,7 +255,7 @@ export const DATASETS: DatasetDef[] = [
     about_ja: "世界の地名：国、都市、町、山、湖、駅、名所",
     coverage: "world", sources: ["geonames"], updates: "by hand",
     updates_ja: "手動",
-    query: { method: "prefix", ranked: "by the payload's rank, exact matches first (@reearth/places complete)" },
+    query: { method: "prefix", ranked: "by the payload's rank, exact matches first (@reearth/whereabouts complete)" },
   },
   {
     id: "jp-pois", kind: "autocomplete", env: "JP_POIS_MANIFEST",
@@ -256,7 +264,7 @@ export const DATASETS: DatasetDef[] = [
     coverage: "JP", sources: ["overture-places", "jp-ksj-n02", "jp-ksj-facilities", "geonames", "wikidata-geonames", "jp-mhlw-food"],
     updates: "weekly when a source changes (Overture's release, the permits' month, the pipeline)",
     updates_ja: "毎週、元データが変わったとき（Overture のリリース、営業許可の月次、パイプライン）",
-    query: { method: "prefix", ranked: "by the payload's rank, exact matches first, stations spread out (@reearth/places complete)", near: "the near file, keyed <geohash>:<name>" },
+    query: { method: "prefix", ranked: "by the payload's rank, exact matches first, stations spread out (@reearth/whereabouts complete)", near: "the near file, keyed <geohash>:<name>" },
   },
   {
     id: "jp-postal", kind: "postal", env: "JP_POSTAL_MANIFEST",
@@ -268,11 +276,14 @@ export const DATASETS: DatasetDef[] = [
   },
   {
     id: "jp-address", kind: "address", env: "JP_ADDRESS_MANIFEST",
-    about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each",
-    about_ja: "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点付き",
-    coverage: "JP", sources: ["jp-abr"], updates: "weekly when the Address Base Registry changes",
+    about: "Japan's addresses down to the town (町字), completed as typed or found when written loosely, with a point each, and the census small areas each is drawn as",
+    about_ja: "日本の住所（町字まで）。入力途中でも、書き方が崩れていても。代表点と、対応する国勢調査の小地域付き",
+    coverage: "JP", sources: ["jp-abr", "jp-estat-boundaries"], updates: "weekly when the Address Base Registry changes",
     updates_ja: "毎週、アドレス・ベース・レジストリが変わったとき",
-    query: { method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file", payload: "lon,lat" },
+    query: {
+      method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file",
+      payload: "lon,lat|level|municipality_code|area_codes|west,south,east,north|population,households, or lon,lat alone in a build without the census areas",
+    },
   },
   {
     id: "jp-reverse", kind: "reverse", env: "JP_REVERSE_MANIFEST",
@@ -280,9 +291,90 @@ export const DATASETS: DatasetDef[] = [
     about_ja: "日本の地点から、その町丁目（国勢調査の小地域）",
     coverage: "JP", sources: ["jp-estat-boundaries", "jp-abr"], updates: "by hand, with each census (every five years)",
     updates_ja: "手動、国勢調査ごと（5年ごと）",
-    query: { method: "reverse-geohash" },
+    query: { method: "reverse-geohash", also: "an address, area code or municipality code, exactly: the segment's keys and the municipalities file's" },
   },
 ];
+
+/** The routing files /v1/jp-route reads (route.ts), listed with the
+ * collections: not a collection, but files to read as they are. */
+export interface RoutingDef {
+  id: `jp-${Mode}`;
+  mode: Mode;
+  env: "ROUTE_DRIVE_MANIFEST" | "ROUTE_WALK_MANIFEST";
+  about: string;
+  about_ja: string;
+  sources: string[];
+  updates: string;
+  updates_ja: string;
+  query: QueryDescription;
+}
+
+// Each kind's last upload, named by routing/jp-<mode>-latest.json, the
+// manifest the route Worker reads too (route/wrangler.jsonc). The landing
+// page (site/app.js TRY, ROUTE_EXAMPLES) names these ids too.
+export const ROUTINGS: RoutingDef[] = [
+  {
+    id: "jp-drive", mode: "drive", env: "ROUTE_DRIVE_MANIFEST",
+    about: "Driving routes in Japan: the quickest by the roads' speeds, with the roads' names and numbers and the named junctions",
+    about_ja: "日本の車の経路：道路の速度で最短時間。道路名・路線番号と交差点名付き",
+    sources: ["overture-transportation", "osm-japan"],
+    updates: "monthly, with Overture's release", updates_ja: "毎月、Overture のリリースに合わせて",
+    query: { method: "route", also: "searched by @reearth/whereabouts/route (driveOver over the graph, its lines and hierarchies), as /v1/jp-route?mode=drive" },
+  },
+  {
+    id: "jp-walk", mode: "walk", env: "ROUTE_WALK_MANIFEST",
+    about: "Walking routes in Japan: the shortest, by footways, paths and streets, up to 100 km (over 20 km, the shortest near a drive)",
+    about_ja: "日本の徒歩の経路：歩道・小道・街路で最短距離（100 km まで。20 km を超える区間は車の経路の近くで最短）",
+    sources: ["osm-japan"],
+    updates: "weekly, from OSM's extract of Japan", updates_ja: "毎週、OSM の日本の抽出から",
+    query: { method: "route", also: "searched by @reearth/whereabouts/route (walkOver over the graph and its lines, and a leg over 20 km along a drive off motorways), as /v1/jp-route?mode=walk" },
+  },
+];
+
+/** The files a routing manifest lists, as /files URLs, with their roles. */
+export function routingFiles(manifestKey: string, manifest: RoutingManifest, mode: Mode): FileEntry[] {
+  return manifest.files.map((f) => {
+    const name = f.path.split("/").pop() ?? "";
+    const role: FileRole = name === `${mode}.mokuji` ? "graph" : name.endsWith("-lines.mokuji") ? "lines" : "hierarchy";
+    return { role, url: `/files/${resolveKey(manifestKey, f.path)}`, length: f.length, content_hash: `sha2-256:${f.sha256}` };
+  });
+}
+
+/** A routing manifest's entry: its credit is the graph file's own, as a
+ * route's is (route.ts findRoute), else the manifest's. */
+async function routingEntry(env: Env, r: RoutingDef, key: string, { manifest }: ManifestEntry<RoutingManifest>): Promise<DatasetEntry> {
+  const graph = routingFile(manifest, `${r.mode}.mokuji`);
+  const own = graph ? await openListed(env, key, graph) : null;
+  const attribution = own?.attribution || manifest.attribution;
+  const license = own?.license || manifest.license;
+  return {
+    id: r.id,
+    endpoint: "/v1/jp-route",
+    about: r.about,
+    about_ja: r.about_ja,
+    coverage: "JP",
+    sources: r.sources,
+    updates: r.updates,
+    updates_ja: r.updates_ja,
+    query: r.query,
+    built: manifest.build_inputs?.label ?? null,
+    count: null,
+    manifest: `/files/${key}`,
+    tokenizer: null,
+    attribution: [attribution],
+    license: [license],
+    licenses: licensesOf([license]),
+    files: routingFiles(key, manifest, r.mode),
+  };
+}
+
+/** What a routing row that cannot be made is: logged, and left out. */
+function routingFailed(r: RoutingDef) {
+  return (e: unknown): null => {
+    console.error(`catalog: ${r.id} left out`, e);
+    return null;
+  };
+}
 
 /**
  * How many entries the served build has: the places or POIs it indexed, as
@@ -292,7 +384,7 @@ export const DATASETS: DatasetDef[] = [
  * documents. A place or POI is a document for its names and another for its
  * other names, so without a lock its count is null, not twice what it is.
  */
-async function countOf(env: Env, kind: Kind, key: string, manifest: PlacesManifest, dataset: ManifestDataset): Promise<number | null> {
+async function countOf(env: Env, kind: Kind, key: string, manifest: WhereaboutsManifest, dataset: ManifestDataset): Promise<number | null> {
   const folder = resolveKey(key, manifest.segments[0].path).split("/").slice(0, -1).join("/");
   const lock = await readJson(env, `${folder ? `${folder}/` : ""}sources.lock.json`);
   let kept: unknown = null;
@@ -308,7 +400,7 @@ async function countOf(env: Env, kind: Kind, key: string, manifest: PlacesManife
 }
 
 /** The date the served build was made, as its manifest records it. */
-function builtOf(manifest: PlacesManifest & { pois_inputs?: unknown; build_inputs?: unknown }): string | null {
+function builtOf(manifest: WhereaboutsManifest & { pois_inputs?: unknown; build_inputs?: unknown }): string | null {
   const inputs = manifest.pois_inputs ?? manifest.build_inputs;
   return isRecord(inputs) && typeof inputs.label === "string" ? inputs.label : null;
 }
@@ -319,9 +411,11 @@ function builtOf(manifest: PlacesManifest & { pois_inputs?: unknown; build_input
  * reader running mokuji.js starts here instead of from a key it knows.
  *
  * Credits come from the files' own metadata (SPEC.md §6), so each segment is
- * opened, and a file listed beside the segments (the fuzzy address file) is
- * too when it is credited apart. The answer is kept at the edge under the
- * manifests' ETags, so a new manifest is a new answer.
+ * opened, and a file listed beside the segments (the fuzzy address file, the
+ * municipality file) is too when it is credited apart. The routing files
+ * follow the collections (ROUTINGS), their graph file opened for its credit.
+ * The answer is kept at the edge under the manifests' ETags, so a new
+ * manifest is a new answer.
  */
 export async function datasets(request: Request, env: Env, json: Json): Promise<Response> {
   return json(await catalogOf(env), 200, { "Cache-Control": `public, max-age=${JSON_TTL_S}` });
@@ -330,24 +424,34 @@ export async function datasets(request: Request, env: Env, json: Json): Promise<
 /** The catalog /v1/datasets answers, and /attribution is made from. */
 export async function catalogOf(env: Env): Promise<CatalogAnswer> {
   const configured = DATASETS.filter((d) => env[d.env]);
-  const loaded = await Promise.all(configured.map((d) => loadManifest(env, env[d.env])));
-  const cacheKey = `${CATALOG_ORIGIN}v${CATALOG_SHAPE}/${configured
-    .map((d, i) => `${d.id}=${encodeURIComponent(env[d.env])}@${encodeURIComponent(loaded[i].etag)}`)
-    .join("&")}`;
+  const routings = ROUTINGS.filter((r) => env[r.env]);
+  const [loaded, loadedRoutings] = await Promise.all([
+    Promise.all(configured.map((d) => loadManifest(env, env[d.env]))),
+    // A routing upload that cannot be read leaves its row out, not the
+    // catalog: /attribution, download.sh and the collections' smoke test
+    // read it, and the routing files have no smoke test of their own.
+    Promise.all(routings.map((r) => loadManifest(env, env[r.env], routingManifest(r.mode)).catch(routingFailed(r)))),
+  ]);
+  const cacheKey = `${CATALOG_ORIGIN}v${CATALOG_SHAPE}/${[
+    ...configured.map((d, i) => `${d.id}=${encodeURIComponent(env[d.env])}@${encodeURIComponent(loaded[i].etag)}`),
+    ...routings.map((r, i) => `${r.id}=${encodeURIComponent(env[r.env])}@${encodeURIComponent(loadedRoutings[i]?.etag ?? "none")}`),
+  ].join("&")}`;
   const cached = await caches.default.match(cacheKey);
   // What this function put there, below.
   if (cached) return cached.json<CatalogAnswer>();
 
-  const out = await Promise.all(
-    configured.map(async (d, i) => {
+  let partial = loadedRoutings.includes(null);
+  const out = await Promise.all([
+    ...configured.map(async (d, i) => {
       const key = env[d.env];
       const { manifest } = loaded[i];
       const dataset = await manifestDataset(env, key, null);
       const credited = credits(dataset);
-      if (manifest.jp_address_fuzzy) {
-        const fuzzy = await openListed(env, key, manifest.jp_address_fuzzy);
-        if (fuzzy.attribution) credited.attribution = [...new Set([...credited.attribution, fuzzy.attribution])];
-        if (fuzzy.license) credited.license = [...new Set([...credited.license, fuzzy.license])];
+      for (const listed of [manifest.jp_address_fuzzy, manifest.jp_reverse_municipalities]) {
+        if (!listed) continue;
+        const beside = await openListed(env, key, listed);
+        if (beside.attribution) credited.attribution = [...new Set([...credited.attribution, beside.attribution])];
+        if (beside.license) credited.license = [...new Set([...credited.license, beside.license])];
       }
       const entry: DatasetEntry = {
         id: d.id,
@@ -369,12 +473,21 @@ export async function catalogOf(env: Env): Promise<CatalogAnswer> {
         files: listedFiles(key, manifest),
       };
       return entry;
-    })
-  ).catch((e: unknown) => {
+    }),
+    ...routings.map(async (r, i) => {
+      const loadedRouting = loadedRoutings[i];
+      return loadedRouting ? routingEntry(env, r, env[r.env], loadedRouting).catch(routingFailed(r)) : null;
+    }),
+  ]).catch((e: unknown) => {
     if (e instanceof DatasetError) throw e;
     throw new DatasetError(503, messageOf(e));
   });
-  const body: CatalogAnswer = { datasets: out };
+  const datasets = out.filter((d): d is DatasetEntry => d !== null);
+  partial ||= datasets.length < out.length;
+  const body: CatalogAnswer = { datasets };
+  // An answer short of a routing row is not kept, so that it comes back
+  // as soon as its files can be read.
+  if (partial) return body;
   keep(
     caches.default.put(
       cacheKey,

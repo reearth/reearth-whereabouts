@@ -14,13 +14,13 @@ addresses are rebuilt weekly when their sources change (operations.md, "Monthly
 POIs, postal codes and addresses"). The other sources in [First sources](#first-sources)
 are still proposals.
 
-Re:Earth Places builds its search indexes from open data. This document fixes
+Re:Earth Whereabouts builds its search indexes from open data. This document fixes
 how the repository records which data went in, so that anyone can rebuild an
 index from the same inputs and send a pull request that adds a source.
 
 The layout follows [Mapterhorn](https://github.com/mapterhorn/mapterhorn),
 which does the same for terrain: one folder per source, scripts and metadata in
-git, data never in git. Where Places differs from Mapterhorn, the reason is
+git, data never in git. Where Whereabouts differs from Mapterhorn, the reason is
 given in place.
 
 ## Principles
@@ -56,6 +56,10 @@ sources/
   jp-ksj-n02/            国土数値情報's railway stations, their ridership and
                          municipalities, plus DATASET-*.pdf, the pages that
                          state the licenses
+  overture-transportation/, osm-japan/
+                         road and path networks for the routing files: no
+                         normalize.py or sample, since the routing build
+                         reads them whole
 indexes/
   places-world.json      which sources, tokenizer, shard rule, license family
   pois-jp.json           the POI index of Japan
@@ -64,7 +68,11 @@ pipeline/
   pois.py                the same for a POI index, with its own prior
   policy.py              which names are indexed, and the ranking prior
   shard.py               the continent rule
-  mokuji.py, tools.json  the mokuji CLI, built at a pinned commit
+  mokuji.py, tools.json  the mokuji CLI, a pinned release
+  routing.py, routing.json  the routing files' license check, gate and
+                         metadata, around the build scripts beside it
+  drive-route/, walk-route/  the routing files' build scripts, each with a
+                         README on how its file is made
 schema/
   source.schema.json
   index.schema.json
@@ -111,7 +119,9 @@ rest reads with the standard library.
   `LicenseRef-JP-GSToU-2.0`. `attribution` is the exact string that indexes
   built from this source carry in their mokuji metadata (SPEC §6), and
   therefore what the API returns.
-- `kind` is one or more of `place`, `poi`, `address`, `postal`, `boundary`.
+- `kind` is one or more of `place`, `poi`, `address`, `postal`, `boundary`,
+  `names`, or `network` for roads and paths that the routing files are made
+  of (operations.md, "Routing files").
 - `coverage` is `world` or a list of ISO 3166-1 alpha-2 codes. It feeds the
   published coverage table.
 - `fetch` lists every file a build reads, including the small ones: GeoNames'
@@ -221,7 +231,7 @@ An index definition names the sources it reads and how the output is built:
 `license_family` is `permissive` (CC0, CC-BY-4.0, Apache-2.0,
 CDLA-Permissive-2.0 and similar) or `odbl`; `schema/license-families.json`
 lists the identifiers in each. CI rejects an index whose sources do not all
-fall in its family. Mapterhorn refuses share-alike data; Places needs
+fall in its family. Mapterhorn refuses share-alike data; Whereabouts needs
 OpenStreetMap and Overture Divisions, so it keeps them in separate files
 instead and publishes those files under ODbL.
 
@@ -353,9 +363,10 @@ python3 pipeline/build.py indexes/places-world.json --out build/v1
 
 `pipeline/build.py` does, in order:
 
-1. Checks the license family, and builds the mokuji CLI at the commit
-   `pipeline/tools.json` pins (a `git archive` of a local clone, or a clone
-   from GitHub).
+1. Checks the license family, and gets the mokuji CLI at the release
+   `pipeline/tools.json` pins: the release's binary, checked against its
+   hash, or where there is none for the platform, a build of the release's
+   commit (a `git archive` of a local clone, or a clone from GitHub).
 2. Reads every record, keeps the categories asked for, and writes one corpus
    line per record into its shard: the continent of its country by
    `countryInfo.txt`. A record with no country is in no shard. With
@@ -1067,7 +1078,7 @@ their prefix: `上野` was 上野駅, 京成上野駅, 上野御徒町駅, 上�
 it: a station's comes from ridership and a landmark's from Overture's
 confidence, which is near 0.99 for most of them, and lowering stations to
 let landmarks through put 札幌駅 below fifteen (above, "lines"). So the
-Worker spreads them out (`packages/places/src/complete.ts`, `spreadStations`): after the
+Worker spreads them out (`packages/whereabouts/src/complete.ts`, `spreadStations`): after the
 leading exact matches and the first result, 国土数値情報's stations take
 every other place, each kind in its own order, and when one runs out the
 other follows. Overture's station records are not spread (渋谷駅地下 and
@@ -1179,7 +1190,7 @@ A record of another source of a natural feature's name more than 5 km from
 every feature of that name, and that is no natural feature itself, is a
 misplaced copy and lowered (`Facilities.natural`): Meta's 華厳の滝, a
 historic site in 日光市's town 10 km from the falls, came first, since its
-name is the query and the falls are shown as 華厳滝 (packages/places/src/complete.ts puts the
+name is the query and the falls are shown as 華厳滝 (packages/whereabouts/src/complete.ts puts the
 places shown under the very name typed first). One that is a natural
 feature is left alone, since GeoNames lacks namesakes (高尾山 in 徳島県).
 
@@ -1271,7 +1282,7 @@ cells terms:
   of `near.cover_precision` characters (3 unless set; no finer than the
   coarsest of the precisions) that its documents are in. Before looking a
   point up, the Worker checks whether any cell it would look in, at any
-  precision, lies within a listed cell (`nearCovers` in `packages/places/src/complete.ts`),
+  precision, lies within a listed cell (`nearCovers` in `packages/whereabouts/src/complete.ts`),
   and skips the file, without opening it, when none does. Every document is
   in a listed cell, so a skip never loses a result: it is not a bounding box,
   which for Japan (24.0° to 45.5° N, 122.9° to 154.0° E, 与那国 to 南鳥島)
@@ -1301,7 +1312,7 @@ name before putting the cell in front of it, with the same three steps
 full-width space would otherwise keep a space after the colon, where the
 query has none. The separator is not a space for the same reason. The cell
 is computed the same way on both sides, by halving intervals
-(`pipeline/geohash.py`, `packages/places/src/geohash.ts`; checked equal on 100,000 points).
+(`pipeline/geohash.py`, `packages/whereabouts/src/geohash.ts`; checked equal on 100,000 points).
 No change to mokuji or its reader is needed: a key is a prefix like any
 other, looked up with `MokujiCollection.liveIn`.
 
@@ -1357,7 +1368,7 @@ text split on tabs, with names split on U+001F, so the id has to be text
 without either; base64url is ASCII letters, digits, `-` and `_`, and has no
 colon. The file's metadata names what was left out, `id_prefix` in `attrs`
 (`mokuji build --meta id_prefix=overture-places:`), and the Worker writes the
-id out again (`packages/places/src/complete.ts`, `expandId`), so the API's `source` is what
+id out again (`packages/whereabouts/src/complete.ts`, `expandId`), so the API's `source` is what
 it was. The version is told by the id itself, not by a column count: an id
 with a colon is written out (pois-v1, every place file), one of 22 base64url
 characters in a file with `id_prefix` is compact. A file without `id_prefix`
@@ -1521,7 +1532,7 @@ counted:
   "index": "places-world",
   "built_at": "2026-10-01T00:40:00Z",
   "pipeline": { "commit": "…", "dirty": true },
-  "mokuji": { "repo": "https://github.com/reearth/mokuji", "commit": "6dfeed4…" },
+  "mokuji": { "repo": "https://github.com/reearth/mokuji", "version": "0.4.0", "commit": "b2101be…" },
   "files": [
     {
       "source": "geonames",
@@ -1569,7 +1580,7 @@ upstream outage is not the pull request's fault.
 ## License policy
 
 A source is accepted when using its data does not get in the way of the
-people who use Places: they should be able to put results in any application,
+people who use Whereabouts: they should be able to put results in any application,
 commercial or not, with a credit line as the only obligation.
 
 | Accepted | Accepted in a separate `odbl` index | Not accepted |
@@ -1592,8 +1603,10 @@ commercial or not, with a credit line as the only obligation.
 - **Japan Post's postal code data** claims no copyright and may be freely
   distributed, in no license's words: `LicenseRef-JP-JapanPost-ZipCode`
   ([jp-postal](../sources/jp-postal/README.md#license)).
-- **ODbL** (OpenStreetMap, Overture Divisions) is accepted because it is kept
-  in separate index files. Our reading of ODbL is that search results shown in
+- **ODbL** (OpenStreetMap, Overture Divisions and Transportation) is accepted
+  because it is kept in separate index files. The routing files are the
+  first: `pipeline/routing.json` puts them in the `odbl` family, and
+  `scripts/validate.py` checks their sources as it checks an index's. Our reading of ODbL is that search results shown in
   an application are a Produced Work, which needs a credit line only, while the
   index files themselves are a derivative database and are published under
   ODbL. Keeping ODbL data out of the `permissive` files means that a user who
@@ -1609,6 +1622,8 @@ commercial or not, with a credit line as the only obligation.
 | `jp-abr` | アドレス・ベース・レジストリ | served as `jp-address-v2`, built in mokuji `demo/addresses` and `demo/fuzzy` from the town master of 2026-11-15; no source folder yet |
 | `jp-postal` | 日本郵便 KEN_ALL | served as `jp-postal-v1`, built in mokuji `demo/postal` from the table of 2026-10-30; no source folder yet |
 | `jp-ksj-n02` | 国土数値情報 鉄道データ, 駅別乗降客数データ and 行政区域データ: 9,046 stations, with their lines, ridership and municipality | in `sources/jp-ksj-n02`; pois-v6 built from N02-25 (2025年度), S12-25 and N03-2026 |
+| `overture-transportation` | Overture Maps Transportation, Japan's roads (ODbL) | in `sources/overture-transportation`; the drive files, uploaded under `routing/` and read by `/v1/jp-route` (operations.md, "Routing files") |
+| `osm-japan` | Geofabrik's OSM extract of Japan (ODbL) | in `sources/osm-japan`; the walk files, and the drive files' junction names and which roads are toll roads or 自動車専用道路, uploaded under `routing/` and read by `/v1/jp-route` |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
 | `wikidata` | multilingual names, sitelinks | measured coverage only (concept memo, Wikidata でどこまで埋まるか) |
 

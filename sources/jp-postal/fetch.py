@@ -28,7 +28,7 @@ def iso(t):
 
 
 def download(url, dest):
-    req = urllib.request.Request(url, headers={"User-Agent": "reearth-places fetch"})
+    req = urllib.request.Request(url, headers={"User-Agent": "reearth-whereabouts fetch"})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = r.read()
         modified = r.headers.get("Last-Modified")

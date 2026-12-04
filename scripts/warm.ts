@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Drives POST /v1/_warm until the set is done.
 //
-//   WARM_SECRET=... node scripts/warm.ts --structural [--url https://places.reearth.land]
+//   WARM_SECRET=... node scripts/warm.ts --structural [--url https://whereabouts.reearth.land]
 //   WARM_SECRET=... node scripts/warm.ts --prefixes prefixes.json
 //
 // Every request is answered by the data center nearest to where this runs, so
@@ -12,7 +12,7 @@ import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
   options: {
-    url: { type: "string", default: "https://places.reearth.land" },
+    url: { type: "string", default: "https://whereabouts.reearth.land" },
     structural: { type: "boolean", default: false },
     prefixes: { type: "string" },
     file: { type: "string" },

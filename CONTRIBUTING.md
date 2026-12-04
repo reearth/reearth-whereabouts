@@ -38,6 +38,8 @@ python3 sources/geonames/normalize.py --dir work/geonames --out work/geonames/re
 python3 pipeline/build.py indexes/places-world.json --out build/v1
 ```
 
-`pipeline/build.py` builds the mokuji CLI at the commit `pipeline/tools.json`
-pins, from a clone at `../mokuji` (or `MOKUJI_REPO`), or from GitHub. `work/`
-and `build/` are not in git.
+`pipeline/build.py` downloads the mokuji CLI at the release
+`pipeline/tools.json` pins, checked against its hash, or builds the release's
+commit where the release has no binary for the platform, from a clone at
+`../mokuji` (or `MOKUJI_REPO`), or from GitHub. `work/` and `build/` are not
+in git.

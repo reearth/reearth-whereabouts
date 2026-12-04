@@ -1,0 +1,146 @@
+<!doctype html>
+<!-- The link preview image. Rendered to site/og-en.png and site/og-ja.png
+     (1200 × 630), and to the GitHub repository's social preview (1280 × 640),
+     by site/brand/render.sh; ?lang=ja for the Japanese one. The page's own
+     look: its paper, ink, display face and one accent (site/style.css), and
+     the example queries under its search box (site/app.js EXAMPLES), each
+     with the answer production gave on 2026-12-01. If those change, change
+     this. Not copied into dist-site/ (scripts/build-site.py copies files, not
+     folders). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500&family=Shippori+Mincho+B1:wght@700&family=JetBrains+Mono:wght@400&display=block"
+    />
+    <style>
+      :root {
+        --paper: #f6f4ef;
+        --surface: #ffffff;
+        --ink: #16191a;
+        --ink-dim: #5b6164;
+        --line: #e2ded5;
+        --pin: #0d7a68;
+        --font: "IBM Plex Sans JP", sans-serif;
+        --display: "Shippori Mincho B1", serif;
+        --mono: "JetBrains Mono", monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font);
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        align-items: center;
+        gap: 56px;
+        padding: 0 72px;
+      }
+      html[lang="en"] [lang="ja"],
+      html[lang="ja"] [lang="en"] {
+        display: none;
+      }
+      h1 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 700;
+        font-size: 76px;
+        line-height: 1.15;
+      }
+      .tagline {
+        margin: 28px 0 0;
+        color: var(--ink-dim);
+        font-size: 25px;
+        line-height: 1.5;
+      }
+      ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      li {
+        padding: 20px 26px;
+        border-top: 1px solid var(--line);
+      }
+      li:first-child {
+        border-top: 0;
+      }
+      .q {
+        font-family: var(--mono);
+        font-size: 18px;
+        color: var(--ink-dim);
+      }
+      .a {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        margin-top: 4px;
+        font-size: 23px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .a::before {
+        content: "";
+        flex: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--pin);
+        transform: translateY(-3px);
+      }
+      .kind {
+        margin-left: auto;
+        font-size: 16px;
+        font-weight: 400;
+        color: var(--ink-dim);
+      }
+    </style>
+  </head>
+  <body>
+    <div>
+      <h1>Re:Earth<br />Whereabouts</h1>
+      <p class="tagline">
+        <span lang="en">Open search for places and routes.</span>
+        <span lang="ja">場所と経路を、オープンに検索。</span>
+      </p>
+    </div>
+    <ol>
+      <li>
+        <div class="q"><span lang="en">Tokyo Tower</span><span lang="ja">東京タワー</span></div>
+        <div class="a">
+          <span lang="en">Tokyo Tower</span><span lang="ja">東京都港区芝公園4丁目</span>
+          <span class="kind"><span lang="en">Asia</span><span lang="ja">施設</span></span>
+        </div>
+      </li>
+      <li>
+        <div class="q">100-0005</div>
+        <div class="a">東京都千代田区丸の内<span class="kind"><span lang="en">postal code</span><span lang="ja">郵便番号</span></span></div>
+      </li>
+      <li>
+        <div class="q">東京都千代田区丸の内1-9-1</div>
+        <div class="a">東京都千代田区丸の内1丁目<span class="kind"><span lang="en">address</span><span lang="ja">住所</span></span></div>
+      </li>
+      <li>
+        <div class="q">Paris</div>
+        <div class="a">Paris<span class="kind"><span lang="en">Europe</span><span lang="ja">ヨーロッパ</span></span></div>
+      </li>
+    </ol>
+    <script>
+      if (new URLSearchParams(location.search).get("lang") === "ja") document.documentElement.lang = "ja";
+    </script>
+  </body>
+</html>

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Turn a polygon layer into a corpus that answers "which polygon holds this point".
 
-Copied unchanged in what it does from mokuji's demo/reverse/covering.py at
-51b710c; pipeline/jp.py runs it for the jp-reverse file, a prefecture at a
-time.
+Copied from mokuji's demo/reverse/covering.py at 51b710c; pipeline/jp.py runs
+it for the jp-reverse file, a prefecture at a time. Two options are this
+repository's: `--areas`, which gives each area its municipality as the
+registry numbers it today and the census's counts summed over its parts
+(link.py --areas), and `--code-term`, which keys each area by its KEY_CODE too,
+so that the file answers an area code with its polygon.
 
 Reverse geocoding is a spatial query, and a concordance has no spatial index. It
 does not need one. A geohash cell is a string whose *prefixes are the cells that
@@ -48,6 +51,16 @@ BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
 # is what the source is published at. `--decimals 5` rounds to about a metre;
 # that is the publisher's call, so it is an option rather than the default.
 SCALE = 1_000_000
+
+
+def area_key(code, municipality):
+    """An area's key in areas.tsv: its KEY_CODE, or, for a piece of land the
+    census gives no small area (87 of them, uninhabited and unnamed, whose
+    KEY_CODE is their prefecture's two digits and names no one area), the
+    code and its municipality (`13@13402`), so that pieces in different
+    municipalities are not one. link.py --areas writes them so, and
+    covering.py and municipalities.py read them so."""
+    return code if len(code) >= 9 else f"{code}@{municipality}"
 
 
 def snap(rings, scale):
@@ -334,6 +347,19 @@ def main():
         "included, by the census's PREF and CITY codes, which are the first "
         "five digits of the registry's lg_code",
     )
+    parser.add_argument(
+        "--areas",
+        help="link.py --areas' table: each area's municipality code today, for "
+        "MUNICIPALITY_CODE (and the MUNICIPALITY --municipalities names), and "
+        "its population and households over all its parts, for POPULATION and "
+        "HOUSEHOLDS",
+    )
+    parser.add_argument(
+        "--code-term",
+        action="store_true",
+        help="index the --terms-field value (KEY_CODE) as a term too: digits, "
+        "which no geohash cell of Japan begins with",
+    )
     parser.add_argument("--stats", action="store_true")
     args = parser.parse_args()
 
@@ -350,6 +376,11 @@ def main():
             extra[value] = keys
             if own:
                 linked[value] = own
+    areas = {}
+    if args.areas:
+        for line in pathlib.Path(args.areas).read_text(encoding="utf-8").splitlines():
+            code, today, _, population, households = line.split("\t")
+            areas[code] = (today, population, households)
     data = json.loads(pathlib.Path(args.geojson).read_text(encoding="utf-8"))
 
     # Documents in spatial order, so that the payload blocks group neighbours.
@@ -384,8 +415,11 @@ def main():
     for feature in features:
         rings = snap(rings_of(feature["geometry"]), scale)
         properties = dict(feature.get("properties") or {})
+        code = f"{properties.get('PREF') or ''}{properties.get('CITY') or ''}"
+        if area := areas.get(area_key(str(properties.get(args.terms_field) or ""), code)):
+            code, properties["POPULATION"], properties["HOUSEHOLDS"] = area
+        properties["MUNICIPALITY_CODE"] = code
         if names is not None:
-            code = f"{properties.get('PREF') or ''}{properties.get('CITY') or ''}"
             properties["MUNICIPALITY"] = names.get(code) or properties.get("CITY_NAME") or ""
             if code not in names:
                 unnamed.add(code)
@@ -408,6 +442,12 @@ def main():
         text = f"{label} {cells_text}" if args.key and label else cells_text
         if keys := extra.get(str(properties.get(args.terms_field))):
             text = f"{keys} {text}"
+        # A piece of land the census gives no small area (87 of them, uninhabited
+        # and unnamed) has its prefecture's two digits for a KEY_CODE, which
+        # names no one area, and is not keyed by it.
+        own_code = str(properties.get(args.terms_field) or "")
+        if args.code_term and len(own_code) >= 9:
+            text = f"{own_code} {text}"
         shown = (
             "\x1f".join(str(properties.get(f) or "") for f in payload_fields)
             if payload_fields

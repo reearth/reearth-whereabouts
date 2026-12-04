@@ -5,13 +5,13 @@
   "website": "https://i2fas.mhlw.go.jp/faspub/IO_S011001.do",
   "license": "LicenseRef-JP-PDL-1.0",
   "license_url": "https://i2fas.mhlw.go.jp/termsofuse.htm",
-  "attribution": "「食品衛生申請等システム」（厚生労働省）（https://i2fas.mhlw.go.jp/faspub/IO_S011001.do）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）",
+  "attribution": "「食品衛生申請等システム」（厚生労働省）（https://i2fas.mhlw.go.jp/faspub/IO_S011001.do）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）",
   "datasets": [
     {
       "dataset": "MHLW",
       "code": "w",
       "license": "LicenseRef-JP-PDL-1.0",
-      "attribution": "「食品衛生申請等システム」（厚生労働省）（https://i2fas.mhlw.go.jp/faspub/IO_S011001.do）を加工してRe:Earth Placesが作成, 公共データ利用規約（第1.0版）"
+      "attribution": "「食品衛生申請等システム」（厚生労働省）（https://i2fas.mhlw.go.jp/faspub/IO_S011001.do）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）"
     }
   ],
   "kind": [

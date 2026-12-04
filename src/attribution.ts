@@ -6,6 +6,11 @@
 // the files' own (SPEC.md §6), the licenses' names and terms src/licenses.ts.
 // It uses the landing page's stylesheet and the shared nav bar (site/).
 //
+// The routing files /v1/jp-route reads (jp-drive, jp-walk) are in the
+// catalog too, after the collections, credited as their graph files are, as
+// every answer of /v1/jp-route is; what a route shown has to credit, which
+// differs, is said once before them (routingAbout).
+//
 // GET /attribution/<id>.txt is a dataset's credits as text, to keep with a
 // copy of its files: scripts/download.sh saves it as ATTRIBUTION.txt.
 
@@ -28,6 +33,7 @@ interface Words {
   credits: string;
   json: string;
   about: "about" | "about_ja";
+  routingAbout: string;
 }
 
 const ESCAPED: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -35,9 +41,9 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ESCAPED[c]
 
 const TEXT: Record<Lang, Words> = {
   en: {
-    title: "Attribution — Re:Earth Places",
+    title: "Attribution — Re:Earth Whereabouts",
     h1: "Attribution",
-    lede: `Re:Earth Places is built from open data, each dataset under its sources' licenses. Where you use a dataset, its API answers or its files, show its credits below. Where there is no room for them, as in a map's corner, show <strong>Re:Earth Places</strong> linked to this page (<code>https://places.reearth.land/attribution</code>), as this site does. That is a credit by a link to the information, as CC BY 4.0 allows (3(a)(2)); the Public Data License 1.0 and the Government Standard Terms 2.0 both allow their content to be used under CC BY 4.0.`,
+    lede: `Re:Earth Whereabouts is built from open data, each dataset under its sources' licenses. Where you use a dataset, its API answers or its files, show its credits below. Where there is no room for them, as in a map's corner, show <strong>Re:Earth Whereabouts</strong> linked to this page (<code>https://whereabouts.reearth.land/attribution</code>), as this site does. That is a credit by a link to the information, as CC BY 4.0 allows (3(a)(2)); the Public Data License 1.0 and the Government Standard Terms 2.0 both allow their content to be used under CC BY 4.0.`,
     pois: "An API answer of jp-pois carries only the credits of the places it returns (attribution). The files, used whole, carry all of those below.",
     text: "These credits as text",
     textNote: "download.sh saves it with the files, as ATTRIBUTION.txt.",
@@ -45,11 +51,12 @@ const TEXT: Record<Lang, Words> = {
     credits: "Credits",
     json: `The same, for a program: <a href="/v1/datasets"><code>/v1/datasets</code></a> (<code>attribution</code>, <code>licenses</code>).`,
     about: "about",
+    routingAbout: `Walking and driving routes in Japan (<code>/v1/jp-route</code>) are made from OpenStreetMap and Overture Maps, under the Open Database License. A route is a Produced Work of that database: wherever one is shown, show its credit (the answer's <code>attribution</code>) where its users see it, near the map or the directions, without a click, with a link to <a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a>. A link to this page alone is not enough for routes.`,
   },
   ja: {
-    title: "出典 — Re:Earth Places",
+    title: "出典 — Re:Earth Whereabouts",
     h1: "出典",
-    lede: `Re:Earth Places はオープンデータから作っていて、データセットごとに元データのライセンスに従います。データセット（API の答えやファイル）を使うときは、下の出典を表示してください。地図の隅のように場所がないときは、このサイト自身がしているように、このページ（<code>https://places.reearth.land/ja/attribution</code>）へのリンクを付けて <strong>Re:Earth Places</strong> と表示してください。これは CC BY 4.0 が認める、出典の情報へのリンクによる表示です（3(a)(2)）。公共データ利用規約 1.0 と政府標準利用規約 2.0 は、どちらも CC BY 4.0 に従った利用を認めています。`,
+    lede: `Re:Earth Whereabouts はオープンデータから作っていて、データセットごとに元データのライセンスに従います。データセット（API の答えやファイル）を使うときは、下の出典を表示してください。地図の隅のように場所がないときは、このサイト自身がしているように、このページ（<code>https://whereabouts.reearth.land/ja/attribution</code>）へのリンクを付けて <strong>Re:Earth Whereabouts</strong> と表示してください。これは CC BY 4.0 が認める、出典の情報へのリンクによる表示です（3(a)(2)）。公共データ利用規約 1.0 と政府標準利用規約 2.0 は、どちらも CC BY 4.0 に従った利用を認めています。`,
     pois: "jp-pois の API の答えには、返した施設の出典だけが入ります（attribution）。ファイルを丸ごと使うときの出典は、下のすべてです。",
     text: "この出典をテキストで",
     textNote: "download.sh で落とすと、ファイルと一緒に ATTRIBUTION.txt として入ります。",
@@ -57,13 +64,13 @@ const TEXT: Record<Lang, Words> = {
     credits: "出典",
     json: `プログラムから読むなら同じものが <a href="/v1/datasets"><code>/v1/datasets</code></a> にあります（<code>attribution</code>、<code>licenses</code>）。`,
     about: "about_ja",
+    routingAbout: `日本の徒歩と車の経路（<code>/v1/jp-route</code>）は、OpenStreetMap と Overture Maps から Open Database License のもとで作っています。経路はそのデータベースの「生成物」（Produced Work）にあたります。経路を表示するときは、その出典（答えの <code>attribution</code>）を、地図や道順の近くの、クリックしなくても見える場所に表示し、<a href="https://www.openstreetmap.org/copyright">openstreetmap.org/copyright</a> へのリンクを付けてください。経路については、このページへのリンクだけでは足りません。`,
   },
 };
 
 export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
   const t = TEXT[lang];
-  const sections = datasets
-    .map((d) => {
+  const section = (d: DatasetEntry) => {
       const licenses = d.licenses
         .map((l) => (l.url ? `<a href="${esc(l.url)}">${esc(lang === "ja" ? l.name_ja : l.name)}</a>` : esc(l.id)))
         .join(lang === "ja" ? "、" : ", ");
@@ -77,8 +84,14 @@ export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
         <ul class="sources">${credits}</ul>
         <p class="text"><a href="/attribution/${esc(d.id)}.txt" download="ATTRIBUTION-${esc(d.id)}.txt">${esc(t.text)}（${esc(d.id)}.txt）</a><span>${esc(t.textNote)}</span></p>
       </section>`;
-    })
-    .join("\n");
+  };
+  // The routing files after the collections, with what a route shown credits.
+  const isRouting = (d: DatasetEntry) => d.endpoint === "/v1/jp-route";
+  const routing = datasets.filter(isRouting);
+  const sections = [
+    ...datasets.filter((d) => !isRouting(d)).map(section),
+    ...(routing.length ? [`<p class="section-lede routing" id="route">${t.routingAbout}</p>`, ...routing.map(section)] : []),
+  ].join("\n");
   return `<!doctype html>
 <html lang="${lang}" data-lang="${lang}">
 <head>
@@ -86,9 +99,9 @@ export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${esc(t.title)}</title>
 <meta name="color-scheme" content="light dark" />
-<link rel="canonical" href="https://places.reearth.land${lang === "ja" ? "/ja" : ""}/attribution" />
-<link rel="alternate" hreflang="en" href="https://places.reearth.land/attribution" />
-<link rel="alternate" hreflang="ja" href="https://places.reearth.land/ja/attribution" />
+<link rel="canonical" href="https://whereabouts.reearth.land${lang === "ja" ? "/ja" : ""}/attribution" />
+<link rel="alternate" hreflang="en" href="https://whereabouts.reearth.land/attribution" />
+<link rel="alternate" hreflang="ja" href="https://whereabouts.reearth.land/ja/attribution" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <script src="/reearth-nav.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -97,14 +110,14 @@ export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
 <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-<reearth-nav current="places" tone="light" solid>
+<reearth-nav current="whereabouts" tone="light" solid>
   <div slot="end" class="lang-switch">
     <a href="/attribution" hreflang="en" data-set-lang="en">EN</a>
     <a href="/ja/attribution" hreflang="ja" data-set-lang="ja">日本語</a>
   </div>
 </reearth-nav>
 <main class="attribution">
-  <p class="eyebrow"><a href="${lang === "ja" ? "/ja/" : "/"}">Re:Earth Places</a></p>
+  <p class="eyebrow"><a href="${lang === "ja" ? "/ja/" : "/"}">Re:Earth Whereabouts</a></p>
   <h1>${esc(t.h1)}</h1>
   <p class="section-lede">${t.lede}</p>
   ${sections}
@@ -120,10 +133,10 @@ export function attributionPage(lang: Lang, datasets: DatasetEntry[]): string {
 export function attributionText(d: DatasetEntry): string {
   const credits = [...new Set(d.attribution.flatMap((a) => a.split("; ")))];
   const lines = [
-    `Re:Earth Places — ${d.id}`,
+    `Re:Earth Whereabouts — ${d.id}`,
     d.about,
     d.about_ja ?? "",
-    `https://places.reearth.land/attribution#${d.id}`,
+    `https://whereabouts.reearth.land/attribution#${d.id}`,
     "",
     "Licenses / ライセンス",
     ...d.licenses.map((l) => `  ${l.name}${l.name_ja !== l.name ? ` (${l.name_ja})` : ""}${l.url ? ` — ${l.url}` : ""}`),
@@ -131,7 +144,7 @@ export function attributionText(d: DatasetEntry): string {
     "Credits / 出典",
     ...credits.map((c) => `  ${c}`),
     "",
-    `Built ${d.built ?? "?"}; the catalog: https://places.reearth.land/v1/datasets`,
+    `Built ${d.built ?? "?"}; the catalog: https://whereabouts.reearth.land/v1/datasets`,
     "",
   ];
   return lines.filter((l, i) => l !== "" || lines[i - 1] !== "").join("\n");

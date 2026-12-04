@@ -21,9 +21,13 @@ import json
 import pathlib
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import relay  # noqa: E402  (JP_RELAY: from outside Japan)
 
 URL = ("https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212020&code={code}"
        "&coordSys=1&format=shape&downloadType=5")
@@ -35,7 +39,7 @@ def now():
 
 
 def download(url, dest):
-    req = urllib.request.Request(url, headers={"User-Agent": "reearth-places fetch"})
+    req = relay.request(url)
     with urllib.request.urlopen(req, timeout=300) as r:
         data = r.read()
     dest.parent.mkdir(parents=True, exist_ok=True)

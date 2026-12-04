@@ -35,6 +35,14 @@ The output is one census `KEY_CODE` per line with the keys it takes, which
 `covering.py --terms links.tsv` adds to that polygon's document, and, when the
 area's name names exactly one 町字, that 町字's key in a third column, which
 covering.py gives the feature as its LINKED_ADDRESS.
+
+A municipality the census names and the registry no longer has is looked for
+under the ones that replaced it (successors.json): Hamamatsu's seven wards of
+2020, which the registry has as the three of 2024. `--areas` writes every census
+area once more, whether or not it took a key: its municipality as the
+registry numbers it today, its extent, and the census's population and
+households, summed over its parts (areas.tsv, which covering.py, towns.py and
+municipalities.py read).
 """
 
 import argparse
@@ -42,13 +50,14 @@ import collections
 import csv
 import glob
 import json
+import math
 import pathlib
 import re
 import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from covering import contains, rings_of
+from covering import area_key, contains, rings_of
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOKENIZERS = ROOT / "node_modules" / "mokuji" / "dist" / "tokenizers.js"
@@ -57,6 +66,18 @@ TOKENIZERS = ROOT / "node_modules" / "mokuji" / "dist" / "tokenizers.js"
 TOWN_LEVELS = ["pref", "county", "city", "ward", "oaza_cho", "chome", "koaza"]
 
 KANJI = "〇一二三四五六七八九"
+
+def successors(path=pathlib.Path(__file__).resolve().parent / "successors.json"):
+    """The census's municipalities the registry has replaced, by code (PREF
+    and CITY), with those that took their areas, in successors.json: 浜松市's
+    seven wards of 2020, three since 2024-01-01, and whatever is replaced
+    next. Where there is more than one, an area goes to the one its 町字 are
+    in, and failing any to the first."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {m["code"]: m["successors"] for event in data["replaced"] for m in event["municipalities"]}
+
+
+SUCCESSORS = successors()
 
 
 def kanji(number):
@@ -116,6 +137,12 @@ def main():
     parser.add_argument("--boundaries", required=True, help="glob of the census GeoJSON")
     parser.add_argument("--skip", default="HCODE=8154", help="as covering.py --skip")
     parser.add_argument("--out", default="links.tsv")
+    parser.add_argument(
+        "--areas",
+        help="also write every census area: KEY_CODE, its municipality's code "
+        "today, its extent (west,south,east,north, to 10^-5 degree, outward), "
+        "population and households",
+    )
     args = parser.parse_args()
     skip_name, _, skip_value = args.skip.partition("=")
 
@@ -148,8 +175,29 @@ def main():
         for name in names:
             by_name[row["lg_code"][:5]].setdefault(fold(name), []).append(town_id)
 
+    # A successor the registry does not have is a mistake in successors.json;
+    # a replaced municipality the registry still has, an entry no longer
+    # needed. Either is said, and the first stops the build.
+    in_force = {row["lg_code"][:5] for row, _ in towns.values()}
+    if missing := sorted({c for cs in SUCCESSORS.values() for c in cs} - in_force):
+        sys.exit(f"successors.json names {', '.join(missing)}, which the registry has no 町字 in")
+    for code in sorted(SUCCESSORS.keys() & in_force):
+        print(f"successors.json: {code} is in the registry still, and its entry is not used", file=sys.stderr)
+
+    def names_in(code):
+        """The registry's 町字 by folded name, under the census's municipality
+        or, when the registry has replaced it, under its successors."""
+        if code in by_name or code not in SUCCESSORS:
+            return by_name.get(code, {})
+        merged = {}
+        for successor in SUCCESSORS[code]:
+            for name, ids in by_name.get(successor, {}).items():
+                merged.setdefault(name, []).extend(ids)
+        return merged
+
     # The census: every polygon, by KEY_CODE, bucketed for point tests.
     areas = []  # (key_code, rings, bbox)
+    totals = {}  # key_code -> [census code, west, south, east, north, population, households]
     grid = collections.defaultdict(list)
     links = collections.defaultdict(set)  # key_code -> town ids
     how = {}  # key_code -> method
@@ -166,6 +214,12 @@ def main():
             xs = [x for r in rings for x, _ in r]
             ys = [y for r in rings for _, y in r]
             bbox = (min(xs), min(ys), max(xs), max(ys))
+            # An area of several parts is one feature per part, its counts
+            # spread over them, mostly on the largest.
+            whole = totals.setdefault(area_key(code, props["PREF"] + props["CITY"]), [props["PREF"] + props["CITY"], *bbox, 0, 0])
+            whole[1:5] = min(whole[1], bbox[0]), min(whole[2], bbox[1]), max(whole[3], bbox[2]), max(whole[4], bbox[3])
+            whole[5] += int(props.get("JINKO") or 0)
+            whole[6] += int(props.get("SETAI") or 0)
             at = len(areas)
             areas.append((code, rings, bbox))
             for gx in range(int(bbox[0] * 10), int(bbox[2] * 10) + 1):
@@ -174,7 +228,7 @@ def main():
 
             if code in how:
                 continue  # a further part of an area already linked
-            names = by_name.get(props["PREF"] + props["CITY"], {})
+            names = names_in(props["PREF"] + props["CITY"])
             name = props.get("S_NAME") or ""
             plain = fold(re.sub(r"[（(].*?[）)]", "", name))
             if fold(name) in names or plain in names:
@@ -229,6 +283,10 @@ def main():
         else:
             methods["none"] += 1
 
+    # A piece with no small area is no 町字's: its two digits would key every
+    # piece of its prefecture at once.
+    for code in [c for c in links if len(c) < 9]:
+        del links[code]
     with open(args.out, "w", encoding="utf-8") as out:
         for code in sorted(links):
             terms = sorted({term_of[towns[t][1]] for t in links[code]})
@@ -237,6 +295,33 @@ def main():
             own = {term_of[towns[t][1]] for t in named.get(code, ())}
             line = f"{code}\t{' '.join(terms)}"
             out.write(f"{line}\t{own.pop()}\n" if len(own) == 1 else f"{line}\n")
+
+    if args.areas:
+        moved = collections.Counter()
+        with open(args.areas, "w", encoding="utf-8") as out:
+            for code in sorted(totals):
+                census, west, south, east, north, population, households = totals[code]
+                today = census
+                if census in SUCCESSORS:
+                    # The successor most of its 町字 are in, its name's above
+                    # all; failing any, the first.
+                    successors = SUCCESSORS[census]
+                    chosen = [towns[t][0]["lg_code"][:5] for t in (named.get(code) or links.get(code, ()))]
+                    votes = collections.Counter(c for c in chosen if c in successors)
+                    today = votes.most_common(1)[0][0] if votes else successors[0]
+                    moved[(census, today)] += 1
+                box = ",".join(
+                    f"{v:.5f}"
+                    for v in (
+                        math.floor(west * 1e5) / 1e5,
+                        math.floor(south * 1e5) / 1e5,
+                        math.ceil(east * 1e5) / 1e5,
+                        math.ceil(north * 1e5) / 1e5,
+                    )
+                )
+                out.write(f"{code}\t{today}\t{box}\t{population}\t{households}\n")
+        for (census, today), n in sorted(moved.items()):
+            print(f"  {n:6,} areas of {census} are in {today} today", file=sys.stderr)
 
     codes = {a[0] for a in areas}
     print(f"{len(codes):,} census areas, {len(links):,} with a key", file=sys.stderr)

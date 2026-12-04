@@ -10,7 +10,7 @@
 // first bytes of every segment, so a manifest that names a missing file fails
 // here rather than on a user's query.
 //
-// Usage: node scripts/smoke.ts [--base=https://places.reearth.land]
+// Usage: node scripts/smoke.ts [--base=https://whereabouts.reearth.land]
 
 // A module, for its top-level awaits: TypeScript reads a file that imports
 // and exports nothing as a script.
@@ -23,7 +23,7 @@ const args = Object.fromEntries(
   })
 );
 // A bare --base is `true`, and asks for "true…", as it always has.
-const BASE = String(args.base ?? "https://places.reearth.land");
+const BASE = String(args.base ?? "https://whereabouts.reearth.land");
 // A new version can take a few seconds to reach every data center.
 const ATTEMPTS = 5;
 const RETRY_MS = 3000;
@@ -103,7 +103,7 @@ await check("attribution, as text", "/attribution/jp-pois.txt", async (res) =>
   res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes("Credits / 出典") ? null : "no credits"
 );
 await check("nav bar", "/reearth-nav.js", async (res) =>
-  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('"places"') ? null : "no Places in it"
+  res.status !== 200 ? `HTTP ${res.status}` : (await res.text()).includes('"whereabouts"') ? null : "no Whereabouts in it"
 );
 await check("autocomplete, planet", `/v1/autocomplete?q=tokyo&lang=en`, json((b) =>
   rows(b)[0]?.name === "Tokyo" ? null : `first result ${JSON.stringify(rows(b)[0]?.name)}`
@@ -170,9 +170,12 @@ const asListed = (d: Row): Listed => {
   // Each URL checked above; the rest is only compared and printed.
   return { id: d.id, manifest: d.manifest, generation: d.generation, files: files as Listed["files"] };
 };
+// The routing files the catalog lists after them (jp-drive, jp-walk) are
+// not checked here: a collection's publish runs this and is put back when it
+// fails, and the routing files have no smoke test of their own.
 const catalog: Listed[] = [];
 await check("datasets", "/v1/datasets", json((b) => {
-  catalog.push(...rows(b, "datasets").map(asListed));
+  catalog.push(...rows(b, "datasets").map(asListed).filter((d) => d.id !== "jp-drive" && d.id !== "jp-walk"));
   const ids = catalog.map((d) => d.id).join(",");
   return ids === "places,jp-pois,jp-postal,jp-address,jp-reverse" ? null : `datasets ${ids}`;
 }));
