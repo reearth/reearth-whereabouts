@@ -41,7 +41,7 @@ explain; this page links there.
   lat, lon (as on Mokuji's page), and a click with both placed starts
   again; in places it shows its 町丁目. A line under the map says which.
 - **A route is drawn along its roads** in the accent, its ends dots as a
-  search's are, each joined to the road the route starts or ends on by a
+  search's look, drawn with the line (a circle layer, not markers), each joined to the road the route starts or ends on by a
   dashed line, the map moved to show it; a road hovered says its name.
   Under the box: its time and distance (a walk, its distance alone), the
   roads it takes (each once, the short and the nameless left out, two lines

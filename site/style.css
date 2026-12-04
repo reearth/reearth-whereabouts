@@ -528,11 +528,6 @@ html[data-lang="en"] .ends input {
   width: 20px;
   height: 20px;
 }
-/* A route's two ends are dots as a search's are, not targets. */
-.map .candidate.end {
-  cursor: default;
-  pointer-events: none;
-}
 /* The name of the road under the pointer on a route (app.js, route-hit). */
 .map .road-tip .maplibregl-popup-content {
   padding: 4px 8px;

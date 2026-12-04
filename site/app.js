@@ -67,6 +67,10 @@ if (window.maplibregl) {
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": pin, "line-width": 4.5 } });
     map.addLayer({ id: "route-hit", type: "line", source: "route", filter: ["==", ["get", "part"], "road"],
       paint: { "line-color": pin, "line-opacity": 0, "line-width": 16 } });
+    // The ends, as a search's dots look (style.css, .candidate), but drawn
+    // with the line, so that they never part from it.
+    map.addLayer({ id: "route-end", type: "circle", source: "route", filter: ["==", ["get", "part"], "end"],
+      paint: { "circle-radius": 7, "circle-color": pin, "circle-stroke-width": 2, "circle-stroke-color": surface } });
     roadTip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "road-tip", offset: 10 });
     map.on("mousemove", "route-hit", (e) => roadTip.setLngLat(e.lngLat).setText(e.features[0].properties.name).addTo(map));
     map.on("mouseleave", "route-hit", () => roadTip.remove());
@@ -504,7 +508,6 @@ let routing = 0;
 let lastRoute = null;
 // A route answered before the map's style loaded, drawn once it has.
 let pendingRoute = undefined;
-let endMarkers = [];
 // The hovered road's name (map.on("load")), taken away with its route.
 let roadTip = null;
 
@@ -642,10 +645,8 @@ function showRouteResult(body) {
 }
 
 // The route on the map: its line, each named road for a hover, the two ends
-// as a search's dots are, and the map moved to show it all.
+// as dots drawn with it (route-end), and the map moved to show it all.
 function showRoute(body) {
-  for (const m of endMarkers) m.remove();
-  endMarkers = [];
   roadTip?.remove();
   if (!map) return;
   const source = map.getSource("route");
@@ -656,6 +657,8 @@ function showRoute(body) {
   pendingRoute = undefined;
   const geometry = body?.found ? body.geometry : [];
   const roads = geometry.length ? body.roads ?? [] : [];
+  // The ends chosen, one before the other is (a click on the map), among routes only.
+  const points = mode === "routes" ? [ends.from, ends.to].filter(Boolean) : [];
   const gaps = geometry.length && body
     ? [[ends.from, geometry[0]], [ends.to, geometry[geometry.length - 1]]].filter(([p]) => p).map(([p, c]) => [[p.lon, p.lat], c])
     : [];
@@ -670,16 +673,9 @@ function showRoute(body) {
         properties: { part: "road", name },
         geometry: { type: "LineString", coordinates: geometry.slice(r.line[0], r.line[1] + 1) },
       })),
+    ...points.map((p) => ({ type: "Feature", properties: { part: "end" }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })),
   ];
   source.setData({ type: "FeatureCollection", features });
-  // The ends chosen, one before the other is (a click on the map), among routes only.
-  const points = mode === "routes" ? [ends.from, ends.to].filter(Boolean) : [];
-  for (const p of points) {
-    const el = document.createElement("div");
-    el.className = "candidate end";
-    el.title = p.name;
-    endMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map));
-  }
   if (!body) return;
   const all = [...geometry, ...points.map((p) => [p.lon, p.lat])];
   if (!all.length) return;
