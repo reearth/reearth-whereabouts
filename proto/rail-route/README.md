@@ -70,3 +70,20 @@ what one route touches, such as roads, and then only with precomputation
 - Walks are straight lines between group points, and stations more than 500 m
   apart under different names (a long underground passage) are not joined.
 - The map draws straight lines between stations, not the track.
+
+## What it would take
+
+Rail was left out of the first release of routes (TOWARD-RELEASE.md) for
+the first of these. Each is a step of its own:
+
+- **Timetables.** The minutes above stand in for them, and no amount of
+  tuning the speeds makes up for rapid and limited express services, a
+  train an hour against the 山手線, or through running. Which operators
+  publish theirs openly (as GTFS, or through 公共交通オープンデータセンター,
+  ODPT), under what terms, and which do not, is not yet surveyed.
+- **A search over the timetables,** such as RAPTOR, from a departure time.
+  This prototype's A* over a graph without times would not carry over.
+- **Lines as the trains run,** not as N02 names them, so that a change of
+  route name where the trains run on (大宮, 熱海) is not a change of train.
+- **Station entrances,** for the walks to and from a station
+  ([trip-route](../trip-route)).
