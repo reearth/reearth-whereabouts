@@ -4,7 +4,7 @@
 // vertices by drive.mokuji's own keys: a vertex's level-0 key, or its
 // level-1 key where it has none.
 //
-//   node --max-old-space-size=8192 proto/drive-route/ch.ts work/drive-route work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [core size] [--no-motorways] [--levels=2]
+//   node --max-old-space-size=8192 pipeline/drive-route/ch.ts work/drive-route work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [core size] [--no-motorways] [--levels=2]
 //
 // Over level 0 alone, a drive leaves the hierarchy only within radius[1] of
 // its ends, and misses a quicker way by main roads in the middle. Over two
@@ -97,7 +97,7 @@ const LEVELS = Number(args.find((a) => a.startsWith("--levels="))?.slice("--leve
 if (LEVELS !== 1 && LEVELS !== 2) throw new Error("--levels is 1 or 2");
 const [dir, drivePath, outPath, coreArg] = args.filter((a) => !a.startsWith("--"));
 if (!dir || !drivePath || !outPath) {
-  console.error("usage: node proto/drive-route/ch.ts <dir> <drive.mokuji> <out drive-ch.mokuji> [core size, default 8000] [--no-motorways [--avoid-bits=N] [--penalise-bits=M] [--penalty=F]] [--levels=2]");
+  console.error("usage: node pipeline/drive-route/ch.ts <dir> <drive.mokuji> <out drive-ch.mokuji> [core size, default 8000] [--no-motorways [--avoid-bits=N] [--penalise-bits=M] [--penalty=F]] [--levels=2]");
   process.exit(2);
 }
 const CORE = Number(coreArg ?? 8000);
@@ -509,7 +509,7 @@ terms.forEach((t, i) => builder.addPosting(t, i));
 const driveHash = createHash("sha256").update(readFileSync(drivePath)).digest("hex");
 const meta = encodeMetadata({
   sources: [{ contentHash: "sha2-256:" + driveHash, uri: "drive.mokuji", bound: { digest: drive.digest, length: statSync(drivePath).size } }],
-  generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "proto/drive-route/ch.ts" },
+  generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/ch.ts" },
   tokenizerId: "identity",
   attrs: { "drive-ch": 4, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID, "penalty-bits": PENALISE, penalty: PENALTY } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
   license: "ODbL-1.0",

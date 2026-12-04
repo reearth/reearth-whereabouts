@@ -3,7 +3,7 @@
 motorway: 自動車専用道路 (`motorroad=yes`) and toll roads (`toll=yes`), for
 prepare.py to mark the pieces of the Overture segments that came from them.
 
-    work/venv/bin/python -I proto/drive-route/motorroads.py work/osm/japan-latest.osm.pbf work/drive-route
+    work/venv/bin/python -I pipeline/drive-route/motorroads.py work/osm/japan-latest.osm.pbf work/drive-route
 
 Overture has neither tag, but each segment records the OSM ways it came from
 and where along it each lies (fetch.py's `osm_ways`). This writes, into the

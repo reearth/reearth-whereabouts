@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Checks the walks route.js finds against kenro's Dijkstra (pgRouting's, in
+"""Checks the walks cli.ts finds (packages/whereabouts' search, the
+prototype's route.js ported) against kenro's Dijkstra (pgRouting's, in
 SQLite) over the same edges, and checks each path is made of edges that exist.
 
-    node proto/walk-route/cli.ts work/walk-route/walk.mokuji --delay=0 --json > work/walk-route/walks.json
-    work/venv/bin/python -I proto/walk-route/check.py work/walk-route work/walk-route/walks.json <libkenro_ext>
+    node pipeline/walk-route/cli.ts work/walk-route/walk.mokuji --delay=0 --json > work/walk-route/walks.json
+    work/venv/bin/python -I pipeline/walk-route/check.py work/walk-route work/walk-route/walks.json <libkenro_ext>
 
 kenro's loadable extension is built from github.com/reearth/kenro with
 `cargo build -p kenro-ext --release`. Costs are compared as route.js counts

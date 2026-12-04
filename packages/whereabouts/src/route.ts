@@ -9,9 +9,8 @@
 //   const walk = await openWalk(`${base}/walk.mokuji`);
 //   await walk.route([[139.6989, 35.6915], [139.6917, 35.6896]]);
 //
-// The files are built by the routing prototypes' scripts for now
-// (proto/drive-route, proto/walk-route, on the branch proto/rail-route), and
-// the searches are theirs, ported: drive.ts (route.js), drive-ch.ts (ch.js),
+// The files are built by pipeline/drive-route and pipeline/walk-route, and
+// the searches are the prototypes' in proto/, ported: drive.ts (route.js), drive-ch.ts (ch.js),
 // walk.ts (walk-route/route.js). What is new here is a route through points
 // on the way (a leg between each two, searched at once), one shape of result
 // for both, and turn-by-turn instructions (instructions.ts).

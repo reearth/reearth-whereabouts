@@ -2,7 +2,7 @@
 """Turn Overture's transportation segments into the driving graph build.ts
 writes in three levels.
 
-    work/venv/bin/python -I proto/drive-route/prepare.py work/drive-route
+    work/venv/bin/python -I pipeline/drive-route/prepare.py work/drive-route
 
 Reads segments.parquet and connectors.parquet from the directory (fetch.py
 writes them), and junctions.tsv and motorroads.tsv if there (junctions.py,

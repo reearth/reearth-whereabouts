@@ -147,13 +147,13 @@ jobs:
       - name: Junction names and toll roads
         run: |
           set -eu
-          /usr/bin/time -v python -I proto/drive-route/junctions.py work/osm/japan-latest.osm.pbf work/drive
-          /usr/bin/time -v python -I proto/drive-route/motorroads.py work/osm/japan-latest.osm.pbf work/drive
+          /usr/bin/time -v python -I pipeline/drive-route/junctions.py work/osm/japan-latest.osm.pbf work/drive
+          /usr/bin/time -v python -I pipeline/drive-route/motorroads.py work/osm/japan-latest.osm.pbf work/drive
           cp work/osm/fetch.lock.json work/drive/osm-japan.fetch.lock.json
       - name: Prepare
-        run: /usr/bin/time -v python -I proto/drive-route/prepare.py work/drive
+        run: /usr/bin/time -v python -I pipeline/drive-route/prepare.py work/drive
       - name: Build
-        run: /usr/bin/time -v node --max-old-space-size=12288 proto/drive-route/build.ts work/drive work/drive/drive.mokuji
+        run: /usr/bin/time -v node --max-old-space-size=12288 pipeline/drive-route/build.ts work/drive work/drive/drive.mokuji
       # The samples of pipeline/routing.json, by motorway and off them, with
       # the levels (no hierarchy): the gate for this file, and what each
       # hierarchy's drives are held to.
@@ -161,9 +161,9 @@ jobs:
         run: |
           set -eu -o pipefail
           python3 pipeline/routing.py samples jp-drive > work/drive/samples.json
-          node --max-old-space-size=8192 proto/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json > work/drive/drives.json
+          node --max-old-space-size=8192 pipeline/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json > work/drive/drives.json
           python3 pipeline/routing.py gate jp-drive work/drive/drives.json
-          node --max-old-space-size=8192 proto/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json --no-motorways > work/drive/drives-local.json
+          node --max-old-space-size=8192 pipeline/drive-route/cli.ts work/drive/drive.mokuji --delay=0 --json --samples=work/drive/samples.json --no-motorways > work/drive/drives-local.json
           python3 pipeline/routing.py gate jp-drive work/drive/drives-local.json --no-motorways
       - run: df -h / && ls -l work/drive
       # What ch.ts reads, not the parquet; and what the upload needs.
@@ -225,13 +225,13 @@ jobs:
           name: drive
           path: work/drive
       - name: Contract
-        run: /usr/bin/time -v node --max-old-space-size=12288 proto/drive-route/ch.ts work/drive work/drive/drive.mokuji work/drive/${{ matrix.out }} ${{ matrix.args }}
+        run: /usr/bin/time -v node --max-old-space-size=12288 pipeline/drive-route/ch.ts work/drive work/drive/drive.mokuji work/drive/${{ matrix.out }} ${{ matrix.args }}
       # The same drives with the hierarchy: each found, sane, and no slower
       # than the levels' drive in the drive job.
       - name: Gate
         run: |
           set -eu -o pipefail
-          node --max-old-space-size=8192 proto/drive-route/cli-ch.ts work/drive/drive.mokuji work/drive/${{ matrix.out }} --only=ch --delay=0 --json \
+          node --max-old-space-size=8192 pipeline/drive-route/cli-ch.ts work/drive/drive.mokuji work/drive/${{ matrix.out }} --only=ch --delay=0 --json \
             --samples=work/drive/samples.json ${{ matrix.gate }} > work/drive/ch.json
           python3 pipeline/routing.py gate jp-drive work/drive/ch.json --against work/drive/${{ matrix.against }} ${{ matrix.gate }} ${{ matrix.same }}
       - run: ls -l work/drive/${{ matrix.out }}

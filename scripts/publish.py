@@ -221,18 +221,20 @@ _abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullse
                  also=["jp-estat-boundaries"])
 
 # What builds the routing files: the workflow (its steps and ch.ts's
-# arguments), the steps of proto/ it runs, the sources' folders, and
+# arguments), the scripts of pipeline/ it runs, the sources' folders, and
 # package.json, which pins the mokuji writer the build scripts import.
 # pipeline/routing.py and routing.json check a build rather than make it,
 # and are left out, so that a new expectation does not rebuild.
 ROUTING_CODE = {
     "jp-drive": [".github/workflows/update-jp-drive.yml", "package.json",
-                 "proto/drive-route/fetch.py", "proto/drive-route/junctions.py", "proto/drive-route/motorroads.py",
-                 "proto/drive-route/prepare.py",
-                 "proto/drive-route/build.ts", "proto/drive-route/ch.ts",
+                 "pipeline/drive-route/fetch.py", "pipeline/drive-route/junctions.py", "pipeline/drive-route/motorroads.py",
+                 "pipeline/drive-route/prepare.py",
+                 "pipeline/drive-route/build.ts", "pipeline/drive-route/ch.ts",
+                 # OFF_MOTORWAYS, which build.ts and ch.ts write into the files
+                 "packages/whereabouts/src/route/drive.ts",
                  "sources/overture-transportation", "sources/osm-japan"],
     "jp-walk": [".github/workflows/update-jp-walk.yml", "package.json",
-                "proto/walk-route/prepare.py", "proto/walk-route/build.ts", "sources/osm-japan"],
+                "pipeline/walk-route/prepare.py", "pipeline/walk-route/build.ts", "sources/osm-japan"],
 }
 
 

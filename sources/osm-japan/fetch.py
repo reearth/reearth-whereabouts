@@ -8,8 +8,8 @@ the drive file's junction names.
 
 Geofabrik answers `japan-latest.osm.pbf` with a redirect to the day's file
 (`japan-261201.osm.pbf`, 2.6 GB). That file is downloaded, under the latest
-name the routing scripts expect (proto/walk-route/prepare.py and
-proto/drive-route/junctions.py write it into the files' metadata), checked
+name the routing scripts expect (pipeline/walk-route/prepare.py and
+pipeline/drive-route/junctions.py write it into the files' metadata), checked
 against Geofabrik's MD5 of it, and recorded in <out>/fetch.lock.json with its
 sha256, size and Last-Modified; its day is the upstream_version
 (scripts/publish.py routing-jp-walk --changed compares it).

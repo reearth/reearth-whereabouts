@@ -1,4 +1,4 @@
-// Walking routes over the cells build.ts writes, reading a cell's payload
+// Walking routes over the cells pipeline/walk-route/build.ts writes, reading a cell's payload
 // only when the search reaches it. Runs in Node and in the page.
 //
 // A* in metres: an edge costs its length, steps half as much again, and with

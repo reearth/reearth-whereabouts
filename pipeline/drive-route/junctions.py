@@ -2,7 +2,7 @@
 """The names of junctions (交差点名, IC and JCT) from an OSM extract, for
 prepare.py to give the connectors that came from those nodes.
 
-    work/venv/bin/python -I proto/drive-route/junctions.py work/osm/japan-latest.osm.pbf work/drive-route
+    work/venv/bin/python -I pipeline/drive-route/junctions.py work/osm/japan-latest.osm.pbf work/drive-route
 
 Overture's connectors have no names, but each records the OSM node it came
 from (fetch.py's `osm_node`). This writes, into the directory:

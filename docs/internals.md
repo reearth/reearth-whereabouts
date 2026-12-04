@@ -181,7 +181,7 @@ the developer's own requests.
 **Measuring locally.** Node runs the same V8 over the same files,
 downloaded from R2 and opened as Blobs (`driveOver` and `walkOver`, as
 `src/route.ts` does, or `DriveCH.open` and `WalkGraph.open`; see
-`proto/drive-route/cli-ch.ts`), and `--cpu-prof` says which functions
+`pipeline/drive-route/cli-ch.ts`), and `--cpu-prof` says which functions
 the time goes to. Production took 4 to 5 times Node's CPU for the same
 warm route, so a change is measured in Node and checked in production.
 Answers are compared byte for byte before and after, over drives and walks

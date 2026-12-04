@@ -70,7 +70,9 @@ pipeline/
   shard.py               the continent rule
   mokuji.py, tools.json  the mokuji CLI, a pinned release
   routing.py, routing.json  the routing files' license check, gate and
-                         metadata, around the build scripts in proto/
+                         metadata, around the build scripts beside it
+  drive-route/, walk-route/  the routing files' build scripts, each with a
+                         README on how its file is made
 schema/
   source.schema.json
   index.schema.json

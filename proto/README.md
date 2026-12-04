@@ -1,8 +1,11 @@
 # Routing prototypes
 
 Four prototypes of routing over mokuji files read with range requests, the
-way Whereabouts reads its place files. None of them is part of the API or the
-pipeline.
+way Whereabouts reads its place files. The drive and walk files are built by
+pipeline/drive-route and pipeline/walk-route now, whose READMEs say how they
+hold the graphs, and searched by packages/whereabouts (/v1/jp-route); what
+is left of those two here is their first searches and pages. Rail and the
+trips on foot and by train are not part of the API or the pipeline.
 
 | | Data | Area | File |
 |---|---|---|---|
@@ -14,8 +17,9 @@ pipeline.
 What a release still needs is in [TOWARD-RELEASE.md](TOWARD-RELEASE.md).
 
 This page brings together what was measured, how the three files hold their
-graphs, and an estimate of what the same would take for all of Japan. Each
-prototype's README says how its figures were measured. Figures marked
+graphs, and an estimate of what the same would take for all of Japan. The
+READMEs of rail-route, trip-route, pipeline/drive-route and
+pipeline/walk-route say how its figures were measured. Figures marked
 "(counted for this page)" were counted from the built files or from Overture
 for this page, and appear in no README. KB and MB are 2^10 and 2^20 bytes,
 as in the READMEs.
@@ -114,7 +118,7 @@ The walking and driving files are built the same way:
   search: the points between each edge's ends and its way's `name` and
   `ref`. In the 23 wards it is 3.4 MB beside the 13.8, and a walk with its
   line reads one round more, of 11 to 70 KB, and 256 KiB to open it
-  (walk-route/README.md, The line and the names).
+  (pipeline/walk-route/README.md, The line and the names).
 - **The vertex flags** say where a search may start. For walking, two bits:
   where a walk may start, and where a wheelchair walk may. For driving: where
   a car may start, and dead ends.
@@ -138,7 +142,7 @@ The driving file has a few more fields:
   and numbers and the junctions' names are in a second file,
   drive-lines.mokuji, bound to drive.mokuji: 12,921 documents of 256
   vertices each, read in one round once a drive is found; `g` says which a
-  cell's vertices are in (drive-route/README.md, The line, the names and
+  cell's vertices are in (pipeline/drive-route/README.md, The line, the names and
   the junctions).
 
 The levels take up very different amounts of space (JSON before
@@ -196,8 +200,8 @@ DuckDB):
 ### The files
 
 The drive and walk files for all of Japan have been built (see
-[drive-route/README.md](drive-route/README.md#all-of-japan) and
-[walk-route/README.md](walk-route/README.md#all-of-japan)):
+[pipeline/drive-route/README.md](../pipeline/drive-route/README.md#all-of-japan) and
+[pipeline/walk-route/README.md](../pipeline/walk-route/README.md#all-of-japan)):
 
 | | Built | Japan | How |
 |---|---|---|---|
@@ -241,7 +245,7 @@ Measured on the drive file for all of Japan:
   0.82%, and reads 7.7 to 12.3 MB a drive against 5.5 to 8.7 MB over level
   0 alone (MB of 2^20 bytes). 3.1 MB of either is drive.mokuji's payload
   offsets, read whole at opening.
-- **Overture's data needed two fixes** (see the drive README): turn bans
+- **Overture's data needed two fixes** (see pipeline/drive-route/README.md): turn bans
   that leave a car no way on, and short minor pieces between main roads.
 - **CPU time**: a drive took 0.10 to 0.41 s, estimated by taking the waits
   (rounds plus the opening read, at 50 ms each) out of the 50 ms runs. New

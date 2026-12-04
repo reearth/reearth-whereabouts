@@ -1,8 +1,11 @@
 // Walks between sample points from the command line, reading the cells from
 // disk with a delay a read to stand for the network, and says what each walk
-// read.
+// read. The search is packages/whereabouts' WalkGraph.route, what
+// /v1/jp-route runs for a leg up to 20 km in a straight line; a longer leg
+// goes along a drive there (walk-corridor.ts), which this does not do, so
+// 練馬駅 → 葛西駅 (21.4 km) is searched here as a shorter walk would be.
 //
-//   node proto/walk-route/cli.ts work/walk-route/walk.mokuji [--delay=50] [--json]
+//   node pipeline/walk-route/cli.ts work/walk-route/walk.mokuji [--delay=50] [--json]
 //
 // Each walk opens the file afresh, as a page asked for one walk would: once
 // reading only the cells it reaches, once with the ring around each, and once
@@ -14,12 +17,12 @@
 // check.py.
 
 import { existsSync, openAsBlob } from "node:fs";
-import { WalkGraph } from "./route.js";
+import { WalkGraph } from "../../packages/whereabouts/src/route/walk.ts";
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));
 if (!file) {
-  console.error("usage: node proto/walk-route/cli.ts <walk.mokuji> [--delay=50] [--json]");
+  console.error("usage: node pipeline/walk-route/cli.ts <walk.mokuji> [--delay=50] [--json]");
   process.exit(2);
 }
 const delay = Number(args.find((a) => a.startsWith("--delay="))?.split("=")[1] ?? 50);

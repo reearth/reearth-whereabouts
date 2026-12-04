@@ -4,7 +4,7 @@
     work/venv/bin/python sources/overture-transportation/fetch.py --out work/drive
     work/venv/bin/python sources/overture-transportation/fetch.py --out work/drive --release 2026-11-18.0 --region kanto
 
-The reading is proto/drive-route/fetch.py's, run here with the release asked
+The reading is pipeline/drive-route/fetch.py's, run here with the release asked
 of Overture's STAC catalog (the latest, unless --release names one) and with
 the region of Japan: segments.parquet, connectors.parquet and release.txt in
 --out, the directory prepare.py and build.ts then work in. This adds
@@ -12,7 +12,7 @@ the region of Japan: segments.parquet, connectors.parquet and release.txt in
 file's upstream_version, and the hash and size of the two parquet files.
 
 Needs DuckDB (pip install duckdb, as for overture-places). With all of Japan,
-DuckDB is held to FETCH_MEMORY_LIMIT (4 GB by default; proto/drive-route/fetch.py).
+DuckDB is held to FETCH_MEMORY_LIMIT (4 GB by default; pipeline/drive-route/fetch.py).
 """
 
 import argparse
@@ -59,14 +59,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="work/drive")
     parser.add_argument("--release", help="e.g. 2026-11-18.0; the latest by default")
-    parser.add_argument("--region", default="japan", help="proto/drive-route/fetch.py's: japan, or kanto to try")
+    parser.add_argument("--region", default="japan", help="pipeline/drive-route/fetch.py's: japan, or kanto to try")
     args = parser.parse_args()
 
     source = json.loads((HERE / "source.json").read_text())
     release = args.release or latest()
     out = pathlib.Path(args.out)
     print(f"release {release}, region {args.region}", file=sys.stderr)
-    subprocess.run([sys.executable, "-I", str(ROOT / "proto" / "drive-route" / "fetch.py"), str(out),
+    subprocess.run([sys.executable, "-I", str(ROOT / "pipeline" / "drive-route" / "fetch.py"), str(out),
                     "--release", release, "--region", args.region], check=True)
 
     retrieved = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -83,8 +83,8 @@ def main():
             "bytes": path.stat().st_size,
             "upstream_version": release,
             # DuckDB writes the rows in another order each run, so the hash
-            # names this copy, not the release (proto/drive-route/fetch.py).
-            "note": f"the {kind}s in region {args.region}'s boxes, as proto/drive-route/fetch.py selects them",
+            # names this copy, not the release (pipeline/drive-route/fetch.py).
+            "note": f"the {kind}s in region {args.region}'s boxes, as pipeline/drive-route/fetch.py selects them",
         })
     (out / "fetch.lock.json").write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n")
 

@@ -1,7 +1,7 @@
-// Driving routes over the three levels proto/drive-route/build.ts writes,
+// Driving routes over the three levels pipeline/drive-route/build.ts writes,
 // reading a cell when the search first needs it. Ported from the prototype's
 // route.js, the same search over the same file; how the file holds the graph
-// is in proto/drive-route/README.md and build.ts's header.
+// is in pipeline/drive-route/README.md and build.ts's header.
 //
 // A* in tenths of a second over (vertex, level) states, bounded by the
 // straight line at the file's fastest edge, less 1%: the line is measured on

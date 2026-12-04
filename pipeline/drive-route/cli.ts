@@ -15,7 +15,7 @@
 // /v1/jp-route drives, not route.js's (the page's, which keeps off every
 // road the file marks): the update's gate checks what is served.
 //
-//   node proto/drive-route/cli.ts work/drive-route/drive.mokuji [--delay=50] [--json] [--no-flat] [--samples=<file>] [--no-motorways] [--names] [--no-detail]
+//   node pipeline/drive-route/cli.ts work/drive-route/drive.mokuji [--delay=50] [--json] [--no-flat] [--samples=<file>] [--no-motorways] [--names] [--no-detail]
 
 import { existsSync, openAsBlob, readFileSync } from "node:fs";
 import { DriveGraph } from "../../packages/whereabouts/src/route/drive.ts";
@@ -23,7 +23,7 @@ import { DriveGraph } from "../../packages/whereabouts/src/route/drive.ts";
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));
 if (!file) {
-  console.error("usage: node proto/drive-route/cli.ts <drive.mokuji> [--delay=50] [--json] [--no-flat] [--samples=<file>] [--no-motorways] [--names] [--no-detail]");
+  console.error("usage: node pipeline/drive-route/cli.ts <drive.mokuji> [--delay=50] [--json] [--no-flat] [--samples=<file>] [--no-motorways] [--names] [--no-detail]");
   process.exit(2);
 }
 const delay = Number(args.find((a) => a.startsWith("--delay="))?.split("=")[1] ?? 50);
