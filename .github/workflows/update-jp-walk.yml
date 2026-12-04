@@ -118,15 +118,15 @@ jobs:
         run: /usr/bin/time -v python -I sources/osm-japan/fetch.py --out work/osm --cache r2:reearth-places/_private/osm-japan
       - name: Prepare
         if: steps.changed.outputs.build == 'true'
-        run: /usr/bin/time -v python -I proto/walk-route/prepare.py work/osm/japan-latest.osm.pbf work/walk
+        run: /usr/bin/time -v python -I pipeline/walk-route/prepare.py work/osm/japan-latest.osm.pbf work/walk
       - name: Build
         if: steps.changed.outputs.build == 'true'
-        run: /usr/bin/time -v node --max-old-space-size=12288 proto/walk-route/build.ts work/walk work/walk/walk.mokuji
+        run: /usr/bin/time -v node --max-old-space-size=12288 pipeline/walk-route/build.ts work/walk work/walk/walk.mokuji
       - name: Gate
         if: steps.changed.outputs.build == 'true'
         run: |
           set -eu -o pipefail
-          node --max-old-space-size=8192 proto/walk-route/cli.ts work/walk/walk.mokuji --delay=0 --json > work/walk/walks.json
+          node --max-old-space-size=8192 pipeline/walk-route/cli.ts work/walk/walk.mokuji --delay=0 --json > work/walk/walks.json
           python3 pipeline/routing.py gate jp-walk work/walk/walks.json
       - if: steps.changed.outputs.build == 'true'
         run: df -h / && ls -l work/walk

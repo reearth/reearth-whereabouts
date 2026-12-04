@@ -3,8 +3,8 @@
 far end of the piece a car comes by to the far end of the piece it would
 turn onto, both streets or main roads (level 1 or 2), at random.
 
-    work/venv/bin/python -I proto/drive-route/turncases.py work/drive-route 20 > work/drive-route/turncases.json
-    work/venv/bin/python -I proto/drive-route/turncases.py work/drive-route 20 --multi > work/drive-route/multicases.json
+    work/venv/bin/python -I pipeline/drive-route/turncases.py work/drive-route 20 > work/drive-route/turncases.json
+    work/venv/bin/python -I pipeline/drive-route/turncases.py work/drive-route 20 --multi > work/drive-route/multicases.json
 
 Writes [[name, [lon, lat], [lon, lat], vertex, from, to], ...] for cli.ts
 --samples and check.py: the turn's vertex and its signed segments, as in

@@ -70,7 +70,7 @@ timetables), and so are trips on foot and by train, which need it. As of
 
      So a drive can say 国道20号 or 内堀通り on main roads; the streets
      between are mostly nameless, as they are on the ground.
-   - The drive file has them now (drive-route/README.md, The line, the
+   - The drive file has them now (pipeline/drive-route/README.md, The line, the
      names and the junctions): fetch.py takes the lines, `names.primary`
      and `routes`, and a drive's result carries its line along the roads
      and each step's road.
@@ -82,7 +82,7 @@ timetables), and so are trips on foot and by train, which need it. As of
        0.49 MB more. Japan is estimated at about 307 MB and 160 MB, both
        under the 512 MB Cloudflare caches; to be measured on the runner.
    - Walks: OSM's ways have their lines and `name`, the same way, and
-     walk-route now reads them (walk-route/README.md, The line and the
+     walk-route now reads them (pipeline/walk-route/README.md, The line and the
      names).
      - A walk's result has its line along the ways, each edge's `name` and
        `ref`, and the file's `attribution` and `license`; the page shows
@@ -167,7 +167,7 @@ timetables), and so are trips on foot and by train, which need it. As of
   car are dropped, and pieces of 100 m or less between main roads are
   lifted to their level. New releases may need others. The drive checks
   should run on each release to find them.
-- **Road rules the drives ignore** (drive-route/README.md, What it gets
+- **Road rules the drives ignore** (pipeline/drive-route/README.md, What it gets
   wrong):
   - timed closures, such as roads closed at night;
   - size limits;

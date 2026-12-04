@@ -1,4 +1,4 @@
-// Driving routes with the contraction hierarchy proto/drive-route/ch.ts
+// Driving routes with the contraction hierarchy pipeline/drive-route/ch.ts
 // writes over level 0, or over levels 0 and 1. Ported from the prototype's
 // ch.js, the same search over the same files.
 //

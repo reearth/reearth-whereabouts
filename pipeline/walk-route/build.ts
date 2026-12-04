@@ -7,7 +7,7 @@
 // payload offsets read on opening (8 bytes a document) 0.6 MB rather than
 // 3.7. The line documents below double the documents, and so those offsets.
 //
-//   node --max-old-space-size=12288 proto/walk-route/build.ts work/walk-jp work/walk-jp/walk.mokuji
+//   node --max-old-space-size=12288 pipeline/walk-route/build.ts work/walk-jp work/walk-jp/walk.mokuji
 //
 // A vertex is named by its cell's document and its place in the cell
 // (doc * 65536 + local), so following an edge into another cell reads that
@@ -42,7 +42,7 @@
 // place of the edge from a among the edges of a's cell. Pointing at every
 // item would make the file 1.9 MB larger in the 23 wards, not 0.2.
 //
-//   node proto/walk-route/build.ts work/walk-route work/walk-route/walk.mokuji   # and walk-lines.mokuji
+//   node pipeline/walk-route/build.ts work/walk-route work/walk-route/walk.mokuji   # and walk-lines.mokuji
 //
 // The graph is held in typed arrays and the files read a line at a time, so
 // that all of Japan (tens of millions of edges) fits: a cell is a 30-bit
@@ -57,7 +57,7 @@ import { MokujiBuilder, MokujiIndex, encodeMetadata, geohash, writeParams } from
 
 const [dir, outPath] = process.argv.slice(2);
 if (!dir || !outPath) {
-  console.error("usage: node proto/walk-route/build.ts <dir with nodes.tsv and edges.tsv> <out.mokuji>");
+  console.error("usage: node pipeline/walk-route/build.ts <dir with nodes.tsv and edges.tsv> <out.mokuji>");
   process.exit(2);
 }
 const PRECISION = 6;
@@ -303,7 +303,7 @@ const source = JSON.parse(readFileSync(join(dir, "source.json"), "utf8"));
 const region = source.file === "japan-latest.osm.pbf" ? "asia" : "asia/japan";
 const meta = encodeMetadata({
   sources: [{ contentHash: `sha2-256:${source.sha256}`, uri: `https://download.geofabrik.de/${region}/${source.file}` }],
-  generatorParams: { ...writeParams(options), "walk-route": "proto/walk-route/build.ts" },
+  generatorParams: { ...writeParams(options), "walk-route": "pipeline/walk-route/build.ts" },
   tokenizerId: "identity",
   attrs: { "walk-route": 2, "geohash-precision": PRECISION, "coarse-precision": PRECISION - 1 },
   license: "ODbL-1.0",
@@ -367,7 +367,7 @@ if (withLines) {
       { contentHash: `sha2-256:${createHash("sha256").update(file).digest("hex")}`, uri: basename(outPath), bound: { digest: walk.digest, length: file.length } },
       { contentHash: `sha2-256:${source.sha256}`, uri: `https://download.geofabrik.de/${region}/${source.file}` },
     ],
-    generatorParams: { ...writeParams(options), "walk-route": "proto/walk-route/build.ts" },
+    generatorParams: { ...writeParams(options), "walk-route": "pipeline/walk-route/build.ts" },
     tokenizerId: "identity",
     attrs: { "walk-lines": 1, "geohash-precision": PRECISION, "coarse-precision": PRECISION - 1 },
     license: "ODbL-1.0",

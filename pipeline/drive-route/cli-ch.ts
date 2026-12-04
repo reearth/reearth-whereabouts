@@ -10,7 +10,7 @@
 // With `--no-motorways`, both keep off motorways, and the hierarchy has to be
 // one ch.ts built with --no-motorways.
 //
-//   node --max-old-space-size=8192 proto/drive-route/cli-ch.ts work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [--delay=50] [--json] [--samples=<file>] [--only=ch] [--no-motorways] [--names] [--no-detail]
+//   node --max-old-space-size=8192 pipeline/drive-route/cli-ch.ts work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [--delay=50] [--json] [--samples=<file>] [--only=ch] [--no-motorways] [--names] [--no-detail]
 
 import { existsSync, openAsBlob, readFileSync } from "node:fs";
 import { DriveGraph } from "../../packages/whereabouts/src/route/drive.ts";
@@ -19,7 +19,7 @@ import { DriveCH } from "../../packages/whereabouts/src/route/drive-ch.ts";
 const args = process.argv.slice(2);
 const [drivePath, chPath] = args.filter((a) => !a.startsWith("--"));
 if (!drivePath || !chPath) {
-  console.error("usage: node proto/drive-route/cli-ch.ts <drive.mokuji> <drive-ch.mokuji> [--delay=50] [--json] [--samples=<file>] [--only=ch] [--no-motorways] [--names] [--no-detail]");
+  console.error("usage: node pipeline/drive-route/cli-ch.ts <drive.mokuji> <drive-ch.mokuji> [--delay=50] [--json] [--samples=<file>] [--only=ch] [--no-motorways] [--names] [--no-detail]");
   process.exit(2);
 }
 const delay = Number(args.find((a) => a.startsWith("--delay="))?.split("=")[1] ?? 50);

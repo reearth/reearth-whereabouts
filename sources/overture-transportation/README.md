@@ -4,7 +4,7 @@
 segments and the connectors between them, with each segment's class,
 access rules, speed limits, turn bans, line, name (`names.primary`) and route
 numbers (`routes`), released monthly as GeoParquet. The drive files are made
-from Japan's roads in it (proto/drive-route; docs/operations.md, "Routing
+from Japan's roads in it (pipeline/drive-route; docs/operations.md, "Routing
 files").
 
 ## License
@@ -22,7 +22,7 @@ for:
 
 and Overture's own citation, "Overture Maps Foundation, overturemaps.org".
 `source.json`'s `attribution` is the three in that order, and
-proto/drive-route/build.ts writes it, with the junction names' credit to OSM
+pipeline/drive-route/build.ts writes it, with the junction names' credit to OSM
 (sources/osm-japan), into every drive file; route.js and ch.js return it with
 every drive.
 
@@ -40,7 +40,7 @@ work/venv/bin/python sources/overture-transportation/fetch.py --out work/drive-k
 ```
 
 `fetch.py` asks the STAC catalog (`stac.overturemaps.org`) for the latest
-release and runs `proto/drive-route/fetch.py` with it, which reads only the
+release and runs `pipeline/drive-route/fetch.py` with it, which reads only the
 row groups that meet Japan's seven boxes from Overture's public bucket and
 writes `segments.parquet`, `connectors.parquet` and `release.txt`. It adds
 `fetch.lock.json` with the release and the two files' hashes. All of Japan
@@ -54,7 +54,7 @@ prepare.py numbers segments and connectors by id, so the graph is the same.
 ## Caveats
 
 - Timed closures, size limits, timed turn bans and roads open only to reach
-  a place there are not read (proto/drive-route/README.md, What it gets
+  a place there are not read (pipeline/drive-route/README.md, What it gets
   wrong).
 - New releases may need new fixes to the data; prepare.py has two
   heuristics today. The gate in pipeline/routing.py drives

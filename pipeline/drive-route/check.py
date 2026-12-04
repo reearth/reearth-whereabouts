@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Checks the drives route.js finds against kenro's Dijkstra (pgRouting's, in
-SQLite) over the whole graph, which is exact where route.js's levels are not,
+"""Checks the drives cli.ts finds (packages/whereabouts' search, the
+prototype's route.js ported) against kenro's Dijkstra (pgRouting's, in
+SQLite) over the whole graph, which is exact where the levels are not,
 and checks each path is made of edges that exist, one way streets included,
 and makes no turn it may not.
 
-    node proto/drive-route/cli.ts work/drive-route/drive.mokuji --delay=0 --json --no-flat > work/drive-route/drives.json
-    work/venv/bin/python -I proto/drive-route/check.py work/drive-route work/drive-route/drives.json <libkenro_ext>
+    node pipeline/drive-route/cli.ts work/drive-route/drive.mokuji --delay=0 --json --no-flat > work/drive-route/drives.json
+    work/venv/bin/python -I pipeline/drive-route/check.py work/drive-route work/drive-route/drives.json <libkenro_ext>
 
 Costs are tenths of a second; a closed direction is a negative cost,
 pgRouting's convention. kenro knows nothing of turns, so a drive ignoring

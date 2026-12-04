@@ -3,7 +3,7 @@
 // geohash-4 cells (about 39 km by 20 km), level 1 (primary and secondary) in
 // geohash-5 (5 km by 5 km), level 2 (the rest) in geohash-6 (1 km by 0.6 km).
 //
-//   node --max-old-space-size=12288 proto/drive-route/build.ts work/drive-route work/drive-route/drive.mokuji [--geo-chunk=256]
+//   node --max-old-space-size=12288 pipeline/drive-route/build.ts work/drive-route work/drive-route/drive.mokuji [--geo-chunk=256]
 //
 // It writes a second file beside it, drive-lines.mokuji (the name with
 // "-lines" before ".mokuji"): the geometry documents below, bound to
@@ -76,7 +76,7 @@ const [dir, outPath] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 // --geo-chunk=N: vertices to a geometry document (see the top).
 const GEO_CHUNK = Number(process.argv.find((a) => a.startsWith("--geo-chunk="))?.slice("--geo-chunk=".length) ?? 256);
 if (!dir || !outPath) {
-  console.error("usage: node proto/drive-route/build.ts <dir with nodes.tsv and edges.tsv> <out.mokuji>");
+  console.error("usage: node pipeline/drive-route/build.ts <dir with nodes.tsv and edges.tsv> <out.mokuji>");
   process.exit(2);
 }
 const PRECISION = [4, 5, 6];
@@ -506,7 +506,7 @@ const osmSource = (() => {
 })();
 const meta = encodeMetadata({
   sources: [{ contentHash: "sha2-256:" + readFileSync(join(dir, "source.sha256"), "utf8").trim(), uri: `s3://overturemaps-us-west-2/release/${readFileSync(join(dir, "release.txt"), "utf8").trim()}/theme=transportation` }, ...osmSource],
-  generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "proto/drive-route/build.ts" },
+  generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/build.ts" },
   tokenizerId: "identity",
   attrs: {
     "drive-route": 1,
@@ -534,7 +534,7 @@ let linesBytes = 0;
   lines.addPosting("lines", 0);
   const linesFile = await lines.finish(encodeMetadata({
     sources: [{ contentHash: "sha2-256:" + createHash("sha256").update(file).digest("hex"), uri: "drive.mokuji", bound: { digest: written.digest!, length: file.length } }],
-    generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "proto/drive-route/build.ts" },
+    generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/build.ts" },
     tokenizerId: "identity",
     attrs: { "drive-lines": 1, "geo-chunk": GEO_CHUNK },
     license: "ODbL-1.0",

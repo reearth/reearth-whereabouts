@@ -275,7 +275,7 @@ after `pipeline/build.py indexes/places-world.json`.
 
 ### Routing files
 
-The drive and walk files of proto/drive-route and proto/walk-route are
+The drive and walk files of pipeline/drive-route and pipeline/walk-route are
 built for all of Japan and uploaded. `/v1/jp-route` (docs/api.md) reads
 the last upload of each kind, by the manifest `ROUTE_DRIVE_MANIFEST` and
 `ROUTE_WALK_MANIFEST` name (`routing/jp-drive-latest.json`,
@@ -307,15 +307,16 @@ routing/jp-drive-latest.json       the manifest of the last upload, its paths un
 routing/jp-walk-latest.json        and build_inputs: what the next run compares with
 ```
 
-The scripts stay in proto/, unchanged, while the routers are prototypes;
-`pipeline/routing.py` is what the pipeline adds around them, with
-`pipeline/routing.json` for what each kind is made of:
+The scripts are in pipeline/drive-route and pipeline/walk-route (in proto/
+while the routers were prototypes); `pipeline/routing.py` is what the
+pipeline adds around them, with `pipeline/routing.json` for what each kind
+is made of:
 
 1. `licenses`: every source under ODbL (the `odbl` family), as the files
    say they are, apart from the `permissive` ones; `scripts/validate.py`
    checks `pipeline/routing.json` in CI the same way.
 2. The sources' `fetch.py` (each writes `fetch.lock.json`), then the
-   proto steps in the order the trial on GitHub's runner proved
+   build steps in the order the trial on GitHub's runner proved
    (proto/TOWARD-RELEASE.md, Building): for the drives fetch, junctions
    and motorroads, prepare, build, and `ch.ts` four times, a job each; for the walks
    prepare and build. One heavy step runs at a time on each runner, with
@@ -323,12 +324,12 @@ The scripts stay in proto/, unchanged, while the routers are prototypes;
 3. `gate`: the drives of `pipeline/routing.json` (関東, 名古屋, 仙台,
    新潟 to 金沢, 札幌 to 函館, 四国, 九州, 福江島, 沖縄), by motorway and off
    them, with the levels and with each hierarchy, and the walks of
-   proto/walk-route/cli.ts. Each must be found and credited to every source
+   pipeline/walk-route/cli.ts. Each must be found and credited to every source
    under ODbL. A drive must snap within 1 km of its ends, be no shorter than
    the straight line less that, at most 2.5 times it, and average 8 to
    100 km/h; where routing.json gives km and minutes (four drives by
    motorway) or km (the walks), within 15% of them. A hierarchy's drive is
-   no slower than the levels', and over level 0 exactly as quick. kenro's exact check (proto/*/check.py) is not run: it needs
+   no slower than the levels', and over level 0 exactly as quick. kenro's exact check (pipeline/*-route/check.py) is not run: it needs
    kenro's loadable extension built, and peaked at 13 GB.
 4. `assemble`: manifest.json, sources.lock.json and attribution.json beside
    the files.

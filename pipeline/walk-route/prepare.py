@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Turn an OSM extract into the walking graph build.ts writes as cells.
 
-    work/venv/bin/python -I proto/walk-route/prepare.py work/osm/japan-latest.osm.pbf work/walk-jp
-    work/venv/bin/python -I proto/walk-route/prepare.py work/osm/kanto-latest.osm.pbf work/walk-route --bbox=139.56,35.52,139.92,35.82
+    work/venv/bin/python -I pipeline/walk-route/prepare.py work/osm/japan-latest.osm.pbf work/walk-jp
+    work/venv/bin/python -I pipeline/walk-route/prepare.py work/osm/kanto-latest.osm.pbf work/walk-route --bbox=139.56,35.52,139.92,35.82
 
 Keeps the ways a person may walk (with --bbox, those with a node inside it:
 lon, lat, lon, lat), splits each at its graph vertices (its ends, and every

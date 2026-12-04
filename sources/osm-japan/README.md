@@ -3,9 +3,9 @@
 [OpenStreetMap](https://www.openstreetmap.org/)'s data within Japan, as
 [Geofabrik](https://download.geofabrik.de/asia/japan.html) cuts it every day:
 `japan-latest.osm.pbf`, about 2.6 GB. The walk files are made from its paths
-(proto/walk-route), and the drive files take the names of junctions from it
-(proto/drive-route/junctions.py) and which roads are toll roads or 自動車専用道路
-(proto/drive-route/motorroads.py; docs/operations.md, "Routing files").
+(pipeline/walk-route), and the drive files take the names of junctions from it
+(pipeline/drive-route/junctions.py) and which roads are toll roads or 自動車専用道路
+(pipeline/drive-route/motorroads.py; docs/operations.md, "Routing files").
 
 ## License
 
@@ -30,7 +30,7 @@ python3 sources/osm-japan/fetch.py --version   # the day of the extract the next
 
 `japan-latest.osm.pbf` redirects to the day's file (`japan-261201.osm.pbf`).
 `fetch.py` downloads that file under the latest name (which
-proto/walk-route/build.ts and proto/drive-route/junctions.py record),
+pipeline/walk-route/build.ts and pipeline/drive-route/junctions.py record),
 resuming a broken connection, checks it against Geofabrik's `.md5`, and writes
 `fetch.lock.json` with its URL, sha256, size, Last-Modified and its day as
 `upstream_version`. On GitHub's runner the download took 36 min
@@ -52,6 +52,6 @@ day Geofabrik names its own file of the same data by.
 
 ## Caveats
 
-What the walks make of the data is in proto/walk-route/README.md: roads
+What the walks make of the data is in pipeline/walk-route/README.md: roads
 without mapped pavements are walked down the middle, crossings are wherever
 ways meet, and `wheelchair` tags are often missing.

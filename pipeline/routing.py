@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """The routing files' steps in the pipeline, around the build scripts in
-proto/drive-route and proto/walk-route, which stay where they are while the
-routers are prototypes (proto/TOWARD-RELEASE.md).
+pipeline/drive-route and pipeline/walk-route.
 
     python3 pipeline/routing.py licenses jp-drive
     python3 pipeline/routing.py samples jp-drive > work/drive/samples.json
@@ -17,9 +16,9 @@ pipeline/routing.json. The steps:
   is under a license of the kind's family (schema/license-families.json),
   as pipeline/build.py checks an index's; scripts/validate.py checks the
   same in CI. The routing files are ODbL, apart from every permissive file.
-- `samples`: the drives of routing.json as proto/drive-route/cli.ts and
+- `samples`: the drives of routing.json as pipeline/drive-route/cli.ts and
   cli-ch.ts read them (--samples).
-- `gate`: the results those CLIs and proto/walk-route/cli.ts write with
+- `gate`: the results those CLIs and pipeline/walk-route/cli.ts write with
   --json, held to what routing.json expects (see gate()). It exits 1 on the
   first build that fails any, before anything is uploaded.
 - `assemble`: beside the files in the directory, the build's manifest.json
@@ -48,7 +47,7 @@ TOLERANCE = 0.15
 # A point of a sample snaps to a vertex no farther than this.
 SNAP_M = 1000
 # Average speed of a drive, km/h: the classes' speeds run from 15 (residential)
-# to 80 (motorway) in proto/drive-route/prepare.py.
+# to 80 (motorway) in pipeline/drive-route/prepare.py.
 DRIVE_KMH = (8, 100)
 
 
@@ -83,7 +82,7 @@ def near(value, expected):
 
 def credited(r, sources):
     """Problems with a result's credit: it carries the file's license and
-    attribution (route.js, ch.js), which must be ODbL and name every source."""
+    attribution (packages/whereabouts' searches), which must be ODbL and name every source."""
     out = []
     if r.get("license") != LICENSE:
         out.append(f"license {r.get('license')!r}, not {LICENSE}")
@@ -103,7 +102,7 @@ def gate_drive(results, motorways, against, same=False):
     hierarchy's drive is found when the levels' is and is no slower, as
     cli-ch.ts asks when it runs both; with `same` too, exactly as quick: a
     hierarchy over level 0 finds the levels' drive every time
-    (proto/drive-route/README.md, All of Japan), so a quicker one there is a
+    (pipeline/drive-route/README.md, All of Japan), so a quicker one there is a
     wrong shortcut."""
     d = definitions()["jp-drive"]
     sources = sources_of("jp-drive")

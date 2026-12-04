@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the inputs of the routing fixtures, as prepare.py writes them for
-the routing prototypes' build scripts (proto/drive-route/prepare.py,
-proto/walk-route/prepare.py), from a made-up town rather than Overture or OSM:
+the routing files' build scripts (pipeline/drive-route/prepare.py,
+pipeline/walk-route/prepare.py), from a made-up town rather than Overture or OSM:
 
     drive/   a grid of streets 34 by 34, 100 m apart (1,156 vertices, about
              3.3 km square, in many geohash-6 cells), two main roads across

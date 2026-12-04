@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch the roads of 関東, or of Japan, from Overture's transportation theme.
 
-    work/venv/bin/python -I proto/drive-route/fetch.py work/drive-route [--release 2026-11-18.0] [--region kanto|japan]
+    work/venv/bin/python -I pipeline/drive-route/fetch.py work/drive-route [--release 2026-11-18.0] [--region kanto|japan]
 
 Writes segments.parquet (the roads a car may use, by class, with each
 one's line as WKB, its `names.primary`, its `routes`, and the OSM ways it

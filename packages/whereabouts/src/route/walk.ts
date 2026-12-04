@@ -1,7 +1,7 @@
-// Walking routes over the cells proto/walk-route/build.ts writes, reading a
+// Walking routes over the cells pipeline/walk-route/build.ts writes, reading a
 // cell's payload only when the search reaches it. Ported from the
 // prototype's route.js, the same search over the same file; how the file
-// holds the graph is in proto/walk-route/README.md and build.ts's header.
+// holds the graph is in pipeline/walk-route/README.md and build.ts's header.
 //
 // A* in metres: an edge costs its length, steps half as much again, and with
 // `wheelchair` an edge not for wheelchairs (steps without a ramp, or

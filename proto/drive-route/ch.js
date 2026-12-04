@@ -1,4 +1,4 @@
-// Driving routes with the contraction hierarchy ch.ts writes over level 0,
+// Driving routes with the contraction hierarchy pipeline/drive-route/ch.ts writes over level 0,
 // or over levels 0 and 1. Runs in Node and in the page.
 //
 // Below, "level 0" is the hierarchy's levels, and a level-0 vertex is a

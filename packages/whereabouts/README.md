@@ -23,12 +23,10 @@ to the files is in the [README](../../README.md#the-files-from-a-browser).
 `@reearth/whereabouts/route` finds walks and drives in Japan from the
 routing files, read cell by cell as the search reaches them. The Worker's
 `/v1/jp-route` is this, over the files uploaded under `routing/`
-(docs/operations.md, "Routing files"). The files are built by the routing
-prototypes' scripts
-(`proto/drive-route` and `proto/walk-route` on the branch `proto/rail-route`,
-until they move into `pipeline/`). The searches are the prototypes', ported
-to TypeScript with the same results; the prototypes' READMEs say how the
-files hold the graphs and what each search reads.
+(docs/operations.md, "Routing files"). The files are built by
+`pipeline/drive-route` and `pipeline/walk-route`, whose READMEs say how the
+files hold the graphs and what each search reads. The searches are the
+prototypes' in `proto/`, ported to TypeScript with the same results.
 
 | File | Built by | What it holds |
 |---|---|---|
