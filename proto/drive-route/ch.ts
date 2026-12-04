@@ -4,7 +4,7 @@
 // vertices by drive.mokuji's own keys: a vertex's level-0 key, or its
 // level-1 key where it has none.
 //
-//   node --max-old-space-size=8192 proto/drive-route/ch.ts work/drive-route work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [core size] [--no-motorways | --avoid-bits=N] [--levels=2]
+//   node --max-old-space-size=8192 proto/drive-route/ch.ts work/drive-route work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [core size] [--no-motorways] [--levels=2]
 //
 // Over level 0 alone, a drive leaves the hierarchy only within radius[1] of
 // its ends, and misses a quicker way by main roads in the middle. Over two
@@ -13,12 +13,15 @@
 // 8,000, and a core of those alone is dense (1 million edges) and slow to
 // reach.
 //
-// With --no-motorways, the hierarchy is of level 0 less its motorways (the
-// edges with any of edges.tsv's motorway bits: class motorway and its links,
-// 自動車専用道路, toll roads), for drives that keep off them: a second file,
-// as the shortcuts of one are not those of the other. --avoid-bits=N leaves
-// out only the edges with one of N's bits (1 motorway, 2 自動車専用道路, 4
-// toll; --no-motorways is 7), and the file says N as attrs "avoid-bits".
+// With --no-motorways, the hierarchy is for drives off motorways, as the
+// package's OFF_MOTORWAYS has them (edges.tsv's motorway bits: 1 class
+// motorway and its links, 2 自動車専用道路, 4 toll): of level 0 less the
+// edges with a bit of `avoid` (1), and with those with a bit of `penalise`
+// (2 or 4) weighed at `penalty` (5) times their time. A second file, as the
+// shortcuts of one are not those of the other. --avoid-bits=N,
+// --penalise-bits=M and --penalty=F build another (which the package
+// refuses until a search asks for it); the file says the three as attrs
+// "avoid-bits", "penalty-bits" and "penalty".
 //
 // The vertices are contracted in turn, least important first, until the
 // core size (default 8,000) are left: those are the core, with the vertices a
@@ -63,6 +66,8 @@
 // there and not the tens of thousands a city's cell owns:
 //   s  the shortcuts: [id, first child id, second child id, the children's
 //      unpack document] (the children are owned by its middle vertex)
+//   c  the original edges weighed: [id, tenths of a second driven], so that
+//      a drive says the time driven, not its weight (none if none is)
 //   o  the original edges: [id, decimetres, level, the start's key at that
 //      level, the end's, the end's lon * 1e6, lat * 1e6, segment, the
 //      piece's owner's place in the drive file's run of all its cells'
@@ -76,18 +81,23 @@ import { createReadStream, openAsBlob, readFileSync, statSync, writeFileSync } f
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { MokujiBuilder, MokujiIndex, encodeMetadata, geohash, writeParams } from "mokuji";
+import { OFF_MOTORWAYS } from "../../packages/whereabouts/src/route/drive.ts";
 
 const args = process.argv.slice(2);
-// The motorway bits of edges.tsv an edge left out has one of (see the top).
-const AVOID = Number(args.find((a) => a.startsWith("--avoid-bits="))?.slice("--avoid-bits=".length) ?? (args.includes("--no-motorways") ? 7 : 0));
-if (!(Number.isInteger(AVOID) && AVOID >= 0 && AVOID <= 7)) throw new Error("--avoid-bits is 0 to 7");
-const noMotorways = AVOID !== 0;
+// What is done with edges.tsv's motorway bits (see the top): none of it on motorways.
+const flag = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const custom = ["avoid-bits", "penalise-bits", "penalty"].some((x) => flag(x) !== undefined);
+const noMotorways = args.includes("--no-motorways") || custom;
+const base = noMotorways ? OFF_MOTORWAYS : { avoid: 0, penalise: 0, penalty: 1 };
+const AVOID = Number(flag("avoid-bits") ?? base.avoid), PENALISE = Number(flag("penalise-bits") ?? base.penalise), PENALTY = Number(flag("penalty") ?? base.penalty);
+if (![AVOID, PENALISE].every((x) => Number.isInteger(x) && x >= 0 && x <= 7)) throw new Error("--avoid-bits and --penalise-bits are 0 to 7");
+if (!(Number.isInteger(PENALTY) && PENALTY >= 1)) throw new Error("--penalty is a whole number, 1 or more");
 // --levels=2: over levels 0 and 1 (main roads too), not level 0 alone.
 const LEVELS = Number(args.find((a) => a.startsWith("--levels="))?.slice("--levels=".length) ?? 1);
 if (LEVELS !== 1 && LEVELS !== 2) throw new Error("--levels is 1 or 2");
 const [dir, drivePath, outPath, coreArg] = args.filter((a) => !a.startsWith("--"));
 if (!dir || !drivePath || !outPath) {
-  console.error("usage: node proto/drive-route/ch.ts <dir> <drive.mokuji> <out drive-ch.mokuji> [core size, default 8000] [--no-motorways | --avoid-bits=N] [--levels=2]");
+  console.error("usage: node proto/drive-route/ch.ts <dir> <drive.mokuji> <out drive-ch.mokuji> [core size, default 8000] [--no-motorways [--avoid-bits=N] [--penalise-bits=M] [--penalty=F]] [--levels=2]");
   process.exit(2);
 }
 const CORE = Number(coreArg ?? 8000);
@@ -167,7 +177,8 @@ function addEdge(a: number, b: number, cost: number, dm: number, first: number, 
   return E.from.length - 1;
 }
 const core = new Uint8Array(n);
-let leftOff = 0;
+let leftOff = 0, weighed = 0;
+const driven = new Map<number, number>(); // an original weighed → its tenths of a second driven
 await eachLine("edges.tsv", (row) => {
   const [a, b, fwd, bwd, m, L, seg, motorway] = row.map(Number);
   for (const [u, w, t] of [[a, b, fwd], [b, a, bwd]]) {
@@ -183,8 +194,17 @@ await eachLine("edges.tsv", (row) => {
   }
   const ia = index.get(a)!, ib = index.get(b)!;
   const dm = Math.round(m * 10);
-  if (fwd >= 0) addEdge(ia, ib, fwd, dm, seg + 1, seg + 1, ib, ia, -1, -1, -1, L);
-  if (bwd >= 0) addEdge(ib, ia, bwd, dm, -(seg + 1), -(seg + 1), ia, ib, -1, -1, -1, L);
+  // A road weighed: its weight here, its time driven in the unpack document.
+  const k = motorway & PENALISE ? PENALTY : 1;
+  if (k > 1) weighed++;
+  if (fwd >= 0) {
+    const e = addEdge(ia, ib, fwd * k, dm, seg + 1, seg + 1, ib, ia, -1, -1, -1, L);
+    if (k > 1) driven.set(e, fwd);
+  }
+  if (bwd >= 0) {
+    const e = addEdge(ib, ia, bwd * k, dm, -(seg + 1), -(seg + 1), ia, ib, -1, -1, -1, L);
+    if (k > 1) driven.set(e, bwd);
+  }
 });
 for (const v of turning) if (index.has(v)) core[index.get(v)!] = 1;
 const originals = E.from.length;
@@ -389,7 +409,7 @@ const vdoc = Int32Array.from({ length: n }, (_, v) => docIndex.get(termOf(v))!);
 const docOfV = (v: number) => vdoc[v];
 const docs = terms.map(() => ({ k: [] as number[], p: [] as number[], u: [] as number[], e: [] as number[], w: 0, t: [] as number[], m: [] as number[], local: new Map<number, number>(), owners: [] as number[] }));
 // What unpacking needs, by the vertex that owns it.
-const unpackOf = new Map<number, { s: number[][]; o: number[][] }>();
+const unpackOf = new Map<number, { s: number[][]; o: number[][]; c: number[] }>();
 const point = (v: number) => lonlat.get(ids[v])!.map((c) => Math.round(c * 1e6));
 for (const v of byRank) {
   const d = docs[docOfV(v)];
@@ -414,10 +434,13 @@ for (let e = 0; e < E.from.length; e++) {
   // What unpacking needs, in the owner's unpack document: a shortcut's
   // children (owned by its middle vertex, so in the middle's document); an
   // original's level, its ends' keys at that level and their points.
-  if (!unpackOf.has(owner)) unpackOf.set(owner, { s: [], o: [] });
+  if (!unpackOf.has(owner)) unpackOf.set(owner, { s: [], o: [], c: [] });
   const u = unpackOf.get(owner)!;
   if (L < 0) u.s.push([e, E.c1[e], E.c2[e], E.mid[e]]);
-  else u.o.push([e, E.dm[e], L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), E.first[e], geoPos(keyAt(L, ids[a]), keyAt(L, ids[b]))]);
+  else {
+    u.o.push([e, E.dm[e], L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), E.first[e], geoPos(keyAt(L, ids[a]), keyAt(L, ids[b]))]);
+    if (driven.has(e)) u.c.push(e, driven.get(e)!);
+  }
 }
 // Cut each document's owners into unpack documents (see the top).
 const UNPACK_RECORDS = 250;
@@ -468,13 +491,14 @@ docs.forEach((d) => {
 // The unpack documents, after the others, named by their numbers alone.
 const unpackSizes: number[] = [];
 for (const group of unpackGroups) {
-  const s: number[] = [], o: number[] = [];
+  const s: number[] = [], o: number[] = [], c: number[] = [];
   for (const v of group) {
     const u = unpackOf.get(v)!;
     for (const [e, c1, c2, mid] of u.s) s.push(e, c1, c2, unpackDocOf[mid]);
     for (const r of u.o) o.push(...r);
+    c.push(...u.c);
   }
-  const text = JSON.stringify({ s, o });
+  const text = JSON.stringify(c.length ? { s, o, c } : { s, o });
   unpackSizes.push(text.length);
   builder.addDocument(text);
 }
@@ -487,7 +511,7 @@ const meta = encodeMetadata({
   sources: [{ contentHash: "sha2-256:" + driveHash, uri: "drive.mokuji", bound: { digest: drive.digest, length: statSync(drivePath).size } }],
   generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "proto/drive-route/ch.ts" },
   tokenizerId: "identity",
-  attrs: { "drive-ch": 4, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
+  attrs: { "drive-ch": 4, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID, "penalty-bits": PENALISE, penalty: PENALTY } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
   license: "ODbL-1.0",
   // The drive file's credit: this file is made from it.
   attribution: drive.attribution ?? undefined,
@@ -495,7 +519,7 @@ const meta = encodeMetadata({
 const file = await builder.finish(meta);
 writeFileSync(outPath, file);
 console.log(JSON.stringify({
-  levels: LEVELS, vertices: n, motorwayEdgesLeftOff: leftOff, core: coreCount, ruled: ruledCount, originals, shortcuts: E.from.length - originals, up: kinds[0], down: kinds[1], coreEdges: kinds[2],
+  levels: LEVELS, vertices: n, motorwayEdgesLeftOff: leftOff, weighed, core: coreCount, ruled: ruledCount, originals, shortcuts: E.from.length - originals, up: kinds[0], down: kinds[1], coreEdges: kinds[2],
   topJsonKB: Math.round(sizes[TOPDOC] / 1024), unpackDocs: unpackGroups.length, unpackJsonKB: Math.round(unpackSizes.reduce((a, b) => a + b, 0) / 1024), cells: terms.length - 1, largestCellJsonKB: Math.round(Math.max(...sizes.filter((_, i) => i !== TOPDOC)) / 1024),
   bytes: file.length, contractSeconds: +(contractMs / 1000).toFixed(1),
 }));

@@ -32,7 +32,9 @@ explain; this page links there.
   routes add to the hero; no sentence explains them. In routes the box is
   two, 出発 and 到着, each suggesting places as the box finds them
   (`/v1/search`, those in Japan with a point), with 車 / 徒歩 and, for
-  drives, 高速を使わない beside the switch. A route is asked once both ends
+  drives, 高速・有料道路をなるべく使わない (Avoid motorways and tolls;
+  `avoid=motorways,motorroads,tolls`) beside the switch, below it where the
+  row is too narrow. A route is asked once both ends
   are chosen, and again when an option changes. A click on the map still
   shows its 町丁目; it does not place an end.
 - **A route is drawn along its roads** in the accent, its ends dots as a

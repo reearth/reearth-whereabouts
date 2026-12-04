@@ -21,7 +21,7 @@
 // Payload, JSON: `n` vertices as [lon * 1e6, lat * 1e6, flags] (bit 1: a car
 // may start or end here: in a large strongly connected piece of the network,
 // not on a level-0 road; bit 4: the same off motorways, in a piece of the
-// edges off them; bit 2: a dead
+// edges a drive off motorways may take, OFF_MOTORWAYS.avoid's bits aside; bit 2: a dead
 // end, from which a car can drive on to one vertex at most, at any level, so
 // that it may turn round there), `e` the edges
 // leaving them as [local from, to key, tenths of a second, decimetres,
@@ -29,8 +29,8 @@
 // 0 unless the edge comes into or goes out of a vertex with a turn not to
 // make, or is on a segment between the steps of a rule of more than one:
 // elsewhere no one asks which segment it is), `h` the edges of `e` a drive
-// off motorways keeps off (edges.tsv's motorway bits, any of them: class
-// motorway, its links included, 自動車専用道路, toll roads), by their place
+// off motorways keeps off or weighs (edges.tsv's motorway bits, any of them:
+// class motorway, its links included, 自動車専用道路, toll roads), by their place
 // in `e`, `hb` those bits for each of `h` (1 motorway, 2 自動車専用道路, 4
 // toll), only in a cell where one is not 1 alone,
 // `u` the other levels' keys as [local, key], `t` the turns a car may not
@@ -69,6 +69,8 @@ import { createReadStream, createWriteStream, readFileSync, writeFileSync } from
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { MokujiBuilder, MokujiIndex, encodeMetadata, geohash, writeParams } from "mokuji";
+// What a drive off motorways keeps off and weighs, as the package searches (see the top).
+import { OFF_MOTORWAYS } from "../../packages/whereabouts/src/route/drive.ts";
 
 const [dir, outPath] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 // --geo-chunk=N: vertices to a geometry document (see the top).
@@ -230,15 +232,16 @@ log(`${D} cells`);
 // with no way out. (Turns not to make are not counted, so a car can still be
 // shut in by them; the search then says it found no drive.) Kosaraju's, with
 // explicit stacks: forward to order the vertices, then backward in that order.
-// Off motorways the pieces are those of the edges off them, since a car
-// there may not leave a service area or a pocket of streets by motorway.
+// Off motorways the pieces are those of the edges a drive there may take
+// (a toll road's too: weighed, not kept off), since a car there may not
+// leave a service area or a pocket of streets by motorway.
 const strongPieces = (offMotorways: boolean) => {
   const strong = new Int32Array(N); // vertex → its piece
   const size = new Int32Array(N); // piece → its vertices
   const csr = (forward: boolean) => {
     const at = new Int32Array(N + 1);
     for (let k = 0; k < M; k++) {
-      if (offMotorways && emotor[k]) continue;
+      if (offMotorways && emotor[k] & OFF_MOTORWAYS.avoid) continue;
       if (efwd[k] >= 0) at[(forward ? ea[k] : eb[k]) + 1]++;
       if (ebwd[k] >= 0) at[(forward ? eb[k] : ea[k]) + 1]++;
     }
@@ -246,7 +249,7 @@ const strongPieces = (offMotorways: boolean) => {
     const to = new Int32Array(at[N]);
     const fill = at.slice(0, N);
     for (let k = 0; k < M; k++) {
-      if (offMotorways && emotor[k]) continue;
+      if (offMotorways && emotor[k] & OFF_MOTORWAYS.avoid) continue;
       if (efwd[k] >= 0) to[fill[forward ? ea[k] : eb[k]]++] = forward ? eb[k] : ea[k];
       if (ebwd[k] >= 0) to[fill[forward ? eb[k] : ea[k]]++] = forward ? ea[k] : eb[k];
     }
@@ -343,12 +346,14 @@ for (const [, , v] of multi) turning[v] = 1;
 // The segments between a rule's steps: a car stays on one from step to step.
 const between = new Set(multi.filter((r) => !r[5]).map((r) => Math.abs(r[4]) - 1));
 let maxSpeed = 0;
-let maxSpeedOff = 0; // off motorways, for the bound of a drive kept off them
+// Off motorways, for the bound of a drive kept off them: the fastest edge
+// not kept off, at its time driven (a weighed edge is slower still).
+let maxSpeedOff = 0;
 for (let k = 0; k < M; k++) {
   if (efwd[k] >= 0) maxSpeed = Math.max(maxSpeed, edm[k] / 10 / (efwd[k] / 10));
   if (ebwd[k] >= 0) maxSpeed = Math.max(maxSpeed, edm[k] / 10 / (ebwd[k] / 10));
-  if (!emotor[k] && efwd[k] >= 0) maxSpeedOff = Math.max(maxSpeedOff, edm[k] / 10 / (efwd[k] / 10));
-  if (!emotor[k] && ebwd[k] >= 0) maxSpeedOff = Math.max(maxSpeedOff, edm[k] / 10 / (ebwd[k] / 10));
+  if (!(emotor[k] & OFF_MOTORWAYS.avoid) && efwd[k] >= 0) maxSpeedOff = Math.max(maxSpeedOff, edm[k] / 10 / (efwd[k] / 10));
+  if (!(emotor[k] & OFF_MOTORWAYS.avoid) && ebwd[k] >= 0) maxSpeedOff = Math.max(maxSpeedOff, edm[k] / 10 / (ebwd[k] / 10));
 }
 
 // Turns and steps, by document. A turn is listed at every level the vertex is

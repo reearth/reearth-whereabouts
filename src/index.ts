@@ -689,7 +689,7 @@ async function routeAnswerKey(url: URL, env: Env): Promise<{ key: string; etag: 
   const params = new URLSearchParams({
     mode: input.mode,
     points: input.points.map((p) => p.join(",")).join(";"),
-    avoid: input.avoidMotorways ? "motorways" : "",
+    avoid: input.avoid.join(","),
     detail: input.detail ? "1" : "0",
   });
   return { key: `${ANSWER_ORIGIN}route/${encodeURIComponent(key)}/${encodeURIComponent(etag)}?${params}`, etag };

@@ -486,12 +486,10 @@
           {
             "name": "avoid",
             "in": "query",
-            "description": "Drives only. `motorways` keeps off motorways and their links, and off toll roads and 自動車専用道路 of other classes (OSM's `toll=yes`, `motorroad=yes`).",
+            "description": "Drives only: `motorways,motorroads,tolls`, in any order. Keeps off motorways and their links, and off 自動車専用道路 and toll roads of other classes (OSM's `motorroad=yes`, `toll=yes`) where it can: they are weighed at 5 times their time in the search, so one is taken only where the ordinary roads take far longer or there are none (関門トンネル). `seconds` is the time driven. Only the three together are taken for now; any other list is refused with 400.",
             "schema": {
               "type": "string",
-              "enum": [
-                "motorways"
-              ]
+              "example": "motorways,motorroads,tolls"
             }
           },
           {

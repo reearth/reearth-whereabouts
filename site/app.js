@@ -681,7 +681,7 @@ async function findRoute() {
   $("credits").textContent = "";
   const points = [ends.from, ends.to].map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
   const params = new URLSearchParams({ mode: travel, points });
-  if (travel === "drive" && $("avoid").checked) params.set("avoid", "motorways");
+  if (travel === "drive" && $("avoid").checked) params.set("avoid", "motorways,motorroads,tolls");
   // The route shown dims while the next is searched; with none, the wait is said.
   box.classList.add("busy");
   if (!lastRoute?.found) box.innerHTML = `<p class="summary empty">${escape(t("Searching…", "探しています…"))}</p>`;

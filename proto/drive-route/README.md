@@ -346,45 +346,56 @@ make the rule.
 ## Off motorways
 
 A drive may keep off motorways (`route(from, to, { motorways: false })`, the
-page's 下道だけ, `cli.ts --no-motorways`): ordinary roads alone, national
-roads (trunk) included, but not toll roads or 自動車専用道路 (below). prepare.py marks each piece of a class-motorway
-segment, its links included (首都高 too), and build.ts lists them in each
-cell as `h`, by their place in `e`; the search does not drive them. A
-hierarchy is built for one or the other, since the shortcuts differ: ch.ts
-`--no-motorways` writes the twin, and ch.js refuses a drive the hierarchy is
-not for. check.py checks a drive off motorways against kenro over the edges
-off them, and fails it if it drives one.
+page's 下道だけ, `cli.ts --no-motorways`): ordinary roads, national roads
+(trunk) included, and toll roads and 自動車専用道路 only where it must
+(below). prepare.py marks each piece of a class-motorway segment, its links
+included (首都高 too), and build.ts lists them in each cell as `h`, by their
+place in `e`; the search does not drive them. A hierarchy is built for one
+or the other, since the shortcuts differ: ch.ts `--no-motorways` writes the
+twin, and the package refuses a drive the hierarchy is not for. check.py
+checks a drive off motorways against kenro over the edges off them, weighed
+as below, and fails it if it drives a motorway.
 
-prepare.py marks the same way a piece of any other class that came from an OSM way
-with `motorroad=yes` (自動車専用道路) or `toll=yes` (有料道路), as a driver
-choosing 一般道優先 expects. Overture has neither tag, but a segment's
-`sources` name the OSM ways it came from and where along it each lies
-(`w31888638@18`, `between`); motorroads.py lists the ways from the OSM
-extract junctions.py reads, and a piece that a listed way overlaps by more
-than a millionth of its segment is marked. Japan's extract (2026-12-02) has
-2,900 such ways outside the motorway classes: 小田原厚木道路 and
-横浜新道 (trunk), 関門トンネル (国道2号), 安芸灘大橋, 伊豆スカイライン,
-有峰林道, and 338 service roads. A drive on motorways is not
-changed. Off motorways a road reached only by one of them is not
-connected, as a motorway's island is: 本州 and 九州 are joined only by
-関門橋 (a motorway) and 関門トンネル (a toll road), so a drive between
-them off motorways finds none. An island reached only by one, as the
-安芸灘 islands by 安芸灘大橋, is not a place a drive off motorways may start
-or end unless its roads have 1,000 vertices or more: a point there snaps
-to a road in the cells around it, which may be across the water. The drives
-off motorways measured in this file are from before it.
+prepare.py marks a piece of any other class that came from an OSM way with
+`motorroad=yes` (自動車専用道路) or `toll=yes` (有料道路) too. Overture has
+neither tag, but a segment's `sources` name the OSM ways it came from and
+where along it each lies (`w31888638@18`, `between`); motorroads.py lists
+the ways from the OSM extract junctions.py reads, and a piece that a listed
+way overlaps by more than a millionth of its segment is marked. Japan's
+extract (2026-12-02) has 2,900 such ways outside the motorway classes:
+小田原厚木道路 and 横浜新道 (trunk), 関門トンネル (国道2号), 安芸灘大橋,
+伊豆スカイライン, 有峰林道, and 338 service roads.
 
 The marks are bits, kept apart: edges.tsv's `motorway` column is 1 for
 class motorway, 2 for 自動車専用道路, 4 for a toll road (小田原厚木道路 is
 6), and a cell lists them beside `h` as `hb` (left out where every one is
-1). The drive off motorways keeps off any of them, and so does the
-hierarchy ch.ts writes with `--no-motorways`. A hierarchy that keeps off
-some alone (`ch.ts --avoid-bits=4`, toll roads; written into it as attrs
-`avoid-bits`) needs no new drive.mokuji, but the package refuses one today: a search to use it would read
-`hb` near the ends, and a new API option would choose it. Where a car may
-start (flag bit 4) and the A* bound off motorways are the drive file's,
-for keeping off all three: with fewer bits a drive could start in fewer
-places than it might, and the bound stays a lower bound.
+1). A drive off motorways does with them what the package's `OFF_MOTORWAYS`
+says, as a car navigation's 一般道優先 does: it keeps off bit 1, and weighs
+an edge with bit 2 or 4 at 5 times its time (`penalty`), so that it takes
+a toll road only where the ordinary roads would take more than five times
+as long as it, or where there are none. ch.ts `--no-motorways` builds the
+hierarchy the same way and writes the three into it as attrs
+`avoid-bits`, `penalty-bits` and `penalty`; the package refuses a
+hierarchy for drives off motorways with others, since its search near the
+ends weighs the drive file's edges by `OFF_MOTORWAYS`. A drive's `seconds`
+are the time driven: the search's cost (`costExact`) less what the weights
+added, from each drive edge's bits and, for the hierarchy's, from the time
+driven its unpack documents keep for each edge weighed (`c`). Where a car
+may start (flag bit 4) is in a large piece of the edges off bit 1, and the
+A* bound is the fastest of them at its time driven, which a weighed edge
+is slower than.
+
+5 is enough for both: on a small extract around 小田原厚木道路 and 関門,
+伊勢原駅 → 小田原駅 by ordinary roads alone takes 45.7 min, and with
+小田原厚木道路 unweighed 40.8 (15.6 km of it), so it is kept off at any
+weight over 1.2; 下関駅 → 門司港駅 has no other road and takes
+関門トンネル, 18.1 min (its weight 42.7). At 5, a 1 km toll bridge (1.5 min)
+is taken to save a detour of more than 6 min. A drive on motorways is not
+changed. Separate switches (tolls alone, 自動車専用道路 alone) would be
+hierarchies built with other `--avoid-bits`, `--penalise-bits` and
+`--penalty`, with no new drive.mokuji, and a search and an API option that
+choose them. The drives off motorways measured in this file are from
+before the weights.
 
 Off motorways in 関東, 50 ms a read, levels / hierarchy rounds:
 
@@ -738,10 +749,14 @@ and ch.js refuses a drive.mokuji the hierarchy was not built against
 
 - Off motorways, a vertex whose only other way on is a motorway is not a
   dead end, so a drive kept off motorways may not turn round there.
-- Off motorways, a toll road or 自動車専用道路 is never taken, even where it
-  is the only way (関門トンネル), where a car navigation's 一般道優先 would
-  take it. A piece is marked whole if any of it is on such a way, and a way
-  OSM does not tag is not marked.
+- Off motorways, a toll road or 自動車専用道路 is weighed at a fixed 5
+  times its time, not by its toll or the detour a driver would accept. A
+  piece is marked whole if any of it is on such a way, and a way OSM does
+  not tag is not marked. The page's route.js keeps off every marked edge, as
+  before the weights, and may start at a place a toll road alone reaches
+  (the file's start flag now leaves out bit 1 alone), then find no drive;
+  ch.js, which nothing uses now, would count a weighed edge's weight as its
+  time on the new hierarchies.
 - With the hierarchy, a U-turn onto a parallel edge of another level can
   go unseen where a shortcut's last vertex but one lies beyond the
   hierarchy's cells read near the end: check.py would catch it. None of the

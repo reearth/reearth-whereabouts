@@ -122,7 +122,7 @@ jobs:
         run: /usr/bin/time -v python -I sources/overture-transportation/fetch.py --out work/drive
       # OSM's junction names, joined to Overture's connectors in prepare.py,
       # and its toll roads and 自動車専用道路, joined to the segments by
-      # their OSM ways, which a drive off motorways keeps off. The trial
+      # their OSM ways, which a drive off motorways keeps off where it can. The trial
       # went on without them if the download failed; here the build stops,
       # so that no upload lacks them.
       - name: Junction names and toll roads

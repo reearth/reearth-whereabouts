@@ -3,3 +3,4 @@
 2		[["国道1号", "JP:national", "1"]]
 3	テスト高速道路	[[null, "JP:expressway", "C1"]]
 4	テスト有料道路	[[null, "JP:national", "999"]]
+5	テスト有料橋	[]

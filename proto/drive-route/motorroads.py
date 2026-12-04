@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The OSM ways a drive off motorways keeps off besides class motorway: 自動車
-専用道路 (`motorroad=yes`) and toll roads (`toll=yes`), for prepare.py to mark
-the pieces of the Overture segments that came from them.
+"""The OSM ways a drive off motorways keeps off where it can, besides class
+motorway: 自動車専用道路 (`motorroad=yes`) and toll roads (`toll=yes`), for
+prepare.py to mark the pieces of the Overture segments that came from them.
 
     work/venv/bin/python -I proto/drive-route/motorroads.py work/osm/japan-latest.osm.pbf work/drive-route
 

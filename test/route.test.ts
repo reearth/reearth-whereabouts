@@ -5,7 +5,7 @@
 
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DriveCH, DriveGraph, Walk, cellsAlong, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
+import { DriveCH, DriveGraph, OFF_MOTORWAYS, Walk, cellsAlong, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
 import { Groups, Heap, KeyMap, SlotHeap, cellSize, packed } from "../packages/whereabouts/src/route/shared.ts";
 import { States } from "../packages/whereabouts/src/route/states.ts";
 import type { DriveResult, LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
@@ -91,9 +91,10 @@ describe("drive", () => {
     expect(levels.seconds).toBe(r.seconds);
   });
 
-  it("keeps off a toll road off motorways, which a drive on motorways takes", async () => {
+  it("keeps off a toll road off motorways where ordinary roads are near as quick, which a drive on motorways takes", async () => {
     // テスト有料道路, a trunk road with the bits prepare.py gives a toll
-    // road or 自動車専用道路, runs south of row 0 from column 4 to 28.
+    // road or 自動車専用道路, runs south of row 0 from column 4 to 28:
+    // weighed at OFF_MOTORWAYS.penalty times its time, it is slower than 桜通り.
     const d = await drive();
     const by = found(await d.route([street(0, 0), street(0, 33)]));
     expect(roadNames(by)).toContain("テスト有料道路");
@@ -105,6 +106,25 @@ describe("drive", () => {
     }
   });
 
+  it("takes a toll road off motorways where it is the only way, and says the time driven, not its weight", async () => {
+    // テスト有料橋 (a toll road's bit) is the only road to the street beyond row 0's east end.
+    const d = await drive();
+    const by = found(await d.route([street(0, 30), street(0, 37)]));
+    expect(roadNames(by)).toContain("テスト有料橋");
+    for (const hierarchy of [true, false]) {
+      const off = found(await d.route([street(0, 30), street(0, 37)], { motorways: false, hierarchy }));
+      expect(roadNames(off)).toContain("テスト有料橋");
+      expect(off.geometry).toEqual(by.geometry);
+      expect(off.seconds).toBe(by.seconds);
+    }
+    // The search's cost is the bridge weighed at OFF_MOTORWAYS.penalty times
+    // its time (200 m at 40 km/h, 18 s): more than the time driven by about 4 × 18 s.
+    const levels = await (await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null })).route(street(0, 30), street(0, 37), { motorways: false });
+    const extra = levels.costExact! - levels.seconds! * 10;
+    expect(extra).toBeGreaterThan((OFF_MOTORWAYS.penalty - 1) * 170);
+    expect(extra).toBeLessThan((OFF_MOTORWAYS.penalty - 1) * 190);
+  });
+
   it("keeps each edge's motorway bits in its cell, for hierarchies that keep off some of them", async () => {
     // `hb`, beside `h`: 1 motorway, 2 自動車専用道路, 4 toll; omitted where all are 1.
     const g = await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null });
@@ -114,7 +134,7 @@ describe("drive", () => {
       const doc = JSON.parse(text) as { h?: number[]; hb?: number[] };
       return doc.hb ?? (doc.h ?? []).map(() => 1);
     });
-    expect(new Set(bits)).toEqual(new Set([1, 6]));
+    expect(new Set(bits)).toEqual(new Set([1, 4, 6]));
   });
 
   it("finds the same drives with the hierarchies as with the levels", async () => {

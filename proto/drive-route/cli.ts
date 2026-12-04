@@ -8,12 +8,17 @@
 // With `--names`, each drive's roads (name and numbers, with the km on each)
 // and the junctions it passes are printed too.
 //
-// With `--no-motorways`, every drive keeps off motorways.
+// With `--no-motorways`, every drive keeps off motorways (and weighs toll
+// roads and 自動車専用道路, as OFF_MOTORWAYS says).
+//
+// The drives are the package's (packages/whereabouts/src/route/drive.ts), as
+// /v1/jp-route drives, not route.js's (the page's, which keeps off every
+// road the file marks): the update's gate checks what is served.
 //
 //   node proto/drive-route/cli.ts work/drive-route/drive.mokuji [--delay=50] [--json] [--no-flat] [--samples=<file>] [--no-motorways] [--names] [--no-detail]
 
 import { existsSync, openAsBlob, readFileSync } from "node:fs";
-import { DriveGraph } from "./route.js";
+import { DriveGraph } from "../../packages/whereabouts/src/route/drive.ts";
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));

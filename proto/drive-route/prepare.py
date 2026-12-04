@@ -16,7 +16,7 @@ motorroads.py), and writes there:
                 piece a → b and b → a, or -1 where that way is closed;
                 segment the piece's segment, numbered from 0 (a → b is the
                 segment's own direction); motorway the bits of what the
-                piece is, for drives that keep off it: 1 class motorway
+                piece is, for drives off motorways: 1 class motorway
                 (its links included), 2 自動車専用道路 (motorroad=yes), 4
                 a toll road (toll=yes), 0 none (see Off motorways)
     turns.tsv   vertex  from  to
@@ -91,10 +91,11 @@ Off motorways: a piece has bit 2 (motorroad) or 4 (toll) where an OSM way
 of motorroads.tsv (motorroads.py) that its segment came from (fetch.py's
 `osm_ways`) and that has the tag overlaps it by more than OVERLAP of the
 segment, as a rule does, whatever its class. The drive off motorways keeps
-off every piece with a bit, so 小田原厚木道路, a trunk road (2 and 4), and
-関門トンネル (4) are left out with the motorways; the bits apart let a
-hierarchy keep off some of them alone. Without motorroads.tsv in the
-directory, only bit 1 is set.
+off bit 1 and weighs 2 and 4 (the package's OFF_MOTORWAYS), so
+小田原厚木道路, a trunk road (2 and 4), is kept off where an ordinary road
+is near as quick, and 関門トンネル (4) taken where it is the only way; the
+bits apart let a hierarchy treat some of them alone. Without motorroads.tsv
+in the directory, only bit 1 is set.
 """
 
 import hashlib

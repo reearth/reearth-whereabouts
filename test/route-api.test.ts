@@ -84,17 +84,23 @@ describe("GET /v1/jp-route", () => {
     expect(body.stats).toBeUndefined();
   });
 
-  it("keeps off motorways with avoid=motorways", async () => {
-    const body: Answer = await (await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}&avoid=motorways`)).json();
+  it("keeps off motorways, and toll roads where it can, with avoid=motorways,motorroads,tolls", async () => {
+    const body: Answer = await (await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}&avoid=motorways,motorroads,tolls`)).json();
     expect(body.seconds).toBe(792);
     expect(body.roads.some((r: Answer) => r.name === "テスト高速道路")).toBe(false);
     // テスト有料道路, a toll road of class trunk, is kept off too, and taken without avoid.
     const ends = points(street(0, 0), street(0, 33));
     const by: Answer = await (await call(`mode=drive&points=${ends}`)).json();
     expect(by.roads.some((r: Answer) => r.name === "テスト有料道路")).toBe(true);
-    const off: Answer = await (await call(`mode=drive&points=${ends}&avoid=motorways`)).json();
+    const off: Answer = await (await call(`mode=drive&points=${ends}&avoid=motorways,motorroads,tolls`)).json();
     expect(off.found).toBe(true);
     expect(off.roads.some((r: Answer) => r.name === "テスト有料道路")).toBe(false);
+    // テスト有料橋, a toll road that is the only way, is taken, and the time is the time driven.
+    const beyond = points(street(0, 30), street(0, 37));
+    const plain: Answer = await (await call(`mode=drive&points=${beyond}`)).json();
+    const only: Answer = await (await call(`mode=drive&points=${beyond}&avoid=motorways,motorroads,tolls`)).json();
+    expect(only.roads.some((r: Answer) => r.name === "テスト有料橋")).toBe(true);
+    expect(only.seconds).toBe(plain.seconds);
   });
 
   it("joins the vertices straight, without names, with detail=0", async () => {
@@ -256,8 +262,10 @@ describe("GET /v1/jp-route", () => {
       ["mode=drive&points=139.6,35.6;139.7", "each point must be lon,lat"],
       ["mode=drive&points=139.6,35.6;35.6,139.7", "each point must be lon,lat"],
       ["mode=drive&points=139.6,35.6;1e2,35", "each point must be lon,lat"],
-      [`mode=walk&points=${two}&avoid=motorways`, "avoid=motorways is for drives"],
-      [`mode=drive&points=${two}&avoid=tolls`, "avoid must be motorways"],
+      [`mode=walk&points=${two}&avoid=motorways,motorroads,tolls`, "avoid is for drives"],
+      [`mode=drive&points=${two}&avoid=motorways`, "avoid must be motorways,motorroads,tolls, the three together"],
+      [`mode=drive&points=${two}&avoid=tolls,motorroads`, "avoid must be motorways,motorroads,tolls, the three together"],
+      [`mode=drive&points=${two}&avoid=ferries`, "avoid takes motorways, motorroads, tolls, not ferries"],
       [`mode=drive&points=${two}&detail=yes`, "detail must be 1 or 0"],
     ];
     for (const [q, error] of cases) {
@@ -270,10 +278,10 @@ describe("GET /v1/jp-route", () => {
   });
 
   it("parses points as lon,lat, and the flags", () => {
-    expect(parseRoute(new URLSearchParams("mode=drive&points=139.6,35.6; 139.7 ,35.7&avoid=motorways&detail=0"))).toEqual({
-      mode: "drive", points: [[139.6, 35.6], [139.7, 35.7]], avoidMotorways: true, detail: false,
+    expect(parseRoute(new URLSearchParams("mode=drive&points=139.6,35.6; 139.7 ,35.7&avoid=tolls, motorways,motorroads&detail=0"))).toEqual({
+      mode: "drive", points: [[139.6, 35.6], [139.7, 35.7]], avoid: ["motorways", "motorroads", "tolls"], detail: false,
     });
-    expect(parseRoute(new URLSearchParams("mode=walk&points=-1,2;3,-4&detail="))).toMatchObject({ avoidMotorways: false, detail: true });
+    expect(parseRoute(new URLSearchParams("mode=walk&points=-1,2;3,-4&detail="))).toMatchObject({ avoid: [], detail: true });
   });
 
   it("answers 503 until the manifest is uploaded, or when it is not one of routing files", async () => {

@@ -34,9 +34,11 @@
 // it is on, moved on by its next step, and dropped by any other move; its
 // last step is refused.
 // `banned` and `uturns` count the moves refused, once for each state
-// expanded. With `motorways: false`, the edges the file marks as on a
-// motorway (`h`: motorways, and 自動車専用道路 and toll roads in files
-// that mark them) are not driven: a drive by ordinary roads alone.
+// expanded. With `motorways: false`, the edges the file marks (`h`, with
+// their bits in `hb`) are driven as OFF_MOTORWAYS says: motorways not at
+// all, 自動車専用道路 and toll roads at PENALTY times their time, so that a
+// drive takes them only where no ordinary road is nearly as quick. Its
+// `seconds` are the time driven, not the time so weighed (`costExact`).
 //
 // Once a drive is found, its line along the roads, the names of the roads
 // and the junctions it passes are read from the line file
@@ -56,6 +58,29 @@ const rad = Math.PI / 180;
  * or another junction. */
 export type JunctionKind = "signals" | "motorway_junction" | "junction";
 const JUNCTION_KINDS: JunctionKind[] = ["signals", "motorway_junction", "junction"];
+
+/** What a drive off motorways does with the drive file's motorway bits
+ * (1 class motorway and its links, 2 自動車専用道路, 4 a toll road): keeps
+ * off the edges with a bit of `avoid`, and weighs those with a bit of
+ * `penalise` (and none of `avoid`) at `penalty` times their time. */
+export interface OffMotorways {
+  avoid: number;
+  penalise: number;
+  penalty: number;
+}
+
+/** A drive off motorways: no motorway; a toll road or 自動車専用道路 only
+ * where it saves four fifths of the time of the ordinary roads around it
+ * (関門トンネル, the only road between 本州 and 九州 off motorways), as a car
+ * navigation's 一般道優先 does. ch.ts --no-motorways builds its hierarchy
+ * with the same, and says so in its attrs. */
+export const OFF_MOTORWAYS: Readonly<OffMotorways> = Object.freeze({ avoid: 1, penalise: 6, penalty: 5 });
+
+/** What a hierarchy for drives off motorways built before the weights (no
+ * `avoid-bits` in its attrs) did: keep off every edge marked, weighing none.
+ * DriveCH searches such a hierarchy so, near the ends too, since its
+ * shortcuts leave every marked edge out. */
+export const KEEP_OFF_ALL: Readonly<OffMotorways> = Object.freeze({ avoid: 7, penalise: 0, penalty: 1 });
 
 /** A route number a road is part of: 国道1号 is network `JP:national`, ref `1`. */
 export interface RoadRoute {
@@ -79,7 +104,8 @@ export interface DriveCell {
   out: Groups;
   ban: Map<number, Set<string>>;
   multi: Map<number, number[][]>;
-  motor: Set<number>;
+  /** The motorway bits of the edges marked, by their offsets in `e`. */
+  motor: Map<number, number>;
   /** A vertex's keys at the other levels. */
   up: Groups;
 }
@@ -99,6 +125,8 @@ interface DriveDoc {
   m?: number[];
   /** Motorway edges, by their place in `e` (a place every 5 numbers). */
   h?: number[];
+  /** Their motorway bits, in `h`'s order; none where every one is 1. */
+  hb?: number[];
 }
 
 /** An end snapped to the nearest vertex a car may start or end at. */
@@ -165,8 +193,9 @@ export interface DrivePiece {
   doc?: number | null;
 }
 
-/** What a drive search says, found or not. Times are tenths of a second
- * (`costExact`) and seconds; a path is its keys (`keys`), the vertices'
+/** What a drive search says, found or not. `costExact` is the search's
+ * cost in tenths of a second (off motorways, with the toll roads weighed:
+ * OFF_MOTORWAYS), `seconds` the time driven; a path is its keys (`keys`), the vertices'
  * points (`line`), and with detail the line file's fields. */
 export interface DriveResult extends Partial<DriveDetail> {
   found: boolean;
@@ -211,6 +240,10 @@ export interface DriveSearchOptions {
   turns?: boolean;
   /** false: keep off motorways. */
   motorways?: boolean;
+  /** With motorways false, what to do with each motorway bit: OFF_MOTORWAYS by
+   * default. It must keep off bit 1 and weigh at 1 or more: the A* bound and
+   * where a car may start off motorways are the file's, for OFF_MOTORWAYS. */
+  offMotorways?: OffMotorways;
   /** false: read nothing of the line file. */
   detail?: boolean;
 }
@@ -468,7 +501,7 @@ export class DriveGraph implements RoundCounter {
         out: new Groups(e.length / 5, (j) => e[j * 5], (j) => j * 5),
         ban,
         multi,
-        motor: new Set((doc.h ?? []).map((x) => x * 5)), // offsets in e of the motorway edges
+        motor: new Map((doc.h ?? []).map((x, j) => [x * 5, doc.hb?.[j] ?? 1])), // offsets in e of the motorway edges → their bits
         up: new Groups(u.length / 2, (j) => u[j * 2], (j) => u[j * 2 + 1]),
       });
     });
@@ -526,7 +559,7 @@ export class DriveGraph implements RoundCounter {
   async route(
     from: LonLat,
     to: LonLat,
-    { prefetch = "ring", radius = [Infinity, 10000, 3000], maxCells = 3000, turns = true, motorways = true, detail = true }: DriveSearchOptions = {},
+    { prefetch = "ring", radius = [Infinity, 10000, 3000], maxCells = 3000, turns = true, motorways = true, offMotorways = OFF_MOTORWAYS, detail = true }: DriveSearchOptions = {},
   ): Promise<DriveResult> {
     const t0 = performance.now();
     // The line file is opened while the search runs, if wanted.
@@ -539,14 +572,14 @@ export class DriveGraph implements RoundCounter {
     const b = this.nearest(to[0], to[1], db, motorways);
     lap(this.phases, "ends", t0);
     if (!a || !b) return { found: false, reason: "no road near a point", rounds: this.rounds, cellsRead: this.cells.size, stats: { ...this.stats } };
-    let r = await this.search(a, b, { from, to, prefetch, radius, maxCells, allowed, turns, motorways, detail });
+    let r = await this.search(a, b, { from, to, prefetch, radius, maxCells, allowed, turns, motorways, offMotorways, detail });
     if (!r.found && !r.reason!.startsWith("gave up") && Number.isFinite(radius[2])) {
       const wider = radius.map((x) => x * 3);
       const t1 = performance.now();
       const allowed2 = await this.allowedNear([from, to], wider);
       await this.load(allowed2 ?? []);
       lap(this.phases, "ends", t1);
-      r = { ...(await this.search(a, b, { from, to, prefetch, radius: wider, maxCells, allowed: allowed2, turns, motorways, detail })), retried: true };
+      r = { ...(await this.search(a, b, { from, to, prefetch, radius: wider, maxCells, allowed: allowed2, turns, motorways, offMotorways, detail })), retried: true };
     }
     return { ...r, snapped: [a.m, b.m], ...this.credit };
   }
@@ -562,16 +595,20 @@ export class DriveGraph implements RoundCounter {
   async search(
     a: Snap,
     b: Snap,
-    { from, to, prefetch, radius, maxCells, allowed, turns, motorways = true, detail = true }: {
-      from: LonLat; to: LonLat; prefetch: string; radius: number[]; maxCells: number; allowed: number[] | null; turns: boolean; motorways?: boolean; detail?: boolean;
+    { from, to, prefetch, radius, maxCells, allowed, turns, motorways = true, offMotorways = OFF_MOTORWAYS, detail = true }: {
+      from: LonLat; to: LonLat; prefetch: string; radius: number[]; maxCells: number; allowed: number[] | null; turns: boolean; motorways?: boolean; offMotorways?: OffMotorways; detail?: boolean;
     },
   ): Promise<DriveResult> {
+    if (!motorways && (!(offMotorways.avoid & OFF_MOTORWAYS.avoid) || !(offMotorways.penalty >= 1)))
+      throw new Error(`offMotorways must keep off bit ${OFF_MOTORWAYS.avoid} and weigh at 1 or more, for the file's A* bound: ${JSON.stringify(offMotorways)}`);
     const t0 = performance.now();
     const allowedSet = allowed ? new Set(allowed) : null;
     // maxCells counts the cells read as the search goes, not those read for the ends.
     const before = this.cells.size;
     const goal = this.point(b.key);
     const [start, end] = [from, to];
+    // Off motorways the fastest edge not kept off, at its time driven: a
+    // weighed edge is slower still, so the bound stays below the cost.
     const perMetre = (10 / (motorways ? this.maxSpeed : this.maxSpeedOff)) * 0.99; // tenths of a second a metre, at the fastest
     const bound = (p: LonLat) => metres(p[0], p[1], goal[0], goal[1]) * perMetre;
     // A vertex is one place at every level: the goal is reached at any of its keys.
@@ -591,7 +628,8 @@ export class DriveGraph implements RoundCounter {
 
     const s0 = stateOf(a.key, 0, [], []);
     const best = new Map<State, number>([[s0, 0]]);
-    const prev = new Map<State, { state: State; key: number; dm: number; seg: number; change: boolean }>();
+    // `extra`: what the move's weight adds to its time driven (off motorways, on a road weighed).
+    const prev = new Map<State, { state: State; key: number; dm: number; seg: number; change: boolean; extra: number }>();
     // Each entry carries the keys of the vertex it came from (at every level), for U-turns.
     const heap = new Heap<[number, number, number, number, State, number[], number[][]]>();
     heap.push([bound(this.point(a.key)), 0, a.key, 0, s0, [], []]);
@@ -600,7 +638,7 @@ export class DriveGraph implements RoundCounter {
     let uturns = 0;
     let found: State | null = null;
     let reason = "not connected";
-    type Move = { next: number; cost: number; dm?: number; seg: number; change?: boolean; back: number[]; along: number[][] };
+    type Move = { next: number; cost: number; extra?: number; dm?: number; seg: number; change?: boolean; back: number[]; along: number[][] };
     while (heap.size) {
       const [, g, key, seg, state, back, along] = heap.pop();
       if (g > best.get(state)!) continue;
@@ -623,7 +661,17 @@ export class DriveGraph implements RoundCounter {
         const here = [key, ...up];
         const edges: Move[] = [];
         for (const j of cell.out.get(i) ?? []) {
-          if (!motorways && cell.motor.has(j)) continue;
+          let cost = cell.e[j + 2], extra = 0;
+          if (!motorways) {
+            const bits = cell.motor.get(j);
+            if (bits !== undefined) {
+              if (bits & offMotorways.avoid) continue;
+              if (bits & offMotorways.penalise) {
+                extra = cost * (offMotorways.penalty - 1);
+                cost += extra;
+              }
+            }
+          }
           const out = cell.e[j + 4];
           if (ban?.has(`${seg},${out}`)) {
             banned++;
@@ -634,7 +682,7 @@ export class DriveGraph implements RoundCounter {
             banned++;
             continue;
           }
-          edges.push({ next: cell.e[j + 1], cost: cell.e[j + 2], dm: cell.e[j + 3], seg: out, back: here, along: next });
+          edges.push({ next: cell.e[j + 1], cost, extra, dm: cell.e[j + 3], seg: out, back: here, along: next });
         }
         // Keeping to the turns, a car does not turn round in the road: back to the
         // vertex it came from only at a dead end, which the file marks over every
@@ -670,7 +718,7 @@ export class DriveGraph implements RoundCounter {
         // Descending is allowed only where the lower level may be used.
         if (m.change && !near([nc.n[ni * 3] / 1e6, nc.n[ni * 3 + 1] / 1e6], nc.level) && nc.level > cell.level) continue;
         best.set(ns, ng);
-        prev.set(ns, { state, key, dm: m.dm ?? 0, seg: m.change ? 0 : m.seg, change: Boolean(m.change) });
+        prev.set(ns, { state, key, dm: m.dm ?? 0, seg: m.change ? 0 : m.seg, change: Boolean(m.change), extra: m.extra ?? 0 });
         heap.push([ng + bound([nc.n[ni * 3] / 1e6, nc.n[ni * 3 + 1] / 1e6]), ng, m.next, m.seg, ns, m.back, m.along]);
       }
     }
@@ -681,9 +729,11 @@ export class DriveGraph implements RoundCounter {
     const path = [keyOf(found)];
     const segs: number[] = [];
     const levels = [0, 0, 0];
+    let extra = 0;
     const pieces: DrivePiece[] = []; // the edges driven, last first: a change of level is none
     for (let st: State = found; prev.has(st); st = prev.get(st)!.state) {
       const p = prev.get(st)!;
+      extra += p.extra;
       path.push(p.key);
       segs.push(p.seg);
       if (!p.change) pieces.push({ from: p.key, to: keyOf(st), dm: p.dm, a: [0, 0], b: [0, 0], pos: null });
@@ -701,7 +751,7 @@ export class DriveGraph implements RoundCounter {
     }
     const km = levels[0] + levels[1] + levels[2];
     const cost = best.get(found)!;
-    const out: DriveResult = { ...result, seconds: Math.round(cost / 10), costExact: cost, km: +km.toFixed(2), metres: Math.round(km * 1000), kmByLevel: levels.map((x) => +x.toFixed(1)), line, keys: path, segs };
+    const out: DriveResult = { ...result, seconds: Math.round((cost - extra) / 10), costExact: cost, km: +km.toFixed(2), metres: Math.round(km * 1000), kmByLevel: levels.map((x) => +x.toFixed(1)), line, keys: path, segs };
     if (detail && this.hasDetail) {
       pieces.reverse();
       for (const x of pieces) {
