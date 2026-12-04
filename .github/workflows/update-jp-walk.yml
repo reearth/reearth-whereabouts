@@ -41,7 +41,8 @@ jobs:
   walk:
     name: Build and upload
     runs-on: ubuntu-latest
-    # The trial's download took 36 min, prepare.py 12.
+    # The trial's download took 36 min, prepare.py 12; the extract kept in
+    # the bucket takes minutes instead.
     timeout-minutes: 150
     # The R2 keys (Object Read & Write on reearth-places alone), as for the
     # other updates; only the steps that read or write the bucket have them,
@@ -106,9 +107,15 @@ jobs:
       - name: Licenses
         if: steps.changed.outputs.build == 'true'
         run: python3 pipeline/routing.py licenses jp-walk
+      # The extract kept in the bucket, brought up to date with Geofabrik's
+      # daily diffs; downloaded whole when there is none, or monthly
+      # (sources/osm-japan/README.md). The drive update keeps the same one.
       - name: Fetch OSM's Japan extract
         if: steps.changed.outputs.build == 'true'
-        run: /usr/bin/time -v python -I sources/osm-japan/fetch.py --out work/osm
+        env:
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: /usr/bin/time -v python -I sources/osm-japan/fetch.py --out work/osm --cache r2:reearth-places/_private/osm-japan
       - name: Prepare
         if: steps.changed.outputs.build == 'true'
         run: /usr/bin/time -v python -I proto/walk-route/prepare.py work/osm/japan-latest.osm.pbf work/walk

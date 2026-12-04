@@ -55,7 +55,7 @@ def main():
             h.update(chunk)
     with open(os.path.join(d, "junctions.source"), "w") as f:
         name = os.path.basename(pbf)
-        url = f"https://download.geofabrik.de/asia/{'' if name.startswith('japan-') else 'japan/'}{name}"
+        url = f"https://download.geofabrik.de/asia/japan/{name}"
         f.write(f"{url}\t{h.hexdigest()}\t{stamp}\n")
     print(f"named: {counts[0]} signalled junctions, {counts[1]} motorway junctions, {counts[2]} other junctions ({stamp})", file=sys.stderr)
 
