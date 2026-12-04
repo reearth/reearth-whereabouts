@@ -58,6 +58,9 @@ if (window.maplibregl) {
     // road a wider, unseen line of its own, which a hover names.
     const surface = getComputedStyle(html).getPropertyValue("--surface").trim() || "#ffffff";
     map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    // From each point asked for to the road the route starts or ends on, dashed.
+    map.addLayer({ id: "route-gap", type: "line", source: "route", filter: ["==", ["get", "part"], "gap"],
+      layout: { "line-cap": "round" }, paint: { "line-color": pin, "line-width": 2, "line-dasharray": [1, 2] } });
     map.addLayer({ id: "route-casing", type: "line", source: "route", filter: ["==", ["get", "part"], "line"],
       layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": surface, "line-width": 8 } });
     map.addLayer({ id: "route-line", type: "line", source: "route", filter: ["==", ["get", "part"], "line"],
@@ -653,7 +656,11 @@ function showRoute(body) {
   pendingRoute = undefined;
   const geometry = body?.found ? body.geometry : [];
   const roads = geometry.length ? body.roads ?? [] : [];
+  const gaps = geometry.length && body
+    ? [[ends.from, geometry[0]], [ends.to, geometry[geometry.length - 1]]].filter(([p]) => p).map(([p, c]) => [[p.lon, p.lat], c])
+    : [];
   const features = [
+    ...gaps.map((coordinates) => ({ type: "Feature", properties: { part: "gap" }, geometry: { type: "LineString", coordinates } })),
     ...(geometry.length ? [{ type: "Feature", properties: { part: "line" }, geometry: { type: "LineString", coordinates: geometry } }] : []),
     ...roads
       .map((r) => [r, roadName(r)])
