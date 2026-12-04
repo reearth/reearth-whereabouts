@@ -7,7 +7,7 @@ names of the path it found, from a second file. Not part of the API or the
 pipeline, and not published (the files are under ODbL).
 
 ```sh
-curl -fsSLo work/osm/japan-latest.osm.pbf https://download.geofabrik.de/asia/japan-latest.osm.pbf   # 2.3 GB
+curl -fsSLo work/osm/japan-latest.osm.pbf https://download.geofabrik.de/asia/japan/japan-latest.osm.pbf   # 2.6 GB
 work/venv/bin/python -m pip install osmium numpy
 work/venv/bin/python -I proto/walk-route/prepare.py work/osm/japan-latest.osm.pbf work/walk-jp     # 9.3 min, 11.4 GB
 node --max-old-space-size=12288 proto/walk-route/build.ts work/walk-jp work/walk-jp/walk.mokuji   # 37 s, 6.0 GB

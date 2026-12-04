@@ -36,6 +36,20 @@ resuming a broken connection, checks it against Geofabrik's `.md5`, and writes
 `upstream_version`. On GitHub's runner the download took 36 min
 (proto/TOWARD-RELEASE.md, Building). Standard library only.
 
+The updates keep the extract in the bucket instead, under
+`_private/osm-japan/` (not served; docs/operations.md), with its
+`fetch.lock.json`, and bring it up to date with Geofabrik's daily diffs
+(`--cache`, with rclone and pyosmium's `pyosmium-up-to-date`): a day's diffs
+are 3 to 4 MB, and two days' took 1.5 min on a laptop, where the whole
+extract came at about 1 MB/s from Geofabrik. It is downloaded whole again
+when there is none kept, it was downloaded whole four weeks before
+(`downloaded_at`, when that download began), its sha256 is not its lock's,
+or anything in the update fails; the result is put back unless nothing
+changed. An updated extract's lock keeps the `url` of the whole file it began
+from, has no `md5` or `last_modified` (that file's), and has `replication`
+(the diffs' URL, and the sequence number and time it is up to); `upstream_version` is the day of that time, as the
+day Geofabrik names its own file of the same data by.
+
 ## Caveats
 
 What the walks make of the data is in proto/walk-route/README.md: roads

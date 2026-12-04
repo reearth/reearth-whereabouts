@@ -82,6 +82,7 @@ jp-reverse/manifest.json   the 町丁目 boundaries JP_REVERSE_MANIFEST names (/
 jp-reverse/<date>/chome.mokuji  the census's 2020 small areas with the registry's names, 93.3 MB; 95.3 MB keyed by their codes too, with their counts
 jp-reverse/<date>/municipality.mokuji  the municipalities and prefectures, each the union of its areas, 10.2 MB
 routing/<date>/jp-drive/, routing/<date>/jp-walk/  the routing files /v1/jp-route reads, by routing/<kind>-latest.json (Routing files, below)
+_private/osm-japan/japan-latest.osm.pbf, fetch.lock.json  OSM's Japan extract the walk and drive updates read, kept up to date with Geofabrik's diffs (sources/osm-japan/README.md); not served
 ```
 
 Builds are no longer numbered: each collection's manifest points into a
