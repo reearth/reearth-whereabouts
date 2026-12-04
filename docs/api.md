@@ -1133,8 +1133,8 @@ drive at a time in an isolate, beside one hierarchy's core at most.
 Long drives over Japan's files, with every chunk cached, took seconds in
 production on 2026-12-03 where the same drive took about a second in
 Node: 房総半島 (139.8811,35.1709) → 岐阜 (136.7567,35.4097), 439 km, 4.8 to 9.4
-s. Its search finds no route within 3 km of the streets' ends and runs
-again with the main roads' radius at 30 km, reading 1,425 of the drive
+s. Its search finds its ends not connected within 3 km and runs again
+with the streets at 9 km and the main roads at 30 km, reading 1,425 of the drive
 file's cells (10.5 MB) and expanding 150,000 states, and it held 145 MB
 in Node (heap and buffers, without the pointer compression the runtime
 has) at its end, near enough an isolate's 128 MB that the runtime most
