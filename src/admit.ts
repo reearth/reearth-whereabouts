@@ -20,8 +20,11 @@ import type { Load } from "./route.ts";
 /** What an isolate may hold at once, in walks. A drive held 15 to 34 MB
  * across 関東 and a walk up to 6 MB, measured in Node, which lays out
  * memory unlike workerd; and both hold more for a moment as they parse what
- * they read. A long walk (a leg over 20 km, up to 40) may read three times
- * the cells and held up to 60 MB, so it takes the room of a drive. Room for
+ * they read. A long walk (a leg over 20 km, up to 100) searches a drive
+ * and then up to 1,200 cells along it, three times a walk's: one leg of
+ * 98 km peaked at 77 MB under a 48 MB heap, four long legs at 110 MB under
+ * 56 MB, as much as a walk of 1,200 cells searched without a drive. So it
+ * takes the room of a drive. Room for
  * one drive at a time is kept on purpose, until the route Worker's memory
  * is seen in production. */
 export const ADMIT_ROOM = 3;

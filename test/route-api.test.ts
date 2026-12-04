@@ -115,8 +115,8 @@ describe("GET /v1/jp-route", () => {
   });
 
   it("says why there is no route, with the credit still", async () => {
-    // Over 40 km in a straight line: refused before anything is read.
-    const far: Answer = await (await call(`mode=walk&points=${points(path(0, 0), [140.2, 35.66])}`)).json();
+    // Over 100 km in a straight line: refused before anything is read.
+    const far: Answer = await (await call(`mode=walk&points=${points(path(0, 0), [141, 35.66])}`)).json();
     expect(far).toMatchObject({ found: false, mode: "walk", reason: "too-far", leg: 0, license: "ODbL-1.0" });
     expect(far.attribution).toContain("OpenStreetMap");
     expect(far.cost.rounds).toBe(0);
@@ -203,6 +203,39 @@ describe("GET /v1/jp-route", () => {
     expect((await callWith(mixed, routeOn, elsewhere)).headers.get("Server-Timing")).toContain(`answer;desc="miss"`);
     // The route Worker's header for it is not passed on.
     expect((await call(mixed)).headers.get("X-Manifest-Etag")).toBeNull();
+  });
+
+  it("searches a walk over 20 km along a drive, and keeps its answer under the drive's manifest too", async () => {
+    // 23 km east of the paths there are none (nor roads): the drive files
+    // are opened and searched, and the walk says where it has no path.
+    const q = `mode=walk&points=${points(path(2, 2), [139.95, 35.66])}`;
+    const res = await call(q, env, true);
+    expect(res.status).toBe(200);
+    const body: Answer = await res.json();
+    expect(body).toMatchObject({ found: false, mode: "walk", reason: "no-road-near", leg: 0, license: "ODbL-1.0" });
+    // The walk file's credit alone, and its dataset.
+    expect(body.attribution).not.toContain("Overture");
+    expect(body.dataset).toEqual({ name: "fixtures/route/jp-walk-latest.json", version: LABEL });
+    expect(res.headers.get("Server-Timing")).toMatch(/route_corridor;dur=[\d.]+/);
+    expect((await call(q)).headers.get("Server-Timing")).toContain(`answer;desc="hit"`);
+    // The route Worker names both manifests' ETags; a short walk, its own.
+    const searched = await routeService().fetch(`https://whereabouts.test/v1/jp-route?${q}`);
+    const short = await routeService().fetch(`https://whereabouts.test/v1/jp-route?mode=walk&points=${points(path(2, 2), path(4, 4))}`);
+    expect(searched.headers.get("X-Manifest-Etag")).toBe(`${short.headers.get("X-Manifest-Etag")}+${(await env.reearth_places.head("fixtures/route/jp-drive-latest.json"))!.etag}`);
+    await settleRoutes();
+    // Another drive build is another answer.
+    await uploadRouting("drive", undefined, "fixtures/route/along-latest.json", "along");
+    expect((await call(q, { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/along-latest.json" })).headers.get("Server-Timing")).toContain(`answer;desc="miss"`);
+    // With no drive manifest configured, it is searched as other walks are.
+    const alone = await call(q, { ...env, ROUTE_DRIVE_MANIFEST: undefined }, true);
+    expect(alone.status).toBe(200);
+    expect((await alone.json<Answer>()).reason).toBe("no-road-near");
+    expect(alone.headers.get("Server-Timing")).not.toContain("route_corridor");
+    // A drive manifest without a hierarchy for drives off motorways cannot be walked along.
+    await uploadRouting("drive", { "drive.mokuji": env.FIXTURE_DRIVE, "drive-ch2.mokuji": env.FIXTURE_DRIVE_CH2 }, "fixtures/route/onlyon-latest.json");
+    const broken = await call(q, { ...env, ROUTE_DRIVE_MANIFEST: "fixtures/route/onlyon-latest.json" }, true);
+    expect(broken.status).toBe(503);
+    expect((await broken.json<Answer>()).error).toMatch(/no hierarchy for drives off motorways/);
   });
 
   it("refuses what is not a route with 400, in the API's error format", async () => {
