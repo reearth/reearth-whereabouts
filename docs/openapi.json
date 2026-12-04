@@ -486,7 +486,7 @@
           {
             "name": "avoid",
             "in": "query",
-            "description": "Drives only. `motorways` keeps off motorways and their links.",
+            "description": "Drives only. `motorways` keeps off motorways and their links, and off toll roads and 自動車専用道路 of other classes (OSM's `toll=yes`, `motorroad=yes`).",
             "schema": {
               "type": "string",
               "enum": [

@@ -224,6 +224,10 @@ export class DriveCH implements RoundCounter {
     // is in it by its level-0 key, or its level-1 key where it has none.
     this.levels = Number(a.levels ?? 1);
     this.motorways = Boolean(a.motorways ?? true);
+    // One that keeps off some of the motorway bits alone (ch.ts
+    // --avoid-bits, not 7) is not for a drive off motorways, which keeps
+    // off all of them near its ends.
+    if (a["avoid-bits"] !== undefined && Number(a["avoid-bits"]) !== 7) throw new Error(`a hierarchy that keeps off motorway bits ${a["avoid-bits"]} alone, not a drive off motorways`);
   }
 
   /** What its searches spent, by phase: its graph's. */

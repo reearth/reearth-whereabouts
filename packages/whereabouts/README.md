@@ -68,7 +68,9 @@ await drive.route([[139.7671, 35.6812], [139.6223, 35.4658]], { motorways: false
   file's levels, which reads far more on a long drive.
 - `drive.route(points, { motorways = true, detail = true, hierarchy = true })`:
   the quickest drive through two points or more, `[lon, lat]` each.
-  `motorways: false` keeps off motorways and their links. `detail: false`
+  `motorways: false` keeps off the edges the drive file flags as motorway:
+  motorways and their links, and, in files built with
+  drive-route/motorroads.py, toll roads and 自動車専用道路. `detail: false`
   reads nothing of the line file: the route is its vertices joined
   straight, without names. `hierarchy: false` searches the levels.
 
@@ -139,7 +141,7 @@ an OSM `ref` has it as a route of a ref alone.
 No route is `{ found: false, reason, message, leg }`, with `reason` one of
 `too-far` (walks), `no-road-near` (no road or path a route may start at near
 a point, as on an island the network does not reach), `not-connected` (as
-off motorways where every bridge is a motorway) and `gave-up` (the search
+off motorways where every bridge is a motorway or a toll road) and `gave-up` (the search
 read the cells it may), and `leg` the leg without one.
 
 ### Turn-by-turn instructions

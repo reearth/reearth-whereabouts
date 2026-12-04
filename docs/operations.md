@@ -294,7 +294,7 @@ cache under the old hashes, for up to two minutes.
 
 | Kind | Files | From | Built by | Rebuilt |
 |---|---|---|---|---|
-| jp-drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names from `sources/osm-japan` | `.github/workflows/update-jp-drive.yml` | asked every Tuesday: built when Overture has released (monthly) or the code changed |
+| jp-drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names, toll roads and 自動車専用道路 from `sources/osm-japan` | `.github/workflows/update-jp-drive.yml` | asked every Tuesday: built when Overture has released (monthly) or the code changed |
 | jp-walk | walk.mokuji, walk-lines.mokuji | `sources/osm-japan` (Geofabrik's extract) | `.github/workflows/update-jp-walk.yml` | every Wednesday, when the extract (daily) or the code changed |
 
 The bucket:
@@ -315,8 +315,8 @@ The scripts stay in proto/, unchanged, while the routers are prototypes;
    checks `pipeline/routing.json` in CI the same way.
 2. The sources' `fetch.py` (each writes `fetch.lock.json`), then the
    proto steps in the order the trial on GitHub's runner proved
-   (proto/TOWARD-RELEASE.md, Building): for the drives fetch, junctions,
-   prepare, build, and `ch.ts` four times, a job each; for the walks
+   (proto/TOWARD-RELEASE.md, Building): for the drives fetch, junctions
+   and motorroads, prepare, build, and `ch.ts` four times, a job each; for the walks
    prepare and build. One heavy step runs at a time on each runner, with
    12 GB of swap made first.
 3. `gate`: the drives of `pipeline/routing.json` (関東, 名古屋, 仙台,

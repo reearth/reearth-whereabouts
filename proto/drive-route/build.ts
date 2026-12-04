@@ -28,8 +28,11 @@
 // segment] (the segment signed by the way it is driven, as in turns.tsv, and
 // 0 unless the edge comes into or goes out of a vertex with a turn not to
 // make, or is on a segment between the steps of a rule of more than one:
-// elsewhere no one asks which segment it is), `h` the edges of `e` that are
-// on a motorway (class motorway, its links included), by their place in `e`,
+// elsewhere no one asks which segment it is), `h` the edges of `e` a drive
+// off motorways keeps off (edges.tsv's motorway bits, any of them: class
+// motorway, its links included, 自動車専用道路, toll roads), by their place
+// in `e`, `hb` those bits for each of `h` (1 motorway, 2 自動車専用道路, 4
+// toll), only in a cell where one is not 1 alone,
 // `u` the other levels' keys as [local, key], `t` the turns a car may not
 // make at its vertices as [local, from segment, to segment], `m` the steps of
 // rules of more than one step at its vertices as [local, rule, step, from
@@ -109,7 +112,7 @@ const edm = new Int32Array(M), eseg = new Int32Array(M), elevel = new Uint8Array
   let k = 0;
   await eachLine("edges.tsv", ([a, b, fwd, bwd, m, L, seg, motorway]) => {
     ea[k] = +a; eb[k] = +b; efwd[k] = +fwd; ebwd[k] = +bwd;
-    edm[k] = Math.round(+m * 10); elevel[k] = +L; eseg[k] = +seg; emotor[k] = motorway === "1" ? 1 : 0;
+    edm[k] = Math.round(+m * 10); elevel[k] = +L; eseg[k] = +seg; emotor[k] = +motorway;
     k++;
   });
 }
@@ -407,11 +410,15 @@ for (let d = 0; d < D; d++) {
   }
   const e: number[] = [];
   const h: number[] = [];
+  const hb: number[] = [];
   for (let j = held[d]; j < held[d + 1]; j++) {
     const k = directed[j] >> 1, back = directed[j] & 1;
     const [from, to, cost] = back ? [eb[k], ea[k], ebwd[k]] : [ea[k], eb[k], efwd[k]];
     const named = turning[ea[k]] || turning[eb[k]] || between.has(eseg[k]);
-    if (emotor[k]) h.push(e.length / 5);
+    if (emotor[k]) {
+      h.push(e.length / 5);
+      hb.push(emotor[k]);
+    }
     e.push(localAt[L][from], key(L, to), cost, edm[k], named ? (back ? -(eseg[k] + 1) : eseg[k] + 1) : 0);
   }
   motorwayEdges += h.length;
@@ -424,7 +431,7 @@ for (let d = 0; d < D; d++) {
     const nd = docOf.get(`${L}${geohash(y + dy * sy, x + dx * sx, PRECISION[L])}`);
     if (nd !== undefined) r.push(nd);
   }
-  builder.addDocument(JSON.stringify({ n, e, h, u, t: tOf.get(d) ?? [], m: mOf.get(d) ?? [], r, g: memberStart[d] }));
+  builder.addDocument(JSON.stringify({ n, e, h, ...(hb.some((b) => b !== 1) ? { hb } : {}), u, t: tOf.get(d) ?? [], m: mOf.get(d) ?? [], r, g: memberStart[d] }));
 }
 const lines = new MokujiBuilder({ docsPerPayloadBlock: 1 });
 let geoBytes = 0, geoLargest = 0;

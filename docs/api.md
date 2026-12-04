@@ -954,7 +954,7 @@ collections, as `jp-drive` and `jp-walk` (`endpoint: "/v1/jp-route"`).
 |---|---|
 | `mode` | Required. `drive` or `walk` |
 | `points` | Required. 2 to 5 points, `lon,lat` in decimal degrees (GeoJSON's order, not `near=`'s), separated by `;`: the start, the points on the way, the end |
-| `avoid` | Optional, drives only. `motorways` keeps off motorways and their links |
+| `avoid` | Optional, drives only. `motorways` keeps off motorways and their links, and off toll roads and 自動車専用道路 of other classes (OSM's `toll=yes`, `motorroad=yes`), such as 小田原厚木道路 and 関門トンネル |
 | `detail` | Optional. `1` (the default) gives the line along the roads, their names and numbers, the named junctions, and instructions that name them; `0` reads none of that: the line is the graph's vertices joined straight, nameless |
 
 ```sh
@@ -1022,7 +1022,7 @@ package's `message`, and `leg`, the leg (from `points[leg]` to
 |---|---|
 | `too-far` | A walk's two points are over 40 km apart in a straight line: walks that long are not offered, and the search read nothing |
 | `no-road-near` | No road a car may start at (or path, for a walk) near a point, as at sea or on an island the network does not reach |
-| `not-connected` | The roads do not join the points, as 広島駅 to 高知駅 off motorways, where every road bridge to 四国 is one |
+| `not-connected` | The roads do not join the points, as 広島駅 to 高知駅 off motorways, where every road bridge to 四国 is one, or 本州 to 九州, where the other road, 関門トンネル, is a toll road |
 | `gave-up` | The search read as many cells as it may (3,000 for a drive; 400 for a walk, 1,200 for one with a leg over 20 km) |
 
 ```json

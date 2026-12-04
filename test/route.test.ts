@@ -91,6 +91,32 @@ describe("drive", () => {
     expect(levels.seconds).toBe(r.seconds);
   });
 
+  it("keeps off a toll road off motorways, which a drive on motorways takes", async () => {
+    // テスト有料道路, a trunk road with the bits prepare.py gives a toll
+    // road or 自動車専用道路, runs south of row 0 from column 4 to 28.
+    const d = await drive();
+    const by = found(await d.route([street(0, 0), street(0, 33)]));
+    expect(roadNames(by)).toContain("テスト有料道路");
+    for (const hierarchy of [true, false]) {
+      const off = found(await d.route([street(0, 0), street(0, 33)], { motorways: false, hierarchy }));
+      expect(roadNames(off)).not.toContain("テスト有料道路");
+      expect(off.geometry.every(([, lat]) => lat >= street(0, 0)[1] - 1e-6)).toBe(true);
+      expect(off.seconds).toBeGreaterThan(by.seconds!);
+    }
+  });
+
+  it("keeps each edge's motorway bits in its cell, for hierarchies that keep off some of them", async () => {
+    // `hb`, beside `h`: 1 motorway, 2 自動車専用道路, 4 toll; omitted where all are 1.
+    const g = await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null });
+    const index = await MokujiIndex.open(source(env.FIXTURE_DRIVE));
+    const level0 = Array.from({ length: g.levelStarts[1] }, (_, d) => d);
+    const bits = (await index.payloadSpan(level0)).flatMap((text) => {
+      const doc = JSON.parse(text) as { h?: number[]; hb?: number[] };
+      return doc.hb ?? (doc.h ?? []).map(() => 1);
+    });
+    expect(new Set(bits)).toEqual(new Set([1, 6]));
+  });
+
   it("finds the same drives with the hierarchies as with the levels", async () => {
     const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)]];
     for (const ch of [[env.FIXTURE_DRIVE_CH, env.FIXTURE_DRIVE_CH_LOCAL], [env.FIXTURE_DRIVE_CH2, env.FIXTURE_DRIVE_CH2_LOCAL]]) {

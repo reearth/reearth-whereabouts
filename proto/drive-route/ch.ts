@@ -4,7 +4,7 @@
 // vertices by drive.mokuji's own keys: a vertex's level-0 key, or its
 // level-1 key where it has none.
 //
-//   node --max-old-space-size=8192 proto/drive-route/ch.ts work/drive-route work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [core size] [--no-motorways] [--levels=2]
+//   node --max-old-space-size=8192 proto/drive-route/ch.ts work/drive-route work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [core size] [--no-motorways | --avoid-bits=N] [--levels=2]
 //
 // Over level 0 alone, a drive leaves the hierarchy only within radius[1] of
 // its ends, and misses a quicker way by main roads in the middle. Over two
@@ -13,9 +13,12 @@
 // 8,000, and a core of those alone is dense (1 million edges) and slow to
 // reach.
 //
-// With --no-motorways, the hierarchy is of level 0 less its motorways (class
-// motorway and its links), for drives that keep off them: a second file, as
-// the shortcuts of one are not those of the other.
+// With --no-motorways, the hierarchy is of level 0 less its motorways (the
+// edges with any of edges.tsv's motorway bits: class motorway and its links,
+// 自動車専用道路, toll roads), for drives that keep off them: a second file,
+// as the shortcuts of one are not those of the other. --avoid-bits=N leaves
+// out only the edges with one of N's bits (1 motorway, 2 自動車専用道路, 4
+// toll; --no-motorways is 7), and the file says N as attrs "avoid-bits".
 //
 // The vertices are contracted in turn, least important first, until the
 // core size (default 8,000) are left: those are the core, with the vertices a
@@ -75,13 +78,16 @@ import { join } from "node:path";
 import { MokujiBuilder, MokujiIndex, encodeMetadata, geohash, writeParams } from "mokuji";
 
 const args = process.argv.slice(2);
-const noMotorways = args.includes("--no-motorways");
+// The motorway bits of edges.tsv an edge left out has one of (see the top).
+const AVOID = Number(args.find((a) => a.startsWith("--avoid-bits="))?.slice("--avoid-bits=".length) ?? (args.includes("--no-motorways") ? 7 : 0));
+if (!(Number.isInteger(AVOID) && AVOID >= 0 && AVOID <= 7)) throw new Error("--avoid-bits is 0 to 7");
+const noMotorways = AVOID !== 0;
 // --levels=2: over levels 0 and 1 (main roads too), not level 0 alone.
 const LEVELS = Number(args.find((a) => a.startsWith("--levels="))?.slice("--levels=".length) ?? 1);
 if (LEVELS !== 1 && LEVELS !== 2) throw new Error("--levels is 1 or 2");
 const [dir, drivePath, outPath, coreArg] = args.filter((a) => !a.startsWith("--"));
 if (!dir || !drivePath || !outPath) {
-  console.error("usage: node proto/drive-route/ch.ts <dir> <drive.mokuji> <out drive-ch.mokuji> [core size, default 8000] [--no-motorways] [--levels=2]");
+  console.error("usage: node proto/drive-route/ch.ts <dir> <drive.mokuji> <out drive-ch.mokuji> [core size, default 8000] [--no-motorways | --avoid-bits=N] [--levels=2]");
   process.exit(2);
 }
 const CORE = Number(coreArg ?? 8000);
@@ -171,7 +177,7 @@ await eachLine("edges.tsv", (row) => {
   }
   if (between.has(seg)) for (const v of [a, b]) if (index.has(v)) core[index.get(v)!] = 1;
   if (L >= LEVELS) return;
-  if (noMotorways && motorway === 1) {
+  if (motorway & AVOID) {
     leftOff++;
     return;
   }
@@ -481,7 +487,7 @@ const meta = encodeMetadata({
   sources: [{ contentHash: "sha2-256:" + driveHash, uri: "drive.mokuji", bound: { digest: drive.digest, length: statSync(drivePath).size } }],
   generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "proto/drive-route/ch.ts" },
   tokenizerId: "identity",
-  attrs: { "drive-ch": 4, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
+  attrs: { "drive-ch": 4, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
   license: "ODbL-1.0",
   // The drive file's credit: this file is made from it.
   attribution: drive.attribution ?? undefined,

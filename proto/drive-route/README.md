@@ -14,6 +14,7 @@ pipeline, and not published (the file is under ODbL).
 ```sh
 work/venv/bin/python -I proto/drive-route/fetch.py work/drive-route      # 2.5 min, 680 MB of parquet (--region japan for all of Japan)
 work/venv/bin/python -I proto/drive-route/junctions.py work/osm/japan-latest.osm.pbf work/drive-route   # 7 s, OSM's junction names
+work/venv/bin/python -I proto/drive-route/motorroads.py work/osm/japan-latest.osm.pbf work/drive-route  # 5 s, OSM's toll roads and 自動車専用道路
 work/venv/bin/python -I proto/drive-route/prepare.py work/drive-route    # 45 s, 5.4 GB of memory
 node --max-old-space-size=12288 proto/drive-route/build.ts work/drive-route work/drive-route/drive.mokuji   # 25 s, 2.4 GB; drive-lines.mokuji beside it
 node --max-old-space-size=8192 proto/drive-route/cli.ts work/drive-route/drive.mokuji --delay=50   # seven drives, with and without the levels
@@ -346,13 +347,44 @@ make the rule.
 
 A drive may keep off motorways (`route(from, to, { motorways: false })`, the
 page's 下道だけ, `cli.ts --no-motorways`): ordinary roads alone, national
-roads (trunk) included. prepare.py marks each piece of a class-motorway
+roads (trunk) included, but not toll roads or 自動車専用道路 (below). prepare.py marks each piece of a class-motorway
 segment, its links included (首都高 too), and build.ts lists them in each
 cell as `h`, by their place in `e`; the search does not drive them. A
 hierarchy is built for one or the other, since the shortcuts differ: ch.ts
 `--no-motorways` writes the twin, and ch.js refuses a drive the hierarchy is
 not for. check.py checks a drive off motorways against kenro over the edges
 off them, and fails it if it drives one.
+
+prepare.py marks the same way a piece of any other class that came from an OSM way
+with `motorroad=yes` (自動車専用道路) or `toll=yes` (有料道路), as a driver
+choosing 一般道優先 expects. Overture has neither tag, but a segment's
+`sources` name the OSM ways it came from and where along it each lies
+(`w31888638@18`, `between`); motorroads.py lists the ways from the OSM
+extract junctions.py reads, and a piece that a listed way overlaps by more
+than a millionth of its segment is marked. Japan's extract (2026-12-02) has
+2,900 such ways outside the motorway classes: 小田原厚木道路 and
+横浜新道 (trunk), 関門トンネル (国道2号), 安芸灘大橋, 伊豆スカイライン,
+有峰林道, and 338 service roads. A drive on motorways is not
+changed. Off motorways a road reached only by one of them is not
+connected, as a motorway's island is: 本州 and 九州 are joined only by
+関門橋 (a motorway) and 関門トンネル (a toll road), so a drive between
+them off motorways finds none. An island reached only by one, as the
+安芸灘 islands by 安芸灘大橋, is not a place a drive off motorways may start
+or end unless its roads have 1,000 vertices or more: a point there snaps
+to a road in the cells around it, which may be across the water. The drives
+off motorways measured in this file are from before it.
+
+The marks are bits, kept apart: edges.tsv's `motorway` column is 1 for
+class motorway, 2 for 自動車専用道路, 4 for a toll road (小田原厚木道路 is
+6), and a cell lists them beside `h` as `hb` (left out where every one is
+1). The drive off motorways keeps off any of them, and so does the
+hierarchy ch.ts writes with `--no-motorways`. A hierarchy that keeps off
+some alone (`ch.ts --avoid-bits=4`, toll roads; written into it as attrs
+`avoid-bits`) needs no new drive.mokuji, but the package refuses one today: a search to use it would read
+`hb` near the ends, and a new API option would choose it. Where a car may
+start (flag bit 4) and the A* bound off motorways are the drive file's,
+for keeping off all three: with fewer bits a drive could start in fewer
+places than it might, and the bound stays a lower bound.
 
 Off motorways in 関東, 50 ms a read, levels / hierarchy rounds:
 
@@ -706,6 +738,10 @@ and ch.js refuses a drive.mokuji the hierarchy was not built against
 
 - Off motorways, a vertex whose only other way on is a motorway is not a
   dead end, so a drive kept off motorways may not turn round there.
+- Off motorways, a toll road or 自動車専用道路 is never taken, even where it
+  is the only way (関門トンネル), where a car navigation's 一般道優先 would
+  take it. A piece is marked whole if any of it is on such a way, and a way
+  OSM does not tag is not marked.
 - With the hierarchy, a U-turn onto a parallel edge of another level can
   go unseen where a shortcut's last vertex but one lies beyond the
   hierarchy's cells read near the end: check.py would catch it. None of the

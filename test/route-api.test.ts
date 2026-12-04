@@ -88,6 +88,13 @@ describe("GET /v1/jp-route", () => {
     const body: Answer = await (await call(`mode=drive&points=${points(street(16, 0), street(16, 33))}&avoid=motorways`)).json();
     expect(body.seconds).toBe(792);
     expect(body.roads.some((r: Answer) => r.name === "テスト高速道路")).toBe(false);
+    // テスト有料道路, a toll road of class trunk, is kept off too, and taken without avoid.
+    const ends = points(street(0, 0), street(0, 33));
+    const by: Answer = await (await call(`mode=drive&points=${ends}`)).json();
+    expect(by.roads.some((r: Answer) => r.name === "テスト有料道路")).toBe(true);
+    const off: Answer = await (await call(`mode=drive&points=${ends}&avoid=motorways`)).json();
+    expect(off.found).toBe(true);
+    expect(off.roads.some((r: Answer) => r.name === "テスト有料道路")).toBe(false);
   });
 
   it("joins the vertices straight, without names, with detail=0", async () => {

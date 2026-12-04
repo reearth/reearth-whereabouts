@@ -35,7 +35,8 @@
 // last step is refused.
 // `banned` and `uturns` count the moves refused, once for each state
 // expanded. With `motorways: false`, the edges the file marks as on a
-// motorway are not driven: a drive by ordinary roads alone.
+// motorway (`h`: motorways, and 自動車専用道路 and toll roads in files
+// that mark them) are not driven: a drive by ordinary roads alone.
 //
 // Once a drive is found, its line along the roads, the names of the roads
 // and the junctions it passes are read from the line file

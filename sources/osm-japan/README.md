@@ -4,7 +4,8 @@
 [Geofabrik](https://download.geofabrik.de/asia/japan.html) cuts it every day:
 `japan-latest.osm.pbf`, about 2.6 GB. The walk files are made from its paths
 (proto/walk-route), and the drive files take the names of junctions from it
-(proto/drive-route/junctions.py; docs/operations.md, "Routing files").
+(proto/drive-route/junctions.py) and which roads are toll roads or 自動車専用道路
+(proto/drive-route/motorroads.py; docs/operations.md, "Routing files").
 
 ## License
 

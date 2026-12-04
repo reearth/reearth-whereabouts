@@ -227,7 +227,8 @@ _abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullse
 # and are left out, so that a new expectation does not rebuild.
 ROUTING_CODE = {
     "jp-drive": [".github/workflows/update-jp-drive.yml", "package.json",
-                 "proto/drive-route/fetch.py", "proto/drive-route/junctions.py", "proto/drive-route/prepare.py",
+                 "proto/drive-route/fetch.py", "proto/drive-route/junctions.py", "proto/drive-route/motorroads.py",
+                 "proto/drive-route/prepare.py",
                  "proto/drive-route/build.ts", "proto/drive-route/ch.ts",
                  "sources/overture-transportation", "sources/osm-japan"],
     "jp-walk": [".github/workflows/update-jp-walk.yml", "package.json",
