@@ -73,8 +73,9 @@ export interface RouteRoad {
 export interface RouteLeg {
   from: LonLat;
   to: LonLat;
-  /** Drives: the time, by the file's speeds (no traffic, lights or tolls). */
-  seconds?: number;
+  /** The time: a drive's by the file's speeds (no traffic, lights or
+   * tolls), a walk's at WALK_METRES_PER_MINUTE. */
+  seconds: number;
   metres: number;
   /** The span of the route's `geometry` it covers, by index. */
   line: [number, number];
@@ -101,8 +102,9 @@ export interface RouteStats extends ReadStats {
 export interface Route {
   found: true;
   mode: "drive" | "walk";
-  /** Drives: the time, by the file's speeds. Walks have no time. */
-  seconds?: number;
+  /** The time: a drive's by the file's speeds, a walk's at
+   * WALK_METRES_PER_MINUTE. */
+  seconds: number;
   metres: number;
   /** The line, [lon, lat] a point: along the roads with `detail`, else the
    * vertices joined straight. */
@@ -180,7 +182,7 @@ interface LegPart {
   steps: RouteStep[];
   junctions: Junction[];
   detail: boolean;
-  seconds?: number;
+  seconds: number;
   metres: number;
   snapped: [number, number];
 }
@@ -226,14 +228,14 @@ function join(
     legs.push({
       from: points[i],
       to: points[i + 1],
-      ...(part.seconds === undefined ? {} : { seconds: part.seconds }),
+      seconds: part.seconds,
       metres: part.metres,
       line: [base, geometry.length - 1],
       snapped: part.snapped,
     });
   });
   for (const r of roads) r.metres = Math.round(r.metres * 10) / 10;
-  const seconds = mode === "drive" ? legs.reduce((t, l) => t + (l.seconds ?? 0), 0) : undefined;
+  const seconds = legs.reduce((t, l) => t + l.seconds, 0);
   const t1 = performance.now();
   const told = instructions(geometry, legSteps, junctions);
   stats.phases ??= {};
@@ -242,7 +244,7 @@ function join(
   return {
     found: true,
     mode,
-    ...(seconds === undefined ? {} : { seconds }),
+    seconds,
     metres: legs.reduce((t, l) => t + l.metres, 0),
     geometry,
     legs,
@@ -350,13 +352,13 @@ function driveLeg(r: DriveResult): LegPart {
       steps: r.steps.map((s) => ({ line: s.line, metres: s.dm / 10, name: s.name, routes: s.routes })),
       junctions: r.junctions ?? [],
       detail: true,
-      seconds: r.seconds,
+      seconds: r.seconds!,
       metres: r.metres!,
       snapped,
     };
   }
   const line = r.line ?? [];
-  return { geometry: line, steps: stepsOfLine(line, 0), junctions: [], detail: false, seconds: r.seconds, metres: r.metres!, snapped };
+  return { geometry: line, steps: stepsOfLine(line, 0), junctions: [], detail: false, seconds: r.seconds!, metres: r.metres!, snapped };
 }
 
 /** Opens a drive file (drive.mokuji), and the hierarchies given, from a URL,
@@ -392,6 +394,9 @@ export function driveOver({ drive, lines = null, hierarchies = [], cores = [] }:
   );
 }
 
+/** A walk's pace: 80 m a minute (4.8 km/h), the pace Japan's rules for
+ * property listings use for 徒歩○分. */
+export const WALK_METRES_PER_MINUTE = 80;
 /** The longest walk offered, in a straight line (20 in TOWARD-RELEASE,
  * Decided 6; 40 searched as other walks, then 100 along a drive). */
 export const MAX_WALK_KM = 100;
@@ -550,6 +555,7 @@ export class Walk {
 function walkLeg(r: WalkResult, detail: boolean): LegPart {
   const line = r.line ?? [];
   const snapped = r.snapped ?? [0, 0];
+  const seconds = Math.round((r.metres! / WALK_METRES_PER_MINUTE) * 60);
   // Without a line file, follow() still gives the edges, nameless and straight.
   if (r.edges) {
     const edges = r.edges;
@@ -560,9 +566,9 @@ function walkLeg(r: WalkResult, detail: boolean): LegPart {
       routes: e.ref ? [{ name: null, network: null, ref: e.ref }] : [],
       ...(e.flags & STEPS ? { stairs: true } : {}),
     }));
-    return { geometry: line, steps, junctions: [], detail, metres: r.metres!, snapped };
+    return { geometry: line, steps, junctions: [], detail, seconds, metres: r.metres!, snapped };
   }
-  return { geometry: line, steps: stepsOfLine(line, 0), junctions: [], detail: false, metres: r.metres!, snapped };
+  return { geometry: line, steps: stepsOfLine(line, 0), junctions: [], detail: false, seconds, metres: r.metres!, snapped };
 }
 
 /** A Walk over a walk file and its line file opened already (MokujiIndex.open,

@@ -261,8 +261,8 @@ describe("walk", () => {
   it("follows a named way, with its line and the credit", async () => {
     const r = found(await (await walk()).route([path(25, 2), path(25, 47)]));
     expect(r.mode).toBe("walk");
-    expect(r.seconds).toBeUndefined();
     expect(r.metres).toBe(1130);
+    expect(r.seconds).toBe(848);
     expect(r.roads).toEqual([{ name: "表参道", routes: [], metres: 1129.5, line: [0, r.geometry.length - 1] }]);
     // Each piece of 表参道 bends half way.
     expect(r.geometry.length).toBe(2 * r.steps.length + 1);
@@ -290,6 +290,7 @@ describe("walk", () => {
     expect(slope.routes).toEqual([{ name: null, network: null, ref: "都道413" }]);
     expect(r.instructions.filter((i) => i.type === "waypoint")).toHaveLength(1);
     expect(r.metres).toBe(r.legs[0].metres + r.legs[1].metres);
+    expect(r.seconds).toBe(r.legs[0].seconds + r.legs[1].seconds);
   });
 
   it("refuses walks over 100 km before reading anything", async () => {

@@ -370,8 +370,6 @@ html[data-lang="en"] .ends input {
 .steps ol {
   margin: 6px 0 0;
   padding-left: 1.6em;
-  max-height: 16rem;
-  overflow-y: auto;
 }
 .steps[open] ol {
   animation: open 0.25s ease;

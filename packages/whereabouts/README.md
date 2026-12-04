@@ -129,10 +129,10 @@ up: 3,000 for a drive, 400 for a walk, and 1,200 for a walk with a leg over
 interface Route {
   found: true;
   mode: "drive" | "walk";
-  seconds?: number;            // drives: by the file's speeds; walks have no time
+  seconds: number;             // drives: by the file's speeds; walks: at 80 m a minute
   metres: number;
   geometry: [number, number][];   // [lon, lat], along the roads with detail
-  legs: { from; to; seconds?; metres; line: [start, end]; snapped: [m, m] }[];
+  legs: { from; to; seconds; metres; line: [start, end]; snapped: [m, m] }[];
   steps: { line; metres; name; routes; stairs? }[];   // an edge each
   roads: { name; routes; metres; line }[];            // steps on one road, run together
   junctions: { name; kind; at }[];                    // drives: named junctions passed

@@ -1675,6 +1675,7 @@
         "required": [
           "found",
           "mode",
+          "seconds",
           "metres",
           "geometry",
           "legs",
@@ -1702,7 +1703,7 @@
           },
           "seconds": {
             "type": "number",
-            "description": "Drives: the time by the file's speeds, with no traffic, lights or tolls"
+            "description": "A drive's time by the file's speeds, with no traffic, lights or tolls; a walk's at 80 m a minute (4.8 km/h)"
           },
           "metres": {
             "type": "number"
@@ -1721,6 +1722,7 @@
               "required": [
                 "from",
                 "to",
+                "seconds",
                 "metres",
                 "line",
                 "snapped"

@@ -585,7 +585,7 @@ function instruction(step) {
 
 // Why there is no route, plainly (docs/api.md, the reasons of found: false).
 const NO_ROUTE = {
-  "too-far": ["Walks go up to 100 km, and these two places are farther apart.", "徒歩は 100 km までです。この2か所はそれより離れています。"],
+  "too-far": ["Walks go up to 100 km apart in a straight line, and these two places are farther.", "徒歩は直線で 100 km までです。この2か所はそれより離れています。"],
   "no-road-near": ["There is no road near one of these places.", "どちらかの場所の近くに道がありません。"],
   "not-connected": ["No road joins these two places.", "この2か所をつなぐ道がありません。"],
   "gave-up": ["These two places are too far apart to search.", "遠すぎて、探しきれませんでした。"],
@@ -842,6 +842,8 @@ function setTravel(how) {
   // Motorways are for drives. A walk keeps the checkbox's room, so that
   // nothing below it moves.
   $("avoid-label").style.visibility = how === "drive" ? "" : "hidden";
+  // Walks' limit (MAX_WALK_KM), said under the map.
+  for (const el of document.querySelectorAll(".walk-only")) el.hidden = how !== "walk";
 }
 for (const b of document.querySelectorAll("[data-travel]")) {
   b.addEventListener("click", () => {
