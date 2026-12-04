@@ -286,7 +286,12 @@ and publishes it with `scripts/publish.py places`, which puts the previous
 manifest back if production then fails `scripts/smoke.ts`. Its job has the
 `production` environment's R2 keys, as the POI update's does. `resized`
 publishes a build more than 15% larger or smaller than the one served
-(`--resized`). Nothing watches GeoNames, so nothing runs it on a schedule.
+(`--resized`). A run that fails after its build keeps the build as its
+artifact `places-build` for 7 days; `build_run`, that run's id, publishes it
+without fetching and building again, in a folder of the day it is published
+(the manifest's `build_inputs` keeps the GeoNames version and commit it was
+built from). Nothing watches GeoNames, so nothing
+runs it on a schedule.
 
 ### Routing files
 
