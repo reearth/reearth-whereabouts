@@ -36,7 +36,8 @@ explain; this page links there.
   `avoid=motorways,motorroads,tolls`) on a row of their own under the
   switch, the checkbox's room kept for a walk, so that nothing moves
   between 車 and 徒歩. A route is asked once both ends
-  are chosen, and again when an option changes. In routes a click on the
+  are chosen, and again when an option changes. Both ends are dots on
+  the map as soon as they are chosen, before the route is found. In routes a click on the
   map places the start, then the end, the field showing the point as
   lat, lon (as on Mokuji's page), and a click with both placed starts
   again; in places it shows its 町丁目. A line under the map says which.
