@@ -6,7 +6,10 @@ proto/walk-route/prepare.py), from a made-up town rather than Overture or OSM:
     drive/   a grid of streets 34 by 34, 100 m apart (1,156 vertices, about
              3.3 km square, in many geohash-6 cells), two main roads across
              it and one down it, a one-way street, a motorway with an
-             interchange at each end, a turn a car may not make, road names
+             interchange at each end, a toll road (a trunk road with
+             the bits of a toll road and 自動車専用道路, as prepare.py sets them)
+             along its south edge, a toll bridge to a street beyond its
+             south-east corner, the only way there, a turn a car may not make, road names
              and numbers, and named junctions
     walk/    a grid of paths 50 by 50, 25 m apart (2,500 vertices, more than
              build.ts's 2,000 for a coarse cell, so in geohash-6 cells), a
@@ -59,8 +62,11 @@ W = H = 34
 D_LON0, D_LAT0 = 139.60, 35.60
 D_DLAT = round(100 / 111320, 6)
 D_DLON = round(100 / (111320 * math.cos(math.radians(35.6))), 6)
-SPEED = {"motorway": 80, "link": 40, "primary": 35, "residential": 15}  # km/h
-LEVEL = {"motorway": 0, "link": 0, "primary": 1, "residential": 2}
+SPEED = {"motorway": 80, "link": 40, "toll": 40, "bridge": 40, "primary": 35, "residential": 15}  # km/h
+LEVEL = {"motorway": 0, "link": 0, "toll": 0, "bridge": 0, "primary": 1, "residential": 2}
+# edges.tsv's motorway bits, which a drive off motorways keeps off: 1 motorway, 2
+# 自動車専用道路, 4 toll road (the toll road here is both, as 小田原厚木道路 is)
+BITS = {"motorway": 1, "link": 1, "toll": 6, "bridge": 4}
 
 
 def drive():
@@ -76,6 +82,12 @@ def drive():
     # The motorway runs between rows 16 and 17, above the streets, joined to
     # them only at its two interchanges, at columns 4 and 28.
     motor = [node(D_LON0 + c * D_DLON, D_LAT0 + 16.5 * D_DLAT) for c in range(4, 29, 4)]
+    # The toll road (a trunk road, not a motorway) runs half a block south of
+    # row 0, joined to it at columns 4 and 28.
+    toll = [node(D_LON0 + c * D_DLON, D_LAT0 - 0.5 * D_DLAT) for c in range(4, 29, 4)]
+    # The toll bridge (a trunk road with the bit of a toll road) from row 0's
+    # east end, column 33, to column 35, and a street on from it to 37.
+    beyond = [node(D_LON0 + c * D_DLON, D_LAT0) for c in (35, 36, 37)]
 
     roads = []  # (name, routes)
 
@@ -87,6 +99,8 @@ def drive():
     keyaki = road("けやき通り", [[None, "JP:prefectural:13", "413"]])
     route1 = road(None, [["国道1号", "JP:national", "1"]])
     expressway = road("テスト高速道路", [[None, "JP:expressway", "C1"]])
+    tollway = road("テスト有料道路", [[None, "JP:national", "999"]])
+    bridge = road("テスト有料橋", [])
 
     edges = []  # (a, b, cls, road, inner points, oneway)
 
@@ -125,6 +139,13 @@ def drive():
     for m, c in ((motor[0], 4), (motor[-1], 28)):
         edge(m, grid[16][c], "link")
         edge(m, grid[17][c], "link")
+    for i in range(len(toll) - 1):
+        edge(toll[i], toll[i + 1], "toll", tollway)
+    edge(toll[0], grid[0][4], "toll", tollway)
+    edge(toll[-1], grid[0][28], "toll", tollway)
+    edge(grid[0][33], beyond[0], "bridge", bridge)
+    edge(beyond[0], beyond[1], "residential")
+    edge(beyond[1], beyond[2], "residential")
 
     names = {
         grid[5][10]: (0, "桜通り交差点"),
@@ -145,7 +166,7 @@ def drive():
         pts = [nodes[a], *inner, nodes[b]]
         m = up_to_dm(line_metres(pts))
         tenths = math.ceil(m / (SPEED[cls] / 3.6) * 10)
-        motorway = 1 if cls in ("motorway", "link") else 0
+        motorway = BITS.get(cls, 0)
         edge_lines.append(f"{a}\t{b}\t{tenths}\t{-1 if oneway else tenths}\t{m:.1f}\t{LEVEL[cls]}\t{k}\t{motorway}")
         shape_lines.append(f"{rd}\t" + ",".join(f"{round(x * 1e6)},{round(y * 1e6)}" for x, y in inner))
     write(os.path.join(out, "nodes.tsv"), [f"{i}\t{x:.6f}\t{y:.6f}" for i, (x, y) in enumerate(nodes)])

@@ -11,7 +11,9 @@ Costs are tenths of a second; a closed direction is a negative cost,
 pgRouting's convention. kenro knows nothing of turns, so a drive ignoring
 them should be as quick as kenro's, and a drive keeping to them no quicker.
 A drive with `motorways` false is checked against kenro over the edges off
-motorways, and fails if it drives one.
+motorways, a toll road or 自動車専用道路 weighed as the package's
+OFF_MOTORWAYS weighs it (AVOID, PENALISE and PENALTY below), and fails if it
+drives a motorway.
 
 Says how much slower each route.js drive is than kenro's, and exits 1 if a
 path uses an edge that does not exist (or the wrong way along a one way
@@ -130,6 +132,11 @@ def check_line(label, d, vertex, point, pieces, lines):
     return len(faults)
 
 
+# The package's OFF_MOTORWAYS (packages/whereabouts/src/route/drive.ts), over
+# edges.tsv's motorway bits: kept off, weighed, and by how much.
+AVOID, PENALISE, PENALTY = 1, 6, 5
+
+
 def main():
     if len(sys.argv) != 4:
         sys.exit(__doc__)
@@ -170,19 +177,21 @@ def main():
             # Two vertices can be joined at more than one level, and by more than one
             # segment: an edge is (from, to, level), the cheapest of them, and
             # (from, to, level, signed segment) where route.js says which it took.
-            for table in (edge, local) if not motorway else (edge,):
+            k = PENALTY if motorway & PENALISE else 1
+            for table, w in ((edge, 1), (local, k)) if not motorway & AVOID else ((edge, 1),):
                 if fwd >= 0:
-                    table[(a, b, level)] = min(table.get((a, b, level), fwd), fwd)
-                    table[(a, b, level, seg + 1)] = fwd
+                    table[(a, b, level)] = min(table.get((a, b, level), fwd * w), fwd * w)
+                    table[(a, b, level, seg + 1)] = fwd * w
                 if bwd >= 0:
-                    table[(b, a, level)] = min(table.get((b, a, level), bwd), bwd)
-                    table[(b, a, level, -(seg + 1))] = bwd
+                    table[(b, a, level)] = min(table.get((b, a, level), bwd * w), bwd * w)
+                    table[(b, a, level, -(seg + 1))] = bwd * w
             if fwd >= 0:
                 onward.setdefault(a, set()).add(b)
             if bwd >= 0:
                 onward.setdefault(b, set()).add(a)
     con.executemany("INSERT INTO edges VALUES (?, ?, ?, ?, ?, ?)", rows)
-    con.execute("CREATE VIEW off_motorways AS SELECT * FROM edges WHERE motorway = 0")
+    weigh = lambda c: f"CASE WHEN motorway & {PENALISE} AND {c} >= 0 THEN {c} * {PENALTY} ELSE {c} END AS {c}"  # noqa: E731
+    con.execute(f"CREATE VIEW off_motorways AS SELECT id, source, target, {weigh('cost')}, {weigh('reverse_cost')}, motorway FROM edges WHERE motorway & {AVOID} = 0")
     banned = {}
     with open(f"{directory}/turns.tsv") as f:
         for line in f:

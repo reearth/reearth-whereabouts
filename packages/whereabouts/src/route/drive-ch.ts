@@ -33,8 +33,8 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { DriveGraph, onward } from "./drive.ts";
-import type { DriveCell, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveSearchOptions, DriveStats, RoundCounter, Snap } from "./drive.ts";
+import { DriveGraph, KEEP_OFF_ALL, OFF_MOTORWAYS, onward } from "./drive.ts";
+import type { DriveCell, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveSearchOptions, DriveStats, OffMotorways, RoundCounter, Snap } from "./drive.ts";
 import { Groups, KeyMap, METRES_A_DEGREE, SlotHeap, apartByLatitude, attrs, lap, metres, packed } from "./shared.ts";
 import { States } from "./states.ts";
 import type { FileSource, LonLat, Numbers, Phases } from "./shared.ts";
@@ -154,7 +154,9 @@ interface VertexInfo {
   i?: number;
 }
 
-type Unpacked = { shortcut: number[]; original?: undefined } | { original: number[]; shortcut?: undefined };
+/** A hierarchy edge unpacked: a shortcut's two children, or an original
+ * edge's record and what its weight adds to its time driven. */
+type Unpacked = { shortcut: number[]; original?: undefined } | { original: number[]; extra: number; shortcut?: undefined };
 
 /** A step of a path before it is unpacked: an edge of the drive file or of the hierarchy. */
 interface PathStep {
@@ -167,6 +169,9 @@ interface PathStep {
   level?: number;
   change?: boolean;
   rec?: number[];
+  /** What its weight adds to its time driven: a drive edge's from the
+   * search, an original's from its unpack record. */
+  extra?: number;
 }
 
 export class DriveCH implements RoundCounter {
@@ -184,6 +189,10 @@ export class DriveCH implements RoundCounter {
   levels: number;
   /** Whether it is for drives on motorways (or off them). */
   motorways: boolean;
+  /** Off motorways, what it was built with, and what the search does with
+   * the drive file's edges near the ends: OFF_MOTORWAYS, or KEEP_OFF_ALL
+   * for a hierarchy built before the bits. */
+  offMotorways: OffMotorways;
   rounds = 0;
 
   /** `options.lines`: the line file's source, as DriveGraph.open takes it. */
@@ -224,6 +233,19 @@ export class DriveCH implements RoundCounter {
     // is in it by its level-0 key, or its level-1 key where it has none.
     this.levels = Number(a.levels ?? 1);
     this.motorways = Boolean(a.motorways ?? true);
+    // Off motorways, the drive file's edges near the ends are taken as the
+    // hierarchy's were, and as a drive without it (DriveGraph) takes them:
+    // one built otherwise (ch.ts --avoid-bits, --penalise-bits, --penalty)
+    // is refused. One without the attrs, or keeping off every bit and
+    // weighing none (as this branch's first build wrote), is KEEP_OFF_ALL.
+    this.offMotorways = KEEP_OFF_ALL;
+    if (a["avoid-bits"] !== undefined) {
+      const built = { avoid: Number(a["avoid-bits"]), penalise: Number(a["penalty-bits"] ?? 0), penalty: Number(a.penalty ?? 1) };
+      const same = (p: OffMotorways) => built.avoid === p.avoid && built.penalise === p.penalise && (built.penalise === 0 || built.penalty === p.penalty);
+      if (same(OFF_MOTORWAYS)) this.offMotorways = OFF_MOTORWAYS;
+      else if (!same(KEEP_OFF_ALL))
+        throw new Error(`a hierarchy that keeps off motorway bits ${built.avoid} and weighs bits ${built.penalise} at ${built.penalty} times, not a drive off motorways (${JSON.stringify(OFF_MOTORWAYS)})`);
+    }
   }
 
   /** What its searches spent, by phase: its graph's. */
@@ -268,10 +290,14 @@ export class DriveCH implements RoundCounter {
     const texts = await this.ch.payloadSpan(want);
     const parse = lap(this.phases, "io", t);
     want.forEach((d, i) => {
-      const { s, o } = JSON.parse(texts[i]) as { s: number[]; o: number[] };
+      // `c`: [id, tenths of a second driven] of the originals weighed (off
+      // motorways, a road weighed at `penalty` times its time).
+      const { s, o, c } = JSON.parse(texts[i]) as { s: number[]; o: number[]; c?: number[] };
       const byId = new Map<number, Unpacked>();
+      const driven = new Map<number, number>();
+      for (let j = 0; j < (c ?? []).length; j += 2) driven.set(c![j], c![j + 1]);
       for (let j = 0; j < s.length; j += 4) byId.set(s[j], { shortcut: s.slice(j + 1, j + 4) });
-      for (let j = 0; j < o.length; j += 9) byId.set(o[j], { original: o.slice(j + 1, j + 9) });
+      for (let j = 0; j < o.length; j += 9) byId.set(o[j], { original: o.slice(j + 1, j + 9), extra: (driven.get(o[j]) ?? 0) * (this.offMotorways.penalty - 1) });
       this.unpackCells.set(d, byId);
     });
     lap(this.phases, "parse", parse);
@@ -352,7 +378,7 @@ export class DriveCH implements RoundCounter {
 
   /** The quickest drive between two points ([lon, lat]). `radius` defaults
    * to the hierarchy's; `motorways` has to be the hierarchy's own. */
-  async route(from: LonLat, to: LonLat, options: Omit<DriveSearchOptions, "prefetch"> = {}): Promise<DriveResult> {
+  async route(from: LonLat, to: LonLat, options: Omit<DriveSearchOptions, "prefetch" | "offMotorways"> = {}): Promise<DriveResult> {
     // Over two levels, the hierarchy has the main roads: the drive file's are
     // needed only as near the ends as the streets.
     const radius = options.radius ?? (this.levels === 2 ? [Infinity, 3000, 3000] : [Infinity, 10000, 3000]);
@@ -464,6 +490,7 @@ export class DriveCH implements RoundCounter {
     const g = this.graph;
     const t0 = performance.now();
     const unit = this.unit;
+    const offMotorways = this.offMotorways;
     const keyDoc = this.keyDoc;
     const chCells = this.chCells;
     const chLevels = this.levels;
@@ -618,12 +645,13 @@ export class DriveCH implements RoundCounter {
     // expanded: where to, the cost, decimetres, the segment, whether a
     // change of level, the keys it comes from, the rules it is along, its
     // phase, and the hierarchy's unpack document and id of its edge (-1 for none).
-    const mNext: number[] = [], mCost: number[] = [], mDm: number[] = [], mSeg: number[] = [], mChange: boolean[] = [];
+    const mNext: number[] = [], mCost: number[] = [], mExtra: number[] = [], mDm: number[] = [], mSeg: number[] = [], mChange: boolean[] = [];
     const mBack: number[][] = [], mAlong: number[][][] = [], mPhase: number[] = [], mChDoc: number[] = [], mChId: number[] = [];
     let nm = 0;
-    const move = (next: number, cost: number, dm: number, seg: number, change: boolean, back: number[], along: number[][], phase: number, chDoc: number, chId: number) => {
+    const move = (next: number, cost: number, dm: number, seg: number, change: boolean, back: number[], along: number[][], phase: number, chDoc: number, chId: number, extra = 0) => {
       mNext[nm] = next;
       mCost[nm] = cost;
+      mExtra[nm] = extra;
       mDm[nm] = dm;
       mSeg[nm] = seg;
       mChange[nm] = change;
@@ -696,11 +724,21 @@ export class DriveCH implements RoundCounter {
           const outs = fCell.out, e = fCell.e;
           for (let x = outs.start(fI), xe = outs.end(fI); x < xe; x++) {
             const j = outs.at(x);
-            if (!motorways && fCell.motor.has(j)) continue;
+            let cost = e[j + 2], extra = 0;
+            if (!motorways) {
+              const bits = fCell.motor.get(j);
+              if (bits !== undefined) {
+                if (bits & offMotorways.avoid) continue;
+                if (bits & offMotorways.penalise) {
+                  extra = cost * (offMotorways.penalty - 1);
+                  cost += extra;
+                }
+              }
+            }
             const out = e[j + 4];
             const next = e[j + 1];
             const ok = check(out, next);
-            if (ok) move(next, e[j + 2], e[j + 3], out, false, here, ok, phase, -1, -1);
+            if (ok) move(next, cost, e[j + 3], out, false, here, ok, phase, -1, -1, extra);
           }
         }
       }
@@ -820,6 +858,7 @@ export class DriveCH implements RoundCounter {
         states.prevId[ns] = mChId[m];
         states.prevLevel[ns] = nLevel;
         states.prevChange[ns] = mChange[m] ? 1 : 0;
+        states.prevExtra[ns] = mExtra[m];
         push(ng + bound(nLon, nLat), ng, next, mSeg[m], ns, mBack[m], mAlong[m], nextPhase);
       }
     }
@@ -832,7 +871,7 @@ export class DriveCH implements RoundCounter {
     for (let st = found; states.prev[st] >= 0; st = states.prev[st]) {
       const key = states.key[states.prev[st]];
       const ch = states.prevDoc[st] >= 0 ? { doc: states.prevDoc[st], id: states.prevId[st] } : undefined;
-      steps.push({ from: key, to: states.key[st], key, dm: states.prevDm[st], seg: states.prevSeg[st], ch, level: states.prevLevel[st], change: states.prevChange[st] === 1 });
+      steps.push({ from: key, to: states.key[st], key, dm: states.prevDm[st], seg: states.prevSeg[st], ch, level: states.prevLevel[st], change: states.prevChange[st] === 1, extra: states.prevExtra[st] });
     }
     steps.reverse();
     // Unpack the shortcuts, reading their owners' unpack documents, then
@@ -854,7 +893,7 @@ export class DriveCH implements RoundCounter {
         }
         const rec = this.unpackCells.get(s.ch.doc)!.get(s.ch.id)!;
         if (first && rec.shortcut) shortcutsUsed++;
-        if (rec.original) next.push({ ...s, rec: rec.original });
+        if (rec.original) next.push({ ...s, rec: rec.original, extra: rec.extra });
         else next.push({ ch: { doc: rec.shortcut[2], id: rec.shortcut[0] } }, { ch: { doc: rec.shortcut[2], id: rec.shortcut[1] } });
       }
       first = false;
@@ -889,6 +928,8 @@ export class DriveCH implements RoundCounter {
     }
     const levels = [0, 0, 0];
     for (const s of flat) if (s.dm) levels[s.level] += s.dm / 10000;
+    let extra = 0;
+    for (const s of todo) extra += s.extra ?? 0;
     const line: LonLat[] = [];
     for (const k of keys) {
       const pt = this.info(k)?.p ?? points.get(k) ?? this.pointCH(k);
@@ -898,7 +939,7 @@ export class DriveCH implements RoundCounter {
     }
     const km = levels[0] + levels[1] + levels[2];
     const cost = states.best[found];
-    const out: Omit<DriveResult, "rounds" | "stats"> = { ...result, seconds: Math.round(cost / 10), costExact: cost, km: +km.toFixed(2), metres: Math.round(km * 1000), kmByLevel: levels.map((x) => +x.toFixed(1)), line, keys, segs, shortcutsUsed, unpackRounds };
+    const out: Omit<DriveResult, "rounds" | "stats"> = { ...result, seconds: Math.round((cost - extra) / 10), costExact: cost, km: +km.toFixed(2), metres: Math.round(km * 1000), kmByLevel: levels.map((x) => +x.toFixed(1)), line, keys, segs, shortcutsUsed, unpackRounds };
     if (detail && g.hasDetail) {
       // The pieces driven, with their ends' points: an original's end is in
       // its record, and its start is the step before's end (the first, the

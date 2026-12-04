@@ -40,6 +40,8 @@ export class States {
   prevId: Float64Array;
   prevLevel: Uint8Array;
   prevChange: Uint8Array;
+  /** What the move's weight adds to its time driven (off motorways, on a road weighed). */
+  prevExtra: Float64Array;
 
   constructor(capacity = 4096) {
     this.capacity = capacity;
@@ -56,6 +58,7 @@ export class States {
     this.prevId = new Float64Array(capacity);
     this.prevLevel = new Uint8Array(capacity);
     this.prevChange = new Uint8Array(capacity);
+    this.prevExtra = new Float64Array(capacity);
   }
 
   /** The state of these parts, or -1 if none has been met. */
@@ -105,6 +108,7 @@ export class States {
     this.prevId = more(this.prevId);
     this.prevLevel = more(this.prevLevel);
     this.prevChange = more(this.prevChange);
+    this.prevExtra = more(this.prevExtra);
     this.capacity = n;
   }
 }

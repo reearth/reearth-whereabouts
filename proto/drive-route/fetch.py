@@ -4,7 +4,10 @@
     work/venv/bin/python -I proto/drive-route/fetch.py work/drive-route [--release 2026-11-18.0] [--region kanto|japan]
 
 Writes segments.parquet (the roads a car may use, by class, with each
-one's line as WKB, its `names.primary` and its `routes`), connectors.parquet
+one's line as WKB, its `names.primary`, its `routes`, and the OSM ways it
+came from as `osm_ways`, each a way id read from `sources[].record_id`
+"w31888638@18" and the `between` it covers, none for all of the segment,
+for motorroads.py's tags), connectors.parquet
 (every connector in the region, with its point and the OSM node it came
 from, `sources[].record_id` "n622324957@5" read as 622324957, for
 junctions.py's names) and release.txt into the directory, read from Overture's public bucket with DuckDB, only the row
@@ -60,7 +63,9 @@ def main():
     con.execute(f"""COPY (
         SELECT id, class, subclass, connectors, access_restrictions, speed_limits, prohibited_transitions,
                ST_Length_Spheroid(geometry) AS length, ST_AsWKB(geometry) AS geometry, names.primary AS name,
-               list_transform(routes, lambda r: struct_pack(name := r.name, network := r.network, ref := r.ref, "between" := r."between")) AS routes
+               list_transform(routes, lambda r: struct_pack(name := r.name, network := r.network, ref := r.ref, "between" := r."between")) AS routes,
+               list_transform(list_filter(sources, lambda s: s.dataset = 'OpenStreetMap' AND s.record_id LIKE 'w%'),
+                              lambda s: struct_pack(way := TRY_CAST(regexp_extract(s.record_id, '^w([0-9]+)', 1) AS BIGINT), "between" := s."between")) AS osm_ways
         FROM read_parquet('{base}/type=segment/*', hive_partitioning=1)
         WHERE {box} AND subtype = 'road' AND class IN ({classes})
     ) TO '{a.out}/segments.parquet' (FORMAT parquet)""")

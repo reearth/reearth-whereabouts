@@ -52,8 +52,10 @@ export type Mode = "drive" | "walk";
 export interface RouteInput {
   mode: Mode;
   points: LonLat[];
-  /** Drives: keep off motorways. */
-  avoidMotorways: boolean;
+  /** Drives: what to keep off, in AVOID's order: none, or all of AVOID
+   * (motorways kept off, 自動車専用道路 and toll roads where possible, as
+   * the package's OFF_MOTORWAYS says). */
+  avoid: readonly Avoid[];
   detail: boolean;
 }
 
@@ -102,6 +104,13 @@ const FLAGS = ["", "0", "1", "true", "false"];
 // (pipeline/routing.json), one for drives on motorways and one off them.
 const HIERARCHIES = [["drive-ch2.mokuji", "drive-ch.mokuji"], ["drive-ch2-local.mokuji", "drive-ch-local.mokuji"]];
 
+/** What avoid= may name: motorways, 自動車専用道路 and toll roads, the bits
+ * 1, 2 and 4 of the drive file's marks. Each could be a switch of its own,
+ * but only the three together have a hierarchy (drive-ch*-local), so only
+ * the three together are taken for now. */
+export const AVOID = ["motorways", "motorroads", "tolls"] as const;
+export type Avoid = (typeof AVOID)[number];
+
 /** mode, points, avoid and detail checked, or `{ error }`. */
 export function parseRoute(params: URLSearchParams): RouteInput | Refused {
   const mode = params.get("mode");
@@ -121,17 +130,19 @@ export function parseRoute(params: URLSearchParams): RouteInput | Refused {
     }
     points.push([lon, lat]);
   }
-  let avoidMotorways = false;
-  const avoid = params.get("avoid");
-  if (avoid !== null && avoid.trim() !== "") {
-    const asked = avoid.split(",").map((s) => s.trim()).filter(Boolean);
-    if (asked.some((a) => a !== "motorways")) return { error: "avoid must be motorways" };
-    if (mode !== "drive") return { error: "avoid=motorways is for drives" };
-    avoidMotorways = true;
+  let avoid: readonly Avoid[] = [];
+  const a = params.get("avoid");
+  if (a !== null && a.trim() !== "") {
+    const asked = new Set(a.split(",").map((s) => s.trim()).filter(Boolean));
+    const unknown = [...asked].filter((x) => !(AVOID as readonly string[]).includes(x));
+    if (unknown.length) return { error: `avoid takes ${AVOID.join(", ")}, not ${unknown.join(", ")}` };
+    if (asked.size !== AVOID.length) return { error: `avoid must be ${AVOID.join(",")}, the three together: no other combination is offered yet` };
+    if (mode !== "drive") return { error: "avoid is for drives" };
+    avoid = AVOID;
   }
   const d = params.get("detail");
   if (d !== null && !FLAGS.includes(d)) return { error: "detail must be 1 or 0" };
-  return { mode, points, avoidMotorways, detail: d !== "0" && d !== "false" };
+  return { mode, points, avoid, detail: d !== "0" && d !== "false" };
 }
 
 /** A routing manifest of `mode` (loadManifest's check): of jp-<mode>, or of
@@ -303,11 +314,11 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
     // Without a drive manifest configured, searched as other walks are.
     const along = alongDrive(input) && env.ROUTE_DRIVE_MANIFEST ? await openCorridor(env) : null;
     driveEtag = along?.etag ?? null;
-    const router = await open(env, key, manifest, input.mode, !input.avoidMotorways, along?.drive ?? null);
+    const router = await open(env, key, manifest, input.mode, input.avoid.length === 0, along?.drive ?? null);
     t = lap(phases, "prepare", t);
     found =
       input.mode === "drive"
-        ? await (router as Drive).route(input.points, { motorways: !input.avoidMotorways, detail: input.detail })
+        ? await (router as Drive).route(input.points, { motorways: input.avoid.length === 0, detail: input.detail })
         : await (router as Walk).route(input.points, { detail: input.detail });
     t = lap(phases, "route", t);
   } finally {

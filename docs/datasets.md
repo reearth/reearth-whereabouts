@@ -1621,7 +1621,7 @@ commercial or not, with a credit line as the only obligation.
 | `jp-postal` | 日本郵便 KEN_ALL | served as `jp-postal-v1`, built in mokuji `demo/postal` from the table of 2026-10-30; no source folder yet |
 | `jp-ksj-n02` | 国土数値情報 鉄道データ, 駅別乗降客数データ and 行政区域データ: 9,046 stations, with their lines, ridership and municipality | in `sources/jp-ksj-n02`; pois-v6 built from N02-25 (2025年度), S12-25 and N03-2026 |
 | `overture-transportation` | Overture Maps Transportation, Japan's roads (ODbL) | in `sources/overture-transportation`; the drive files, uploaded under `routing/` and read by `/v1/jp-route` (operations.md, "Routing files") |
-| `osm-japan` | Geofabrik's OSM extract of Japan (ODbL) | in `sources/osm-japan`; the walk files and the drive files' junction names, uploaded under `routing/` and read by `/v1/jp-route` |
+| `osm-japan` | Geofabrik's OSM extract of Japan (ODbL) | in `sources/osm-japan`; the walk files, and the drive files' junction names and which roads are toll roads or 自動車専用道路, uploaded under `routing/` and read by `/v1/jp-route` |
 | `jp-chome-boundary` | 町丁目 boundaries | measured in mokuji `demo/reverse` |
 | `wikidata` | multilingual names, sitelinks | measured coverage only (concept memo, Wikidata でどこまで埋まるか) |
 

@@ -68,7 +68,11 @@ await drive.route([[139.7671, 35.6812], [139.6223, 35.4658]], { motorways: false
   file's levels, which reads far more on a long drive.
 - `drive.route(points, { motorways = true, detail = true, hierarchy = true })`:
   the quickest drive through two points or more, `[lon, lat]` each.
-  `motorways: false` keeps off motorways and their links. `detail: false`
+  `motorways: false` keeps off motorways and their links, and off toll
+  roads and 自動車専用道路 where it can (`OFF_MOTORWAYS`: weighed at 5
+  times their time, so taken only where the ordinary roads take far longer
+  or there are none, as 関門トンネル between 本州 and 九州); `seconds` is
+  the time driven. `detail: false`
   reads nothing of the line file: the route is its vertices joined
   straight, without names. `hierarchy: false` searches the levels.
 

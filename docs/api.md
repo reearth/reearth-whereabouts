@@ -955,7 +955,7 @@ collections, as `jp-drive` and `jp-walk` (`endpoint: "/v1/jp-route"`).
 |---|---|
 | `mode` | Required. `drive` or `walk` |
 | `points` | Required. 2 to 5 points, `lon,lat` in decimal degrees (GeoJSON's order, not `near=`'s), separated by `;`: the start, the points on the way, the end |
-| `avoid` | Optional, drives only. `motorways` keeps off motorways and their links |
+| `avoid` | Optional, drives only: `motorways,motorroads,tolls` (in any order), the page's 高速・有料道路をなるべく使わない. It keeps off motorways and their links, and off 自動車専用道路 and toll roads of other classes (OSM's `motorroad=yes`, `toll=yes`) where it can, as a car navigation's 一般道優先 does: the search weighs them at 5 times their time, so a drive takes one only where the ordinary roads would take far longer, or where it is the only way, as 関門トンネル is between 本州 and 九州. `seconds` stays the time driven. The three are named apart so that each may be a switch of its own later; for now only the three together are taken, and any other list (`motorways` alone too) is refused with 400 |
 | `detail` | Optional. `1` (the default) gives the line along the roads, their names and numbers, the named junctions, and instructions that name them; `0` reads none of that: the line is the graph's vertices joined straight, nameless |
 
 ```sh
@@ -996,7 +996,8 @@ with `dataset` and `cost` as every answer here has them in place of its
   `coordinates` as it is. `line` (of a leg, a step or a road) and `at` (of
   a junction or an instruction) are indices into it.
 - `seconds` is the time by the file's speeds, with no traffic, lights,
-  tolls or time of day; walks have none.
+  tolls or time of day (off motorways too: a toll road is weighed in the
+  search, not in the time); walks have none.
 - `legs` has one for each two points in a row, `snapped` the metres from
   each to the vertex it was snapped to. A car may turn round at a point on
   the way.
@@ -1033,8 +1034,8 @@ package's `message`, and `leg`, the leg (from `points[leg]` to
 ```
 
 A request that is not a route (no `mode`, fewer than 2 points or more than
-5, a point that is not `lon,lat`, `avoid` on a walk) is refused with 400
-and `{ "error": "…" }`; a mode whose files are not uploaded answers 503.
+5, a point that is not `lon,lat`, `avoid` on a walk or other than the three
+together) is refused with 400 and `{ "error": "…" }`; a mode whose files are not uploaded answers 503.
 Answers may be kept for 5 minutes (`Cache-Control: public, max-age=300`).
 
 A route found or not is kept whole in the edge cache for a day, under the
@@ -1110,7 +1111,9 @@ between its points is found first (the drive file and its off-motorway
 hierarchy, without the line file), the walk file's cells within 2 km of the
 drive's line are read in one round, and the walk is searched within them.
 It is the shortest walk near that drive, which may be longer than the
-shortest of all. Not found there, the walk is searched within 4 km, then,
+shortest of all; the drive may follow a toll road or 自動車専用道路 where
+it saves much (as `avoid` drives do), which a walk does not take, and the
+walk keeps to the streets beside it. Not found there, the walk is searched within 4 km, then,
 for a leg up to 40 km, as other walks are; a walk reads at most 1,200
 cells in all, and its legs along a drive are searched one at a time. Over
 Japan's files, in Node, from 東京駅:

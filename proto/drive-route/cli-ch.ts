@@ -1,4 +1,5 @@
-// Drives the same pairs with route.js's levels and with the hierarchy, every
+// Drives the same pairs with the levels and with the hierarchy, the package's
+// as /v1/jp-route drives (not route.js's and ch.js's), every
 // read waiting `--delay` ms, and says what each read and whether they agree:
 // it exits 1 if the hierarchy's drive is not as quick as the levels'. With
 // --json, prints the runs for check.py (and the disagreements on stderr).
@@ -12,8 +13,8 @@
 //   node --max-old-space-size=8192 proto/drive-route/cli-ch.ts work/drive-route/drive.mokuji work/drive-route/drive-ch.mokuji [--delay=50] [--json] [--samples=<file>] [--only=ch] [--no-motorways] [--names] [--no-detail]
 
 import { existsSync, openAsBlob, readFileSync } from "node:fs";
-import { DriveGraph } from "./route.js";
-import { DriveCH } from "./ch.js";
+import { DriveGraph } from "../../packages/whereabouts/src/route/drive.ts";
+import { DriveCH } from "../../packages/whereabouts/src/route/drive-ch.ts";
 
 const args = process.argv.slice(2);
 const [drivePath, chPath] = args.filter((a) => !a.startsWith("--"));

@@ -5,7 +5,8 @@ writes in three levels.
     work/venv/bin/python -I proto/drive-route/prepare.py work/drive-route
 
 Reads segments.parquet and connectors.parquet from the directory (fetch.py
-writes them) and writes there:
+writes them), and junctions.tsv and motorroads.tsv if there (junctions.py,
+motorroads.py), and writes there:
 
     nodes.tsv   id  lon  lat                      (dense ids 0..N-1: every connector
                 a kept segment has, in id order, some of them on no edge)
@@ -14,8 +15,10 @@ writes them) and writes there:
                 forward and backward are tenths of a second to drive the
                 piece a → b and b → a, or -1 where that way is closed;
                 segment the piece's segment, numbered from 0 (a → b is the
-                segment's own direction); motorway 1 on class motorway (its
-                links included), for drives that keep off them
+                segment's own direction); motorway the bits of what the
+                piece is, for drives off motorways: 1 class motorway
+                (its links included), 2 自動車専用道路 (motorroad=yes), 4
+                a toll road (toll=yes), 0 none (see Off motorways)
     turns.tsv   vertex  from  to
                 a turn a car may not make at a vertex: from a segment onto
                 another, each signed by the way it is driven (+(n+1) along
@@ -80,10 +83,19 @@ Level: 0 motorways and trunk roads, 1 primary and secondary, 2 the rest; a
 link has its road's. A piece of 100 m or less with both ends on roads of a
 higher level is lifted to that level, in one pass (two short pieces in a row
 are not): mostly a cross street between the carriageways of a divided road,
-or a short link. A lifted piece keeps its motorway flag (0 unless the
-segment is a motorway), and its vertices may lose their level-2 key, and
-with it being a place a drive may start. Parking aisles and driveways are
-left out.
+or a short link. A lifted piece keeps its motorway flag, and its vertices
+may lose their level-2 key, and with it being a place a drive may start.
+Parking aisles and driveways are left out.
+
+Off motorways: a piece has bit 2 (motorroad) or 4 (toll) where an OSM way
+of motorroads.tsv (motorroads.py) that its segment came from (fetch.py's
+`osm_ways`) and that has the tag overlaps it by more than OVERLAP of the
+segment, as a rule does, whatever its class. The drive off motorways keeps
+off bit 1 and weighs 2 and 4 (the package's OFF_MOTORWAYS), so
+小田原厚木道路, a trunk road (2 and 4), is kept off where an ordinary road
+is near as quick, and 関門トンネル (4) taken where it is the only way; the
+bits apart let a hierarchy treat some of them alone. Without motorroads.tsv
+in the directory, only bit 1 is set.
 """
 
 import hashlib
@@ -187,21 +199,37 @@ def main():
     # spilling to disk, and Python sees one segment at a time.
     con.execute(f"SET memory_limit = '6GB'; SET temp_directory = '{d}/duckdb.tmp'; SET preserve_insertion_order = false;")
     kept = f"FROM '{d}/segments.parquet' WHERE coalesce(subclass, '') NOT IN ('parking_aisle', 'driveway')"
+    motorroads = os.path.exists(f"{d}/motorroads.tsv")
+    if motorroads and "osm_ways" not in [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM '{d}/segments.parquet'").fetchall()]:
+        sys.exit("segments.parquet has no osm_ways to join motorroads.tsv by: fetch it again with fetch.py")
     # Segments are numbered in id order; a vertex is a connector in the
     # connectors file that a kept segment has, numbered in id order.
-    con.execute(f"CREATE TEMP TABLE seg AS SELECT row_number() OVER (ORDER BY id) - 1 AS n, id, class, access_restrictions, speed_limits, length, prohibited_transitions, connectors, geometry, name, routes {kept}")
+    con.execute(f"CREATE TEMP TABLE seg AS SELECT row_number() OVER (ORDER BY id) - 1 AS n, id, class, access_restrictions, speed_limits, length, prohibited_transitions, connectors, geometry, name, routes{', osm_ways' if motorroads else ''} {kept}")
     con.execute(f"""CREATE TEMP TABLE sc AS
         SELECT x.n, x.at, x.connector_id AS cid
         FROM (SELECT n, unnest(connectors, recursive := true) FROM seg) x
         SEMI JOIN '{d}/connectors.parquet' c ON c.id = x.connector_id""")
     con.execute("CREATE TEMP TABLE v AS SELECT cid, row_number() OVER (ORDER BY cid) - 1 AS vid FROM (SELECT DISTINCT cid FROM sc)")
     con.execute("CREATE TEMP TABLE segc AS SELECT n, list(struct_pack(at := sc.at, vid := v.vid) ORDER BY sc.at, v.vid) AS cs FROM sc JOIN v USING (cid) GROUP BY n")
+    # Where along each segment its OSM ways are motorroads or toll roads (a
+    # way with no `between` is all of the segment).
+    if motorroads:
+        con.execute(f"""CREATE TEMP TABLE keepoff AS
+            SELECT x.n, list([coalesce(x.w."between"[1], 0.0), coalesce(x.w."between"[2], 1.0), 2 * m.motorroad + 4 * m.toll]) AS ranges
+            FROM (SELECT n, unnest(osm_ways) AS w FROM seg) x
+            JOIN read_csv('{d}/motorroads.tsv', delim = '\t', header = false,
+                               columns = {{'way': 'BIGINT', 'motorroad': 'INTEGER', 'toll': 'INTEGER'}}) m ON m.way = x.w.way
+            GROUP BY x.n""")
+    else:
+        print("no motorroads.tsv: off motorways, only class motorway is left out", file=sys.stderr)
+        con.execute("CREATE TEMP TABLE keepoff (n BIGINT, ranges DOUBLE[][])")
 
     turns = []
     pieces = 0
+    kept_off = [0, 0.0]  # pieces flagged by motorroads.tsv alone, and their metres
     rows = con.execute("""
-        SELECT seg.n, class, access_restrictions, speed_limits, length, segc.cs, geometry, name, routes
-        FROM seg JOIN segc USING (n) ORDER BY seg.n
+        SELECT seg.n, class, access_restrictions, speed_limits, length, segc.cs, geometry, name, routes, keepoff.ranges
+        FROM seg JOIN segc USING (n) LEFT JOIN keepoff USING (n) ORDER BY seg.n
     """)
     roads = {}  # (name, ((route name, network, ref), ...)) → its line in roads.tsv
     with open(f"{d}/edges.tsv", "w") as out, open(f"{d}/shapes.tsv", "w") as shapes:
@@ -209,9 +237,8 @@ def main():
             batch = rows.fetchmany(100_000)
             if not batch:
                 break
-            for seg, cls, rules, limits, length, cs, wkb, name, routes in batch:
+            for seg, cls, rules, limits, length, cs, wkb, name, routes, keepoff in batch:
                 level = LEVEL.get(cls, 2)
-                motorway = int(cls == "motorway")
                 pts = line_of(wkb)
                 fr, sphere = fractions(pts)
                 margin = POINT_METRES / (sphere or 1.0)
@@ -257,6 +284,13 @@ def main():
                     tenths = {h: max(1, math.ceil(metres / (v / 3.6) * 10)) for h, v in speed.items()}
                     fwd = -1 if "forward" in closed else tenths["forward"]
                     bwd = -1 if "backward" in closed else tenths["backward"]
+                    motorway = int(cls == "motorway")
+                    for r in keepoff or []:
+                        if overlaps(r, lo, hi):
+                            motorway |= int(r[2])
+                    if motorway & 6 and not motorway & 1:
+                        kept_off[0] += 1
+                        kept_off[1] += metres
                     out.write(f"{ca}\t{cb}\t{fwd}\t{bwd}\t{metres:.1f}\t{level}\t{seg}\t{motorway}\n")
                     # A route Overture lists twice on a segment (首都高速1号羽田線, three times) is one.
                     refs = tuple(dict.fromkeys((r["name"], r["network"], r["ref"]) for r in routes or [] if overlaps(r["between"], lo, hi) and (r["name"] or r["ref"])))
@@ -272,6 +306,11 @@ def main():
             clean = lambda x: " ".join((x or "").split())
             out.write(f"{i}\t{clean(name)}\t{json.dumps([[clean(a), clean(b), clean(c)] for a, b, c in refs], ensure_ascii=False)}\n")
     print(f"{len(roads)} roads (a name and the routes on it)", file=sys.stderr)
+    print(f"{kept_off[0]} pieces, {kept_off[1] / 1000:.0f} km, of motorroads and toll roads not of class motorway: flagged 2 or 4", file=sys.stderr)
+    if motorroads and not kept_off[0]:
+        # A join that matches nothing (Overture's record ids changed) would
+        # ship drives off motorways that take toll roads again.
+        sys.exit("motorroads.tsv flagged no piece: are segments.parquet's osm_ways OSM way ids?")
 
     # A short piece of a minor road between two roads of a higher level (14 m
     # of street joining two trunk roads at 大沼) is that level's too: the

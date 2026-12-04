@@ -36,9 +36,10 @@ import type { CorridorDrive } from "./route/walk-corridor.ts";
 
 export { DriveGraph, DriveCH, WalkGraph, cellsAlong, instructions, walkAlong };
 export { directionOf, turnAngle, TURN_DEGREES } from "./route/instructions.ts";
+export { OFF_MOTORWAYS } from "./route/drive.ts";
 export type { Direction, Instruction, InstructionStep, InstructionType } from "./route/instructions.ts";
 export type {
-  DriveCell, DriveDetail, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveRoad, DriveSearchOptions, DriveStats, DriveStep, Junction, JunctionKind, RoadRoute, Snap,
+  DriveCell, DriveDetail, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveRoad, DriveSearchOptions, DriveStats, DriveStep, Junction, JunctionKind, OffMotorways, RoadRoute, Snap,
 } from "./route/drive.ts";
 export type { CHCell, CHCore } from "./route/drive-ch.ts";
 export type { WalkCell, WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";
@@ -272,7 +273,9 @@ export interface OpenDriveOptions extends OpenOptions {
 
 /** How a drive is searched. */
 export interface DriveOptions {
-  /** false: keep off motorways (and their links). Default true. */
+  /** false: keep off motorways (and their links), and off toll roads and
+   * 自動車専用道路 where an ordinary road is not much slower (OFF_MOTORWAYS).
+   * Default true. */
   motorways?: boolean;
   /** false: read nothing of the line file; the route is its vertices joined
    * straight, without road names, junctions or names in its instructions.

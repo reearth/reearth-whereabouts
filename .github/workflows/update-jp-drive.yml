@@ -120,14 +120,17 @@ jobs:
         run: python3 pipeline/routing.py licenses jp-drive
       - name: Fetch Overture's roads
         run: /usr/bin/time -v python -I sources/overture-transportation/fetch.py --out work/drive
-      # OSM's junction names, joined to Overture's connectors in prepare.py.
-      # The trial went on without them if the download failed; here the
-      # build stops, so that no upload lacks them.
-      - name: Junction names
+      # OSM's junction names, joined to Overture's connectors in prepare.py,
+      # and its toll roads and 自動車専用道路, joined to the segments by
+      # their OSM ways, which a drive off motorways keeps off where it can. The trial
+      # went on without them if the download failed; here the build stops,
+      # so that no upload lacks them.
+      - name: Junction names and toll roads
         run: |
           set -eu
           /usr/bin/time -v python -I sources/osm-japan/fetch.py --out work/osm
           /usr/bin/time -v python -I proto/drive-route/junctions.py work/osm/japan-latest.osm.pbf work/drive
+          /usr/bin/time -v python -I proto/drive-route/motorroads.py work/osm/japan-latest.osm.pbf work/drive
           cp work/osm/fetch.lock.json work/drive/osm-japan.fetch.lock.json
       - name: Prepare
         run: /usr/bin/time -v python -I proto/drive-route/prepare.py work/drive
