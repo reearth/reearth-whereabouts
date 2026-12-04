@@ -19,6 +19,8 @@
 //                             of question it answers: /v1/places and
 //                             /v1/jp-pois completed as typed, /v1/jp-postal,
 //                             /v1/jp-address, /v1/jp-reverse (jp.ts)
+//   GET /v1/places/near       the populated places nearest a point, anywhere
+//                             (places-near.ts)
 //   GET /v1/search            one q asked of several collections at once,
 //                             a section of answers each (special uses)
 //   GET /v1/autocomplete      place names, and with types=poi Japan's POIs,
@@ -58,6 +60,9 @@ import { MANIFEST_ETAG, alongDrive, answerEtag, parseRoute, routingManifest } fr
 import type { DatasetDef } from "./catalog.ts";
 import { attribution, attributionFile } from "./attribution.ts";
 import { jpAddress, jpPostal, jpReverse } from "./jp.ts";
+import { placesNear } from "./places-near.ts";
+import { acceptLanguage, parseLang } from "./lang.ts";
+export { acceptLanguage, langOf } from "./lang.ts";
 import { CORS, json } from "./http.ts";
 import type { Json } from "./http.ts";
 import { warm } from "./warm.ts";
@@ -69,10 +74,6 @@ const LIMIT_MAX = 50;
 const COUNTRIES_MAX = 50;
 // Each preferred country is one more lookup, run beside the others.
 const PREFER_MAX = 3;
-// Languages the files carry names in (pipeline/policy.py LABEL_LANGS).
-export const LANGS = ["ja", "en", "ko", "zh-Hans", "zh-Hant", "fr", "de", "es"];
-const HANT_REGIONS = ["TW", "HK", "MO"];
-const BCP47 = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
 // The answer cache (answerKey): how long the edge keeps an answer. Its key
 // names the manifest's ETag, so a new dataset is a new key and an answer
 // never outlives the data it was computed from; this only bounds how long
@@ -241,12 +242,8 @@ export function parseAutocomplete(params: URLSearchParams): AutocompleteInput | 
     if (countries.length === 0) countries = null;
   }
 
-  let lang: string | null = null;
-  const rawLang = params.get("lang")?.trim();
-  if (rawLang) {
-    if (!BCP47.test(rawLang)) return { error: "lang must be a BCP 47 language tag, such as ja or en-GB" };
-    lang = langOf(rawLang);
-  }
+  const lang = parseLang(params);
+  if (lang && typeof lang === "object") return lang;
 
   // A bias, not a filter: places in these countries rank higher, places
   // elsewhere still appear. Never inferred from the request.
@@ -309,38 +306,6 @@ export function quantize(lat: number, lon: number): Point {
 }
 
 export const TYPES: readonly Type[] = ["place", "poi"];
-/** The language a BCP 47 tag asks names in: its primary subtag, lowercased,
- * except for Chinese, which the files have in two scripts: `zh-Hans` and
- * `zh-Hant` by the script subtag, else by region (CN, SG and MY write
- * Simplified, TW, HK and MO Traditional), and plain `zh` is `zh-Hans`, the
- * script most readers of Chinese use. */
-export function langOf(tag: string): string {
-  const [primary, ...rest] = tag.trim().split("-");
-  const base = primary.toLowerCase();
-  if (base !== "zh") return base;
-  const script = rest.find((p) => /^[A-Za-z]{4}$/.test(p))?.toLowerCase();
-  if (script === "hans" || script === "hant") return script === "hans" ? "zh-Hans" : "zh-Hant";
-  const region = rest.find((p) => /^[A-Za-z]{2}$/.test(p))?.toUpperCase();
-  return region !== undefined && HANT_REGIONS.includes(region) ? "zh-Hant" : "zh-Hans";
-}
-
-/** The language to show names in when lang= is not given: the first entry of
- * Accept-Language, by weight, whose language (langOf) the files have names in;
- * or null, for the display name. */
-export function acceptLanguage(header: string | null | undefined): string | null {
-  const entries = (header ?? "")
-    .split(",")
-    .map((part, i) => {
-      const [tag, ...params] = part.trim().split(";");
-      const q = params.map((p) => /^\s*q=([\d.]+)\s*$/.exec(p)).find(Boolean);
-      const t = tag.trim();
-      return { lang: t && t !== "*" ? langOf(t) : null, q: q ? Number(q[1]) : 1, i };
-    })
-    .filter((e): e is { lang: string; q: number; i: number } => Boolean(e.lang) && e.q > 0)
-    .sort((a, b) => b.q - a.q || a.i - b.i);
-  return entries.find((e) => LANGS.includes(e.lang))?.lang ?? null;
-}
-
 /**
  * Where the edge keeps the answer to a request: the manifest by key and ETag,
  * then every input the answer depends on, with the language resolved. `q` is
@@ -590,6 +555,7 @@ async function route(request: IncomingRequest, env: Env): Promise<Response> {
   if (credit) return attributionFile(request, env, credit[1]);
   if (url.pathname === "/v1/search") return search(request, url, env);
   if (url.pathname === "/v1/jp-route") return forwardRoute(request, env);
+  if (url.pathname === "/v1/places/near") return placesNear(request, url, env, json);
   const dataset = DATASETS.find((d) => url.pathname === `/v1/${d.id}`);
   if (dataset) return ask(dataset, request, url, env);
   return json({ error: "not found" }, 404);

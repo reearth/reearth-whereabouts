@@ -11,8 +11,8 @@
 # column, Q183536 on Tokyo Tower and empty elsewhere. iata.tsv is a
 # code file as pipeline/build.py wrote it for v1 (codes-iata, no labels), listed under the
 # manifest's places_codes rather than as a segment. planet.tsv is a planet,
-# listed under places_planet, and countries/JP.tsv a country file, under
-# places_countries.
+# listed under places_planet, countries/JP.tsv a country file, under
+# places_countries, and near.tsv a near file, under places_near.
 set -eu
 cd "$(dirname "$0")"
 # The CLI pipeline/tools.json pins, unless MOKUJI names another, so that
@@ -120,6 +120,30 @@ m["pois_near"] = {"JP": {"path": "JP.near.mokuji", "content_hash": "sha2-256:" +
                          "length": len(data), "precisions": [5, 6], "cover": {"precision": 3, "cells": cells}}}
 open("pois/manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
+# near.tsv: a near file as pipeline/build.py writes one with "near":
+# {"precisions": [5, 4]}, listed under places_near: the planet's places in
+# Japan (east's) with a population, standing in for GeoNames' populated
+# places, class P, which the fixture has no column for, each once, by its main document; its only term
+# the cell of 5 it is in, numbered by its cell of 4, then rank; the planet's
+# payload.
+python3 - <<'PY'
+import sys
+sys.path.insert(0, "../../pipeline")
+import geohash
+docs, seen = [], set()
+for seq, line in enumerate(open("planet.tsv", encoding="utf-8")):
+    cols = line.rstrip("\n").split("\t")
+    if cols[-1] != "JP" or cols[6] in seen or not int(cols[4] or 0):
+        continue
+    seen.add(cols[6])
+    cell = geohash.encode(float(cols[3]), float(cols[2]), 5)
+    docs.append(((cell[:4], -int(cols[5]), seq), cell + "\t" + "\t".join(cols[1:]) + "\n"))
+open("near.tsv", "w", encoding="utf-8").writelines(l for _, l in sorted(docs))
+PY
+"$MOKUJI" build near.tsv near.mokuji --tokenizer name-list --no-doc-lengths \
+  --docs-per-payload-block 16 --completions 16,0,20 \
+  --license CC-BY-4.0 --attribution "GeoNames (geonames.org), CC BY 4.0" \
+  --meta near_precisions=5,4 --meta near_numbered_by=4
 python3 - <<'PY'
 import hashlib, json
 m = json.load(open("manifest.json"))
@@ -129,6 +153,7 @@ def entry(path):
 m["places_codes"] = {"iata": entry("iata.mokuji")}
 m["places_planet"] = entry("planet.mokuji")
 m["places_countries"] = {"JP": entry("countries/JP.mokuji")}
+m["places_near"] = entry("near.mokuji")
 open("manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
 # jp/postal.tsv, jp/address.tsv and jp/fuzzy.tsv: lines of the corpora

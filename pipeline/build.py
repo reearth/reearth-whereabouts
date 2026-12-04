@@ -9,6 +9,7 @@ Reads, for every source the definition names, work/<source>/records.ndjson.gz
 
     <shard>.mokuji      one per continent, numbered by rank, highest first
     planet.mokuji       every shard's documents in one file, if asked for
+    near.mokuji         the populated places keyed by their cell, if asked for
     manifest.json       the collection, each shard with its countries
     sources.lock.json   every file read, the mokuji commit, counts
     attribution.json    credits of the sources used
@@ -46,6 +47,7 @@ import time
 from collections import Counter
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import geohash  # noqa: E402
 import mokuji  # noqa: E402
 import policy  # noqa: E402
 import shard  # noqa: E402
@@ -101,13 +103,13 @@ def main():
     parser.add_argument("--jobs", type=int, default=2, help="mokuji builds at once; the largest shard takes a few GB")
     parser.add_argument("--keep-tsv", action="store_true", help="keep the sorted corpora in <work>/build/<index>/")
     parser.add_argument("--only", default="",
-                        help="planet and/or countries, comma separated: build only those and the manifest, "
+                        help="planet, countries and/or near, comma separated: build only those and the manifest, "
                              "beside the other files already in --out from the same records")
     parser.add_argument("--planet-only", action="store_true", help="the same as --only planet")
     args = parser.parse_args()
     only = {p for p in args.only.split(",") if p} | ({"planet"} if args.planet_only else set())
-    if only - {"planet", "countries"}:
-        sys.exit("--only takes planet and countries")
+    if only - {"planet", "countries", "near"}:
+        sys.exit("--only takes planet, countries and near")
 
     t0 = time.time()
     definition = json.loads(pathlib.Path(args.definition).read_text())
@@ -184,6 +186,20 @@ def main():
         ], stdin=planet_cut.stdout, stdout=subprocess.DEVNULL)
         planet_cut.stdout.close()
 
+    # The near file (docs/datasets.md, "The places near file"): every
+    # populated place, one document each, whose only term is the geohash cell
+    # it is in, at the finest of the precisions; numbered by its cell at the
+    # coarsest, then by rank, so that a cell at any of them completes to its
+    # best-ranked places first. /v1/places/near reads it
+    # (packages/whereabouts/src/nearby.ts). The payload is the planet's.
+    near = definition.get("near") if not only or "near" in only else None
+    if "near" in only and not definition.get("near"):
+        sys.exit("--only near needs \"near\" in the definition")
+    if near:
+        near_precisions = sorted(near["precisions"], reverse=True)
+        near_exclude = set(near.get("exclude", ()))
+        near_tsv = open(tsv_dir / "near.tsv", "w", encoding="utf-8")
+
     counts = Counter()
     docs = Counter()
     for s in sources:
@@ -231,6 +247,12 @@ def main():
                 for r, l in ranked:
                     planet_sort.stdin.write(f"{r}\t{shard_order[target]}\t{l[:-1]}\t{country}\n")
                 docs["planet"] += len(ranked)
+            category = record.get("category", "")
+            if near and category.startswith("P") and category not in near_exclude:
+                cell = geohash.encode(record["lat"], record["lon"], near_precisions[0])
+                payload = line.split("\t", 1)[1].rstrip("\n")
+                near_tsv.write(f"{cell[:near_precisions[-1]]}\t{rank}\t{cell}\t{payload}\t{country}\n")
+                docs["near"] += 1
             if other:
                 counts["documents for other names"] += 1
             for scheme, lines in code_lines.items():
@@ -266,6 +288,32 @@ def main():
             sys.exit("building the planet failed")
     t_read = time.time() - t0
     print(f"wrote corpora ({t_read:.0f} s): {dict(docs)}", file=sys.stderr)
+
+    if near:
+        # By the coarse cell, then rank, highest first, input order among
+        # equals; the two keys are cut off on the way into mokuji build.
+        near_tsv.close()
+        src = tsv_dir / "near.tsv"
+        dst = src.with_suffix(".sorted.tsv")
+        c_locale = {**os.environ, "LC_ALL": "C"}
+        run(["sort", "-t", "\t", "-k1,1", "-k2,2nr", "-s", "-S", "1G", "-T", str(tsv_dir), "-o", str(dst), str(src)], env=c_locale)
+        src.unlink()
+        with open(dst, "rb") as f:
+            cut = subprocess.Popen(["cut", "-f3-"], stdin=f, stdout=subprocess.PIPE, env=c_locale)
+            proc = subprocess.Popen([
+                binary, "build", "/dev/stdin", str(out / "near.mokuji"),
+                "--tokenizer", definition["tokenizer"], "--no-doc-lengths",
+                "--docs-per-payload-block", str(near.get("docs_per_payload_block", 256)),
+                "--completions", near.get("completions", "1024,16384,20"),
+                "--license", license, "--attribution", attribution,
+                "--meta", f"near_precisions={','.join(map(str, near_precisions))}",
+                "--meta", f"near_numbered_by={near_precisions[-1]}",
+            ], stdin=cut.stdout, stdout=subprocess.DEVNULL)
+            cut.stdout.close()
+            if proc.wait() or cut.wait():
+                sys.exit("building near.mokuji failed")
+        if not args.keep_tsv:
+            dst.unlink()
 
     # Highest rank first, file order among equals: the numbering is the
     # ranking a completion list is in (--order-by without a column).
@@ -364,6 +412,8 @@ def main():
         m["places_countries"] = {
             f.stem: listed(f"countries/{f.name}") for f in sorted((out / "countries").glob("*.mokuji"))
         }
+    if definition.get("near") and (out / "near.mokuji").exists():
+        m["places_near"] = listed("near.mokuji")
     manifest.write_text(json.dumps(m, indent=2) + "\n")
 
     # The records themselves, beside the build (a hard link costs nothing).
@@ -403,6 +453,8 @@ def main():
     }
     if "places_planet" in m:
         lock["planet"] = {"bytes": m["places_planet"]["length"], **({"documents": docs["planet"]} if planet else {})}
+    if "places_near" in m:
+        lock["near"] = {"bytes": m["places_near"]["length"], **({"documents": docs["near"]} if near else {})}
     if "places_countries" in m:
         lock["countries"] = {
             c: {"bytes": f["length"], **({"documents": docs[f"country-{c}"]} if country_files else {})}

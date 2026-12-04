@@ -61,12 +61,13 @@ rewrites `worker-configuration.d.ts` after a change to `wrangler.jsonc`.
 The bucket holds mokuji files and one manifest per dataset version:
 
 ```
-places/manifest.json       the collection PLACES_MANIFEST names: segments, places_codes, places_planet and places_countries in one dated folder, with build_inputs (since 2026-11-24)
+places/manifest.json       the collection PLACES_MANIFEST names: segments, places_codes, places_planet, places_countries and places_near in one dated folder, with build_inputs (since 2026-11-24)
 places/<date>/planet.mokuji          every shard in one file, for queries without countries=, 546 MiB
 places/<date>/AF.mokuji … SA.mokuji  seven continent shards, each with a region
 places/<date>/iata.mokuji            airport codes, listed under places_codes
 places/<date>/JP.mokuji              Japan alone, for measurement with file=
 places/<date>/countries/XX.mokuji    one file per country, for prefer=
+places/<date>/near.mokuji            the populated places by geohash cell, for /v1/places/near
 places/<date>/sources.lock.json, attribution.json  what the build read, and its credits
 jp-pois/manifest.json      Japan's POIs, JP_POIS_MANIFEST (/v1/jp-pois, and types=poi): its segment and near index in one dated folder, the stations' source under pois_stations, and what the build was made from under pois_inputs (pois/, deleted, until 2026-11-24)
 jp-pois/<date>/JP.mokuji      Overture Places, 国土数値情報's stations, schools and offices, and 厚生労働省's restaurant permits in Japan, 333 MiB, with JP as its region

@@ -9,6 +9,11 @@
   "extra_shards": ["JP"],
   "planet": true,
   "country_files": true,
+  "near": {
+    "precisions": [5, 4],
+    "exclude": ["P.PPLQ", "P.PPLH", "P.PPLW", "P.PPLCH"],
+    "completions": "32,1024,10"
+  },
   "build": {
     "docs_per_payload_block": 256,
     "completions": "1024,16384,20"

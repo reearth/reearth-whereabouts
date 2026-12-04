@@ -21,6 +21,7 @@ export default defineConfig({
           FIXTURE_IATA: `${fixtures}iata.mokuji`,
           FIXTURE_PLANET: `${fixtures}planet.mokuji`,
           FIXTURE_COUNTRY_JP: `${fixtures}countries/JP.mokuji`,
+          FIXTURE_NEAR: `${fixtures}near.mokuji`,
           FIXTURE_POIS_MANIFEST: `${fixtures}pois/manifest.json`,
           FIXTURE_POIS_JP: `${fixtures}pois/JP.mokuji`,
           FIXTURE_POIS_JP_NEAR: `${fixtures}pois/JP.near.mokuji`,

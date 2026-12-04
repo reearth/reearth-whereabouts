@@ -291,7 +291,7 @@ DATASETS = {
     "jp-address": {"prefix": "jp-address", "listed": ["jp_address_fuzzy"], "inputs_key": "build_inputs",
                    "inputs": _abr[0], "inputs_of": _abr[1]},
     # Built by hand (README, "Data"): published the same way, never watched.
-    "places": {"prefix": "places", "listed": ["places_codes", "places_planet", "places_countries"],
+    "places": {"prefix": "places", "listed": ["places_codes", "places_planet", "places_countries", "places_near"],
                "inputs_key": "build_inputs", "inputs": not_watched, "inputs_of": manual_of("geonames")},
     "jp-reverse": {"prefix": "jp-reverse", "listed": ["jp_reverse_municipalities"], "inputs_key": "build_inputs",
                    "inputs": not_watched, "inputs_of": manual_of("jp-estat-boundaries")},

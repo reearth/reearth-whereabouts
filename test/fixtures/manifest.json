@@ -94,5 +94,10 @@
       "content_hash": "sha2-256:86fc6deabab9fbd7e49137ee6443a183dffb4925859936a6c55e011bce94d1da",
       "length": 45673
     }
+  },
+  "places_near": {
+    "path": "near.mokuji",
+    "content_hash": "sha2-256:6ec83ce2ee0fbdef0b218cd3a5f774b1f5af91c5fff33444ae4ef970f523e5ac",
+    "length": 5036
   }
 }

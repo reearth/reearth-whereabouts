@@ -10,6 +10,7 @@
     "./jp": "./src/jp.ts",
     "./complete": "./src/complete.ts",
     "./geohash": "./src/geohash.ts",
+    "./nearby": "./src/nearby.ts",
     "./open": "./src/open.ts",
     "./route": "./src/route.ts"
   },

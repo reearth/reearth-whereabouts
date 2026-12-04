@@ -353,6 +353,35 @@ the shards, at once.
 `extra_shards` still builds `JP.mokuji` at the top level, for measurement
 with `file=`; it is the same documents as `countries/JP.mokuji`.
 
+### The places near file
+
+[`/v1/places/near`](api.md#get-v1placesnearlatlonlimitlang) names the
+places nearest a point, which no completion list gives: a prefix is typed,
+and a point has none. With `"near": {"precisions": [5, 4]}` the pipeline
+builds `near.mokuji`, whose terms are cells, as the [near index](#the-near-index)
+of the POIs makes them:
+
+- One document per populated place (category `P.*`, less those `exclude`
+  lists: `P.PPLQ` abandoned, `P.PPLH` historical, `P.PPLW` destroyed,
+  `P.PPLCH` a historical capital), 5,170,267 from GeoNames as fetched on
+  2026-09-28, its main document's payload with the country after it, as in
+  the planet. Its only term is the geohash cell of 5 characters it is in.
+- Numbered by its cell of 4, then by rank, highest first: a cell of 4 or 5
+  completes to its best-ranked places first, so its first ten are the ten a
+  ranking by rank would keep. The file's metadata says so
+  (`near_precisions=5,4`, `near_numbered_by=4`), and the reader refuses a
+  precision coarser than the one it is numbered by
+  (`packages/whereabouts/src/nearby.ts`, `nearbyFile`).
+- Listed in the manifest under `places_near`, not as a segment: completing
+  a name must not meet cells.
+- 122 MB. With completion lists for every prefix of 32 terms or more
+  (`"completions": "32,1024,10"`; 60 KB, read with the file), a point takes
+  12.5 range reads at the mean over the test sets of api.md, 14.5 with the
+  shards' lists (1,024 terms). Numbered by the cell of 3 and looked up at 3
+  as well, it took 26, and put the same places first.
+- `--only near` builds it and the manifest beside the files already in
+  `--out`: about 5 minutes.
+
 ## The pipeline
 
 ```sh
@@ -1531,6 +1560,7 @@ v<N>/
   iata.mokuji            code file, listed under places_codes
   planet.mokuji          every shard's documents, listed under places_planet
   countries/<code>.mokuji  one country's documents, listed under places_countries
+  near.mokuji            the populated places keyed by geohash cell, listed under places_near
   <code>.near.mokuji     a POI file's names keyed by geohash cell, listed under pois_near
   sources.lock.json      what was read
   attribution.json       credits for the sources this build used
