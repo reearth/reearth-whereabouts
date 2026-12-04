@@ -944,8 +944,9 @@ OSM's junction names; walks from OSM's footways, paths and streets. The
 search is `@reearth/whereabouts/route`'s, which a page or an app can run
 itself over the same files ([its README](../packages/whereabouts/README.md#routes)).
 It runs in a Worker of its own (operations.md, "Deploying"), which lets an
-isolate search one drive or up to three walks at a time: a request that
-finds no room within 5 seconds is answered 503 with `Retry-After: 1`.
+isolate search one drive, one walk with a leg over 20 km, or up to three
+other walks at a time: a request that finds no room within 5 seconds is
+answered 503 with `Retry-After: 1`.
 The routing files are not a collection; `/v1/datasets` lists them after the
 collections, as `jp-drive` and `jp-walk` (`endpoint: "/v1/jp-route"`).
 
@@ -1019,13 +1020,13 @@ package's `message`, and `leg`, the leg (from `points[leg]` to
 
 | `reason` | |
 |---|---|
-| `too-far` | A walk's two points are over 20 km apart in a straight line: walks that long are not offered, and the search read nothing |
+| `too-far` | A walk's two points are over 40 km apart in a straight line: walks that long are not offered, and the search read nothing |
 | `no-road-near` | No road a car may start at (or path, for a walk) near a point, as at sea or on an island the network does not reach |
 | `not-connected` | The roads do not join the points, as 広島駅 to 高知駅 off motorways, where every road bridge to 四国 is one |
-| `gave-up` | The search read as many cells as it may (3,000 for a drive, 400 for a walk) |
+| `gave-up` | The search read as many cells as it may (3,000 for a drive; 400 for a walk, 1,200 for one with a leg over 20 km) |
 
 ```json
-{ "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 20 km in a straight line", "leg": 0,
+{ "found": false, "mode": "walk", "reason": "too-far", "message": "too far: over 40 km in a straight line", "leg": 0,
   "attribution": "© OpenStreetMap contributors", "license": "ODbL-1.0",
   "dataset": { "name": "routing/jp-walk-latest.json", "version": "2026-12-07" }, "cost": { "range_reads": 0, "bytes": 0, "rounds": 0 } }
 ```
@@ -1098,6 +1099,12 @@ are kept in):
 | 高崎 → 宇都宮 → 水戸 → 東京 → 小田原, 4 legs | 28 | 20.6 MB | not measured | 1.9 s | 39 MB |
 | 新宿駅 → 渋谷駅, walk, 4 km | 5 | 0.7 MB | 15 | 30 to 40 ms | about 1.5 MB |
 | 池袋駅 → 品川駅, walk, 13 km | 29 | 1.6 MB | 37 | 0.17 to 0.18 s | 5 to 6 MB |
+
+Over Japan's walk file, in Node, 東京駅 → 橋本駅 (39 km in a straight line,
+44 km on foot) takes 343 rounds, 8.8 MB and 0.6 s of CPU, and 東京駅 →
+木更津駅, which the bay keeps out of reach, gives up at 1,200 cells after
+518 rounds, 12 MB and 0.8 s, holding up to 60 MB: an isolate runs one walk
+with a leg over 20 km at a time.
 
 Each chunk is a lookup in the data center's cache; the ones not there are
 read from R2 in runs, a GET each, and cached for every later request

@@ -115,8 +115,8 @@ describe("GET /v1/jp-route", () => {
   });
 
   it("says why there is no route, with the credit still", async () => {
-    // Over 20 km in a straight line: refused before anything is read.
-    const far: Answer = await (await call(`mode=walk&points=${points(path(0, 0), [139.95, 35.66])}`)).json();
+    // Over 40 km in a straight line: refused before anything is read.
+    const far: Answer = await (await call(`mode=walk&points=${points(path(0, 0), [140.2, 35.66])}`)).json();
     expect(far).toMatchObject({ found: false, mode: "walk", reason: "too-far", leg: 0, license: "ODbL-1.0" });
     expect(far.attribution).toContain("OpenStreetMap");
     expect(far.cost.rounds).toBe(0);
@@ -274,7 +274,7 @@ describe("GET /v1/jp-route", () => {
     expect(body).toMatchObject({ found: true, seconds: 333 });
   });
 
-  it("lets one drive or three walks search at once in an isolate, and turns the rest away in time", async () => {
+  it("lets one drive, one long walk or three walks search at once in an isolate, and turns the rest away in time", async () => {
     expect(ADMIT_ROOM).toBe(3);
     const drive = (await admit("drive", 0))!;
     expect(drive).not.toBeNull();
@@ -291,6 +291,14 @@ describe("GET /v1/jp-route", () => {
     const again = await admit("drive", 0);
     expect(again).not.toBeNull();
     again!();
+    // A walk with a leg over 20 km takes the room of a drive, both ways.
+    const long = (await admit("long-walk", 0))!;
+    expect(long).not.toBeNull();
+    expect(await admit("walk", 0)).toBeNull();
+    long();
+    const short = (await admit("walk", 0))!;
+    expect(await admit("long-walk", 0)).toBeNull();
+    short();
     // First come, first served: a walk does not go past a drive waiting for room.
     const walk = (await admit("walk", 0))!;
     const drive2 = admit("drive", 1000);
@@ -310,7 +318,14 @@ describe("GET /v1/jp-route", () => {
     holding();
     expect(busy.status).toBe(503);
     expect(busy.headers.get("Retry-After")).toBe("1");
-  }, 10000);
+    // With two walks held, a short walk is let through and a 23 km one is not.
+    const two = [(await admit("walk", 0))!, (await admit("walk", 0))!];
+    const near = await call(`mode=walk&points=${points(path(2, 2), path(3, 3))}`, env, true);
+    const far = await call(`mode=walk&points=${points(path(2, 2), [139.95, 35.66])}`, env, true);
+    two.forEach((w) => w());
+    expect(near.status).toBe(200);
+    expect(far.status).toBe(503);
+  }, 20000);
 
   it("answers 503 when the route Worker is not bound, or fails", async () => {
     const q = `mode=drive&points=${points(street(16, 0), street(16, 33))}`;

@@ -5,7 +5,7 @@
 
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DriveCH, DriveGraph, directionOf, driveOver, instructions, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
+import { DriveCH, DriveGraph, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle } from "@reearth/whereabouts/route";
 import { Groups, Heap, KeyMap, SlotHeap, packed } from "../packages/whereabouts/src/route/shared.ts";
 import { States } from "../packages/whereabouts/src/route/states.ts";
 import type { LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
@@ -246,18 +246,24 @@ describe("walk", () => {
     expect(r.metres).toBe(r.legs[0].metres + r.legs[1].metres);
   });
 
-  it("refuses walks over 20 km before reading anything", async () => {
+  it("refuses walks over 40 km before reading anything", async () => {
     const file = source(env.FIXTURE_WALK);
     const lines = source(env.FIXTURE_WALK_LINES);
     const w = await openWalk(file, { lines });
     const opened = file.reads;
-    const r = await w.route([path(2, 2), path(3, 3), [139.95, 35.66]]);
+    const r = await w.route([path(2, 2), path(3, 3), [140.2, 35.66]]);
     expect(r).toMatchObject({ found: false, reason: "too-far", leg: 1, stats: { rounds: 0, requests: 0, bytes: 0 } });
     expect(file.reads).toBe(opened);
     expect(lines.reads).toBe(0);
-    // A lower maxKm refuses shorter walks; a higher one is taken as 20.
+    // A lower maxKm refuses shorter walks; a higher one is taken as 40.
     expect(await w.route([path(2, 2), path(40, 40)], { maxKm: 1 })).toMatchObject({ found: false, reason: "too-far" });
-    expect(await w.route([path(2, 2), [139.95, 35.66]], { maxKm: 50 })).toMatchObject({ found: false, reason: "too-far" });
+    expect(await w.route([path(2, 2), [140.2, 35.66]], { maxKm: 50 })).toMatchObject({ found: false, reason: "too-far" });
+    // 23 km is searched: there is no path there.
+    expect(await w.route([path(2, 2), [139.95, 35.66]])).toMatchObject({ found: false, reason: "no-road-near" });
+    // A walk with a leg over 20 km is long (it may read more cells).
+    expect(longWalk([path(2, 2), path(40, 40), [139.95, 35.66]])).toBe(true);
+    expect(longWalk([path(2, 2), path(40, 40)])).toBe(false);
+    expect(longWalk([path(2, 2), [139.95, 35.66], [140.4, 35.66]])).toBe(false);
   });
 
   it("reads nothing of the line file without detail, and refuses one built with another walk file", async () => {

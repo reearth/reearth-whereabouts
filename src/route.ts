@@ -21,7 +21,7 @@
 // carries (a route is a Produced Work of an ODbL database); and the headers.
 
 import type { MokujiIndex } from "mokuji";
-import { DriveCH, driveOver, walkOver } from "@reearth/whereabouts/route";
+import { DriveCH, driveOver, longWalk, walkOver } from "@reearth/whereabouts/route";
 import type { CHCore, Drive, LonLat, NoRoute, Phases, Route, Walk } from "@reearth/whereabouts/route";
 import type { ListedFile } from "@reearth/whereabouts/complete";
 import type { Refused } from "@reearth/whereabouts/jp";
@@ -35,9 +35,11 @@ import type { Json } from "./http.ts";
  * manifests of the routing files. */
 export type RouteEnv = BucketEnv & { ROUTE_DRIVE_MANIFEST?: string; ROUTE_WALK_MANIFEST?: string };
 
-/** Waits for room to search a route of this mode, and gives what to call
+/** Waits for room to search a route of this load, and gives what to call
  * when it is done; null when there was none in time (route-worker.ts). */
-export type Admit = (mode: Mode) => Promise<(() => void) | null>;
+export type Admit = (load: Load) => Promise<(() => void) | null>;
+/** What a search holds, for admit: a walk with a leg over 20 km is a long walk. */
+export type Load = Mode | "long-walk";
 
 /** How a route is travelled; it reads the routing files of kind jp-<mode>. */
 export type Mode = "drive" | "walk";
@@ -249,7 +251,7 @@ export async function findRoute(url: URL, env: RouteEnv, json: Json, admit: Admi
   t = lap(phases, "request", t);
   const { manifest, etag } = await loadManifest(env, key, routingManifest(input.mode));
   t = lap(phases, "manifest", t);
-  const release = await admit(input.mode);
+  const release = await admit(input.mode === "walk" && longWalk(input.points) ? "long-walk" : input.mode);
   t = lap(phases, "admit", t);
   if (!release) return json({ error: "too many routes are being searched here; try again" }, 503, { "Retry-After": "1" });
   let found: Route | NoRoute;

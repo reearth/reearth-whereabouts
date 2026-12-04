@@ -4,8 +4,8 @@
 // binding. A search holds tens of MB while it runs (docs/api.md, "What a
 // route costs"), and an isolate that goes over its 128 MB is killed with
 // every request in it: here, that is only route requests, never the
-// completions and lookups the Worker answers. An isolate runs one drive or
-// up to three walks at once (admit.ts).
+// completions and lookups the Worker answers. An isolate runs one drive,
+// one long walk or up to three walks at once (admit.ts).
 //
 // It reads the routing files as the Worker reads every file, with the same
 // code: the chunk cache of read.ts and the manifests of dataset.ts. The

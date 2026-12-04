@@ -87,12 +87,12 @@ await walk.route([[139.765, 35.6812], [139.7967, 35.7148]], { wheelchair: true }
 ```
 
 - `openWalk(source, { lines, ...mokuji's OpenOptions })`, as `openDrive`.
-- `walk.route(points, { wheelchair = false, detail = true, maxKm = 20 })`:
+- `walk.route(points, { wheelchair = false, detail = true, maxKm = 40 })`:
   the shortest walk through two points or more. Steps count half their
   length again; `wheelchair` keeps off steps without a ramp and ways tagged
   `wheelchair=no`. A leg whose two points are more than `maxKm` apart in a
   straight line is refused before anything is read (`reason: "too-far"`):
-  walks over 20 km are not offered, and a larger `maxKm` is taken as 20.
+  walks over 40 km are not offered, and a larger `maxKm` is taken as 40.
   `wheelchair` is only as good as OSM's `wheelchair` tags, which are often
   missing.
 
@@ -107,7 +107,8 @@ line, and `instructions` a `waypoint` where each point on the way is
 reached. Each leg starts afresh, so a car may turn round at a point on the
 way: TOWARD-RELEASE left that open, and this is the simplest answer. Legs
 share their reader, and with it the cells a search may read before it gives
-up.
+up: 3,000 for a drive, 400 for a walk, and 1,200 for a walk with a leg over
+20 km (`longWalk`).
 
 ### What a route gives
 

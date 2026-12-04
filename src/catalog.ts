@@ -323,8 +323,8 @@ export const ROUTINGS: RoutingDef[] = [
   },
   {
     id: "jp-walk", mode: "walk", env: "ROUTE_WALK_MANIFEST",
-    about: "Walking routes in Japan: the shortest, by footways, paths and streets, up to 20 km",
-    about_ja: "日本の徒歩の経路：歩道・小道・街路で最短距離（20 km まで）",
+    about: "Walking routes in Japan: the shortest, by footways, paths and streets, up to 40 km",
+    about_ja: "日本の徒歩の経路：歩道・小道・街路で最短距離（40 km まで）",
     sources: ["osm-japan"],
     updates: "weekly, from OSM's extract of Japan", updates_ja: "毎週、OSM の日本の抽出から",
     query: { method: "route", also: "searched by @reearth/whereabouts/route (walkOver over the graph and its lines), as /v1/jp-route?mode=walk" },

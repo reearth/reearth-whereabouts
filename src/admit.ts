@@ -1,7 +1,8 @@
 // How many route searches an isolate of the route Worker runs at once
 // (route-worker.ts). A search holds tens of MB while it runs (docs/api.md,
 // "What a route costs"), and an isolate has 128 MB: searches are let
-// through by what they hold, one drive at a time or up to three walks.
+// through by what they hold, one drive or one long walk at a time, or up
+// to three walks.
 //
 // Others wait in line, first come first served, so that walks coming and
 // going do not keep a drive waiting for ever; one still waiting after
@@ -14,15 +15,17 @@
 // itself after HOLD_MS, longer than a search may run, and a place in line
 // after its wait.
 
-import type { Mode } from "./route.ts";
+import type { Load } from "./route.ts";
 
 /** What an isolate may hold at once, in walks. A drive held 15 to 34 MB
  * across 関東 and a walk up to 6 MB, measured in Node, which lays out
  * memory unlike workerd; and both hold more for a moment as they parse what
- * they read. Room for one drive at a time is kept on purpose, until the
- * route Worker's memory is seen in production. */
+ * they read. A long walk (a leg over 20 km, up to 40) may read three times
+ * the cells and held up to 60 MB, so it takes the room of a drive. Room for
+ * one drive at a time is kept on purpose, until the route Worker's memory
+ * is seen in production. */
 export const ADMIT_ROOM = 3;
-export const ADMIT_COST: Record<Mode, number> = { drive: 3, walk: 1 };
+export const ADMIT_COST: Record<Load, number> = { drive: 3, "long-walk": 3, walk: 1 };
 export const ADMIT_WAIT_MS = 5000;
 /** How long a hold lasts at most: past the 30 s of CPU a request has, and
  * a search's reads. */
@@ -47,10 +50,10 @@ function held(): number {
   return n;
 }
 
-/** Room for a search of `mode` in this isolate, waited for in line up to
+/** Room for a search of `load` in this isolate, waited for in line up to
  * `wait` ms and held up to `hold` ms: what to call when it is done, or null. */
-export async function admit(mode: Mode, wait = ADMIT_WAIT_MS, hold = HOLD_MS): Promise<(() => void) | null> {
-  const cost = ADMIT_COST[mode];
+export async function admit(load: Load, wait = ADMIT_WAIT_MS, hold = HOLD_MS): Promise<(() => void) | null> {
+  const cost = ADMIT_COST[load];
   const ticket: Hold = { cost, until: Date.now() + wait };
   line.push(ticket);
   for (;;) {
