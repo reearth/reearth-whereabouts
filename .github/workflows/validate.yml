@@ -14,7 +14,7 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v5.6.0
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
       # Schemas, LICENSE.pdf, samples, and the license family of every index.
