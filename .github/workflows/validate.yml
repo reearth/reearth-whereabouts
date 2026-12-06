@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v5.6.0
         with:
-          python-version: "3.12"
+          python-version: "3.15.2"
       # Schemas, LICENSE.pdf, samples, and the license family of every index.
       - run: python3 scripts/validate.py
       # Upstream can be down for reasons that are not this pull request's, so
