@@ -736,7 +736,7 @@ curl -G https://whereabouts.reearth.land/v1/jp-address \
     { "address": "東京都千代田区丸の内1丁目", "lat": 35.68156, "lon": 139.767201,
       "position_from": "self", "level": "town", "municipality_code": "13101",
       "area_codes": ["13101001001"], "bbox": [139.76025, 35.67722, 139.77065, 35.68572],
-      "population": 10, "households": 10, "match": "within" }
+      "population": 10, "households": 10, "lg_code": "131016", "machiaza_id": "…", "match": "within" }
   ],
   "attribution": ["「アドレス・ベース・レジストリ」（デジタル庁）（https://www.digital.go.jp/policies/base_registry_address）を加工してRe:Earth Whereaboutsが作成, 公共データ利用規約（第1.0版）; 「令和2年国勢調査 小地域（町丁・字等）境界データ」（政府統計の総合窓口(e-Stat)、https://www.e-stat.go.jp/）を加工してRe:Earth Whereaboutsが作成, 政府標準利用規約（第2.0版）"],
   "license": ["LicenseRef-JP-PDL-1.0 AND LicenseRef-JP-GSToU-2.0"],
@@ -832,6 +832,15 @@ for:
   and so does each 小字 linked to one it shares. They rank towns against
   each other, and are not a town's own count. `null` with no area.
 
+- `lg_code` and `machiaza_id` are the registry's own key of the town: the
+  town master's 全国地方公共団体コード (six digits) and 町字ID (seven,
+  written `…` in the example above). They join a result to the registry's
+  other tables, or to records already keyed by them, without matching names
+  again. Where the registry spells two rows alike, the key is the row's
+  whose point the result has. A municipality's own record has its `lg_code`
+  and `machiaza_id: null`; both are `null` from a build before the payload
+  had them.
+
 With `order=households`, every address `q` begins is read, up to 20,000,
 and the `limit` with the most households are given, ties in dictionary
 order: the towns of a municipality, largest first. The municipality's own
@@ -840,11 +849,13 @@ is 2 range reads, as in dictionary order; `福井県福井市`, whose 15,400
 towns are most of them 小字, 17 range reads and 63 KB. A fuzzy result's
 areas are read from the exact file, one range read more.
 
-The payload is `lon,lat|level|municipality_code|area_codes|bbox|population,households`
+The payload is `lon,lat|level|municipality_code|area_codes|bbox|population,households|lg_code,machiaza_id`
 (`town-payload` in the file's metadata), written by
 `sources/jp-estat-boundaries/towns.py` from the links `link.py` makes,
 which `pipeline/jp.py address` makes again from every registry it builds
-from. A build before it has the point alone (`lon,lat`, as `ints:6`), and
+from, and the keys `corpus.py town --ids` writes. A build before the last
+part has the six before it, and its results `lg_code` and `machiaza_id`
+`null`. A build before the census areas has the point alone (`lon,lat`, as `ints:6`), and
 its results have none of these fields; `@reearth/whereabouts` reads both.
 
 ## `GET /v1/jp-reverse?lat=&lon=&geometry=`

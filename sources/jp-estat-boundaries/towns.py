@@ -9,12 +9,12 @@ with the polygon), their extent, and their population and households, by
 which a municipality's towns can be listed largest first.
 
     python3 towns.py --town town.tsv --links links.tsv --areas areas.tsv \\
-        --municipalities municipalities.tsv --out town-areas.tsv
+        --municipalities municipalities.tsv --ids town-ids.tsv --out town-areas.tsv
 
 Each line of `--town` is `address<TAB>lon,lat<TAB>pos_level`; the payload
 becomes, `|` between its parts:
 
-    lon,lat|level|municipality code|area codes|west,south,east,north|population,households
+    lon,lat|level|municipality code|area codes|west,south,east,north|population,households|lg_code,machiaza_id
 
 - level is `m` for a municipality's own record and `t` for a town;
 - the municipality code is the five digits of the municipality the address
@@ -28,6 +28,11 @@ becomes, `|` between its parts:
   counted whole: a 大字 linked to the areas of its 小字 counts them all, and
   so does each 小字 linked to an area it shares. They rank towns against
   each other; they are not the town's own count. Empty with no area.
+- lg_code and machiaza_id are the registry's own key of the town (the
+  town master's 全国地方公共団体コード, six digits, and 町字ID, seven), from
+  `--ids` (corpus.py town --ids), for joining a result to the registry's
+  other tables or to records keyed by it. A municipality's own record has
+  its lg_code and no machiaza_id. Without `--ids` the part is left out.
 
 A town linked by its 大字 (link.py `oaza`) has the 大字's areas, which are
 larger than it is.
@@ -48,8 +53,16 @@ def main():
     parser.add_argument("--links", required=True, help="link.py's links.tsv")
     parser.add_argument("--areas", required=True, help="link.py --areas")
     parser.add_argument("--municipalities", required=True, help="municipalities.py --table")
+    parser.add_argument("--ids", help="corpus.py town --ids: address, lg_code, machiaza_id")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
+
+    ids = None
+    if args.ids:
+        ids = {}
+        for line in open(args.ids, encoding="utf-8"):
+            address, lg_code, machiaza_id = line.rstrip("\n").split("\t")
+            ids[address] = f"{lg_code},{machiaza_id}"
 
     areas_of = collections.defaultdict(list)  # normalized town key -> KEY_CODEs
     for line in open(args.links, encoding="utf-8"):
@@ -91,6 +104,10 @@ def main():
                     unlinked += 1
                     box = counts = ""
                 payload = [point, "t", code, " ".join(codes), box, counts]
+            if ids is not None:
+                # Every address of the corpus has a row: one missing is another
+                # corpus's ids, and the build stops rather than leave it empty.
+                payload.append(ids[cols[0]])
             out.write("\t".join([cols[0], "|".join(payload), *cols[2:]]) + "\n")
     print(f"{linked:,} towns with census areas, {unlinked:,} without", file=sys.stderr)
 

@@ -3,7 +3,9 @@
 (pipeline/jp.py builds the address files from it).
 
 Copied unchanged in what it does from mokuji's demo/addresses/abr.py at
-a0df2ff, so that the files this repository serves are built from here.
+a0df2ff, so that the files this repository serves are built from here, with
+`town --ids` added: each address's key in the registry, written beside the
+corpus, which stays the demo's.
 
 The registry is Japan's authoritative address dataset, published by the Digital
 Agency as CSV under CC BY 4.0.
@@ -142,6 +144,9 @@ def town(args):
 
     addresses = {}
     levels = {}
+    # Each address's registry key, (lg_code, machiaza_id): the row its point
+    # is from, so the two are one row's.
+    ids = {}
     total = duplicates = missing = 0
     placed = [0, 0, 0]
     for row in rows(args.fullset):
@@ -166,13 +171,15 @@ def town(args):
                 levels[term] is None or level < levels[term]
             ):
                 addresses[term], levels[term] = payload, level
+                ids[term] = (row["lg_code"], row["machiaza_id"])
             continue
         addresses[term], levels[term] = payload, level
+        ids[term] = (row["lg_code"], row["machiaza_id"])
 
     named = set()
     if args.municipalities:
         before = len(addresses)
-        named = municipalities(args, cities, addresses, levels)
+        named = municipalities(args, cities, addresses, levels, ids)
         print(
             f"{len(named):,} municipalities, {len(addresses) - before:,} of them added "
             "as addresses of their own",
@@ -202,6 +209,12 @@ def town(args):
         else None
     )
     write(addresses, args.out, args.echo_address, columns)
+    if args.ids:
+        # Beside the corpus rather than in it, so the corpus stays what
+        # mokuji's demo builds, byte for byte.
+        with open(args.ids, "w", encoding="utf-8") as handle:
+            for term in sorted(addresses):
+                handle.write("\t".join((term, *ids[term])) + "\n")
 
 
 def rsdt(args):
@@ -248,7 +261,7 @@ def rsdt(args):
     write(addresses, args.out, args.echo_address)
 
 
-def municipalities(args, cities, addresses, levels):
+def municipalities(args, cities, addresses, levels, ids):
     """Adds each municipality as an address of its own, at its own point.
 
     The town master names every 町字 and never a municipality by itself, so a
@@ -286,6 +299,7 @@ def municipalities(args, cities, addresses, levels):
         named.add(name)
         if name not in addresses:
             addresses[name], levels[name] = ",".join(cities[code]), CITY
+            ids[name] = (code, "")
     return named
 
 
@@ -345,6 +359,12 @@ def main():
     )
     t.set_defaults(run=town)
 
+    t.add_argument(
+        "--ids",
+        help="also write each address's registry key here, as "
+        "address<TAB>lg_code<TAB>machiaza_id: the row its point is from, and "
+        "a municipality's own record its lg_code alone",
+    )
     r = sub.add_parser("rsdt", parents=[common], help="one prefecture, residence level")
     r.add_argument("--rsdt", required=True)
     r.add_argument("--pos", required=True)

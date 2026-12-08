@@ -284,7 +284,7 @@ export const DATASETS: DatasetDef[] = [
     updates_ja: "毎週、アドレス・ベース・レジストリが変わったとき",
     query: {
       method: "prefix", fallback: "longest-prefix", then: "search the fuzzy file",
-      payload: "lon,lat|level|municipality_code|area_codes|west,south,east,north|population,households, or lon,lat alone in a build without the census areas",
+      payload: "lon,lat|level|municipality_code|area_codes|west,south,east,north|population,households|lg_code,machiaza_id, without the last part in a build before it, or lon,lat alone in a build without the census areas",
     },
   },
   {

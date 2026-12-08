@@ -136,7 +136,7 @@ def link(work):
 
 # What towns.py writes a town's payload as, which the reader takes the parts
 # of by name (packages/whereabouts/src/jp.ts).
-TOWN_PAYLOAD = "point|level|municipality_code|area_codes|bbox|population,households"
+TOWN_PAYLOAD = "point|level|municipality_code|area_codes|bbox|population,households|lg_code,machiaza_id"
 
 
 def address(work, out, binary, info):
@@ -150,11 +150,11 @@ def address(work, out, binary, info):
               "--municipalities"]
     script = ROOT / "sources/jp-abr/corpus.py"
     credit = ["--license", src["license"], "--attribution", src["attribution"]]
-    town_tsv, fuzzy_tsv, areas_tsv = w / "town.tsv", w / "fuzzy.tsv", w / "town-areas.tsv"
-    run([sys.executable, script, *common, "--pos-level", "--out", town_tsv])
+    town_tsv, fuzzy_tsv, areas_tsv, ids_tsv = w / "town.tsv", w / "fuzzy.tsv", w / "town-areas.tsv", w / "town-ids.tsv"
+    run([sys.executable, script, *common, "--pos-level", "--ids", ids_tsv, "--out", town_tsv])
     run([sys.executable, script, *common, "--municipality-prior", "10", "--echo-address", "--out", fuzzy_tsv])
     run([sys.executable, ESTAT / "towns.py", "--town", town_tsv, "--links", e / "links.tsv", "--areas", e / "areas.tsv",
-         "--municipalities", e / "municipalities.tsv", "--out", areas_tsv])
+         "--municipalities", e / "municipalities.tsv", "--ids", ids_tsv, "--out", areas_tsv])
     town, fuzzy = out / "town.mokuji", out / "fuzzy.mokuji"
     # The payload is text: the area codes it now carries are not the
     # fixed-point numbers ints:6 stores.

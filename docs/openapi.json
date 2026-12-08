@@ -1511,6 +1511,20 @@
                     "integer",
                     "null"
                   ]
+                },
+                "lg_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The registry's 全国地方公共団体コード of the town's row, six digits"
+                },
+                "machiaza_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The registry's 町字ID of the town, seven digits; null for a municipality's own record"
                 }
               }
             }

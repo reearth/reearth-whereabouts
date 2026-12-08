@@ -163,12 +163,16 @@ PY
 # the same with --municipality-prior 10 --echo-address), built with the
 # options it builds them with, each a manifest of its own
 # (JP_POSTAL_MANIFEST, JP_ADDRESS_MANIFEST), the fuzzy file listed in the
-# address manifest under jp_address_fuzzy.
+# address manifest under jp_address_fuzzy. Two lines of jp/address.tsv have
+# the payload's last part, the registry's key (towns.py --ids): 丸の内1丁目,
+# whose machiaza_id here is made up, not the registry's, and 利島村, a
+# municipality's own record. The rest are as a build before the part wrote
+# them, which the reader still reads.
 "$MOKUJI" build jp/postal.tsv jp/postal.mokuji --tokenizer space-split --no-doc-lengths \
   --docs-per-payload-block 16 --attribution "郵便番号データ（日本郵便株式会社）"
 "$MOKUJI" build jp/address.tsv jp/address.mokuji --tokenizer ja-address \
   --attribute pos_level --docs-per-payload-block 16 \
-  --meta "town-payload=point|level|municipality_code|area_codes|bbox|population,households" \
+  --meta "town-payload=point|level|municipality_code|area_codes|bbox|population,households|lg_code,machiaza_id" \
   --license CC-BY-4.0 --attribution "アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"
 "$MOKUJI" build jp/fuzzy.tsv jp/fuzzy.mokuji --tokenizer ja-address-bigram \
   --attribute municipality --docs-per-payload-block 16 \

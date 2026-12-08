@@ -1395,7 +1395,10 @@ describe("/v1/jp-address", () => {
       address: "東京都千代田区丸の内1丁目", lat: 35.68156, lon: 139.767201, position_from: "self", match: "prefix",
       level: "town", municipality_code: "13101", area_codes: ["13101001001"],
       bbox: [139.76025, 35.67722, 139.77065, 35.68572], population: 10, households: 10,
+      lg_code: "131016", machiaza_id: "0001001",
     });
+    // A line written before the payload had the registry's key.
+    expect(body.results[1]).toMatchObject({ address: "東京都千代田区丸の内2丁目", lg_code: null, machiaza_id: null });
     expect(body.attribution).toEqual(["アドレス・ベース・レジストリ（デジタル庁）, CC BY 4.0"]);
     expect(body.license).toEqual(["CC-BY-4.0"]);
     const again = await (await call("/v1/jp-address?q=" + encodeURIComponent("東京都千代田区大手町"))).json<Answer>();
@@ -1423,6 +1426,7 @@ describe("/v1/jp-address", () => {
       address: "東京都利島村", lat: 34.529354, lon: 139.282584, position_from: "municipality", match: "exact",
       level: "municipality", municipality_code: "13362", area_codes: [],
       bbox: [139.26722, 34.5109, 139.29295, 34.53401], population: 327, households: 193,
+      lg_code: "133621", machiaza_id: null,
     }]);
   });
 

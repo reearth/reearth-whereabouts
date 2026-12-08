@@ -40,8 +40,10 @@ weekly update on GitHub's runners), `JP_RELAY` and `JP_RELAY_TOKEN` send
 them through the relay in Tokyo (`pipeline/relay.py`, docs/operations.md).
 `pipeline/jp.py` runs `corpus.py` twice and builds:
 
-- `town.mokuji`: `corpus.py town --municipalities --pos-level`,
-  `--tokenizer ja-address --payload ints:6 --attribute pos_level`;
+- `town.mokuji`: `corpus.py town --municipalities --pos-level --ids`,
+  `--tokenizer ja-address --attribute pos_level`, each town's payload its
+  point, its census areas (`sources/jp-estat-boundaries/towns.py`) and its
+  key in the registry, `lg_code,machiaza_id`;
 - `fuzzy.mokuji`: `corpus.py town --municipalities --municipality-prior 10
   --echo-address`, `--tokenizer ja-address-bigram --attribute municipality`,
   listed in the manifest under `jp_address_fuzzy`.
@@ -57,3 +59,9 @@ municipality is an address of its own too, so that 和光市 answers
 埼玉県和光市. `corpus.py` is mokuji's demo/addresses/abr.py at a0df2ff
 unchanged in what it does; from the registry of 2026-11-15 both corpora are
 byte for byte the ones `jp-address-v2` was built from.
+
+`--ids` writes each address's key in the registry beside the corpus,
+`address<TAB>lg_code<TAB>machiaza_id`, and leaves the corpus as it is. The
+registry spells some rows alike (alias rows); such an address has the key
+of the row its point is from. A municipality's own record has its
+`lg_code` alone.

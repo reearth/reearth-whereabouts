@@ -62,6 +62,13 @@ export interface TownAreas {
    * counted whole, for ranking towns against each other (towns.py). */
   population: number | null;
   households: number | null;
+  /** The registry's own key of the town: the town master's
+   * 全国地方公共団体コード (six digits) and 町字ID (seven), for joining a
+   * result to the registry's other tables or to records keyed by it. A
+   * municipality's own record has its lg_code and no machiaza_id. Both
+   * `null` from a file built before the payload had them. */
+  lg_code: string | null;
+  machiaza_id: string | null;
 }
 
 /** One of address()'s results: a town or municipality and its point. A
@@ -305,9 +312,11 @@ function townPayload(index: MokujiIndex): boolean {
 }
 
 /** The parts of a town's payload after its point (towns.py): level,
- * municipality code, area codes, extent, and population and households. */
-function townAreas([level, code, codes, box, counts]: string[]): TownAreas {
+ * municipality code, area codes, extent, population and households, and
+ * the registry's key, which a build before it leaves out. */
+function townAreas([level, code, codes, box, counts, key]: string[]): TownAreas {
   const [population, households] = counts ? counts.split(",").map(Number) : [null, null];
+  const [lgCode, machiazaId] = key ? key.split(",") : [];
   return {
     level: level === "m" ? "municipality" : "town",
     municipality_code: code || null,
@@ -315,6 +324,8 @@ function townAreas([level, code, codes, box, counts]: string[]): TownAreas {
     bbox: box ? (box.split(",").map(Number) as Bbox) : null,
     population,
     households,
+    lg_code: lgCode || null,
+    machiaza_id: machiazaId || null,
   };
 }
 

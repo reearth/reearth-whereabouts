@@ -30,6 +30,8 @@ CHECKS = {
         # A town with its census area, and a municipality with its code.
         ("town.mokuji", ["prefix", "東京都渋谷区宇田川町"], "|t|13113|131130180|"),
         ("town.mokuji", ["prefix", "東京都渋谷区"], "|m|13113||"),
+        # The registry's key, last in the payload: a municipality's lg_code.
+        ("town.mokuji", ["prefix", "東京都渋谷区"], "|131130,"),
         ("fuzzy.mokuji", ["search", "千代田区丸の内", "--any", "--boost", "municipality"], "東京都千代田区丸の内"),
         ("fuzzy.mokuji", ["search", "和光市", "--any", "--boost", "municipality"], "埼玉県和光市|"),
     ],
