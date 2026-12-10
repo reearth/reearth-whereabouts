@@ -1,13 +1,13 @@
 {
   "mokuji": {
     "repo": "https://github.com/reearth/mokuji",
-    "version": "0.4.0",
-    "commit": "b2101bee983f41f4b9c4331aa5f54c64636036e0",
+    "version": "0.5.0",
+    "commit": "192e4f9ced527b545092ac88007b0ebdc9bb74be",
     "release": {
-      "darwin_amd64": "333627cea9bdfe32d8f891416f8b233c5bd395b40db2ad1e59a488594da93a4f",
-      "darwin_arm64": "cbd8363529ecc5ad7feda3c97936fc4210aca5ef3018cd2d57dc2fd2291c61fc",
-      "linux_amd64": "828e8c919a926c4c79c89ce919aeba0bc720c8d68686342d4e3fb33b5d80f2e2",
-      "linux_arm64": "eaa63dfafedadd3806411179a30b492aa20f2794a749c1d211954de669b2d5c4"
+      "darwin_amd64": "0dc511ff2d5c10cd0631659d6a184e1f7c86be21e9f3cbdfedbdf29b5ee60e3a",
+      "darwin_arm64": "146ed30ee28250cfdd3490febc28d7a498d9cf5d6c13d2a93a7c9316897023da",
+      "linux_amd64": "bf66e1eebd96d840e49e68eecf79e639744c696824173a1e2eeb021256cc94c7",
+      "linux_arm64": "1749be0e6de04f1e8e87a5551d120f024c7f9d5937d9d0c5d36861113bad8e0c"
     }
   }
 }
