@@ -15,7 +15,7 @@
 // cache.
 
 import { MokujiCollection, MokujiIndex } from "mokuji";
-import type { Manifest, OpenOptions } from "mokuji";
+import type { OpenOptions } from "mokuji";
 import { current, forgetHeads, head, keep, readRange, remember } from "./read.ts";
 import type { BucketEnv, FileMeta, Remembered } from "./read.ts";
 import { segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
@@ -323,7 +323,7 @@ export async function manifestDataset(env: Env, key: string, countries: string[]
       // Shards are ranked against each other; a base and its deltas keep
       // collection order (MANIFEST.md §3.3).
       sharded: segments.some((s) => s.region),
-      collection: new MokujiCollection({ ...manifest, segments }, opened),
+      collection: MokujiCollection.of(opened, { ...manifest, segments }),
     };
     current().stats.open += Date.now() - t0;
     return dataset;
@@ -418,8 +418,6 @@ function nearFiles(
 export async function fileDataset(env: Env, key: string): Promise<ServedDataset | null> {
   const found = await openIndex(env, key);
   if (!found) return null;
-  // A collection reads no more of its manifest than its segments' deletes.
-  const manifest = { segments: [{ path: key }] } as Manifest;
   return {
     name: `file:${key}`,
     version: found.meta.etag,
@@ -428,7 +426,7 @@ export async function fileDataset(env: Env, key: string): Promise<ServedDataset 
     metas: [found.meta],
     sharded: false,
     segmentFor: new Map(),
-    collection: new MokujiCollection(manifest, [found.index]),
+    collection: MokujiCollection.of([found.index]),
   };
 }
 

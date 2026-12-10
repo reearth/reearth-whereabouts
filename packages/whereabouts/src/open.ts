@@ -216,7 +216,7 @@ export async function openManifest(manifest: WhereaboutsManifest, open: (path: s
     fuzzy: fuzzy ? () => file(fuzzy.path) : null,
     municipalities: municipalities ? () => file(municipalities.path) : null,
     segmentFor: segmentsByCountry(manifest.segments),
-    collection: new MokujiCollection(manifest, segments),
+    collection: MokujiCollection.of(segments, manifest),
   };
 }
 

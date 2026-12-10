@@ -111,7 +111,7 @@ export async function load(manifestPath: string, opener: Opener = openFile): Pro
     nearListed: nearListed ?? null,
     stationsSource: typeof manifest.pois_stations === "string" ? manifest.pois_stations : null,
     segmentFor: segmentsByCountry(manifest.segments),
-    collection: new MokujiCollection(manifest, segments),
+    collection: MokujiCollection.of(segments, manifest),
   };
 }
 

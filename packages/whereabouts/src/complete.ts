@@ -35,7 +35,7 @@
 // payload read after.
 
 import { MokujiCollection } from "mokuji";
-import type { Hit, Manifest, MokujiIndex } from "mokuji";
+import type { Hit, MokujiIndex } from "mokuji";
 import { attrsOf } from "./attrs.ts";
 import { cellsAround, metres } from "./geohash.ts";
 
@@ -467,10 +467,7 @@ async function codePlace(codes: Record<string, CodeFile> | null | undefined, q: 
 /** A file the manifest lists apart from its segments (the planet, a country
  * file), opened as `index`, as a collection of one. */
 export function soloFrom(entry: { path: string }, index: MokujiIndex): SoloFile {
-  // Not a whole manifest: MokujiCollection's constructor reads only its
-  // segments' deletes, and a file of its own has none.
-  const manifest = { segments: [{ path: entry.path }] } as Manifest;
-  return { path: entry.path, collection: new MokujiCollection(manifest, [index]) };
+  return { path: entry.path, collection: MokujiCollection.of([index]) };
 }
 
 /** Which segment each country's places are reported from, by the segments'
