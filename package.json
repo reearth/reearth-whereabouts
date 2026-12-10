@@ -29,6 +29,6 @@
   "packageManager": "pnpm@10.5.0",
   "dependencies": {
     "@reearth/whereabouts": "workspace:*",
-    "mokuji": "link:../mokuji/js"
+    "mokuji": "0.6.0"
   }
 }
