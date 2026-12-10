@@ -46,13 +46,13 @@
 // document of its other vertex, so a search follows it without the
 // dictionary. Payload, JSON:
 //   k  the vertices' keys
-//   p  [lon * 1e6, lat * 1e6, flags] (bit 2 a dead end, as in drive.mokuji;
-//      bit 4 core; flags >> 3, the vertex's unpack document less w)
+//   p  [lon * 1e6, lat * 1e6, the vertex's unpack document less w, flags]
+//      (flags: bit 2 a dead end, as in drive.mokuji; bit 4 core)
 //   w  the document's first unpack document
 //   u  the vertices' keys at the drive file's other levels, as [index into k, key]
 //   e  the edges each owns: [vertex, kind, other key, tenths of a second,
-//      first segment, last segment, key after the start, key before the
-//      end, id, other's document]
+//      id, other's document, first segment, last segment, key after the
+//      start, key before the end]
 //      kind 0: up, from the vertex to a higher one; 1: down, from a higher
 //      one (other) to the vertex; 2: between two core vertices, from the
 //      vertex. An original edge has its segment as first and last.
@@ -68,8 +68,8 @@
 //      unpack document] (the children are owned by its middle vertex)
 //   c  the original edges weighed: [id, tenths of a second driven], so that
 //      a drive says the time driven, not its weight (none if none is)
-//   o  the original edges: [id, decimetres, level, the start's key at that
-//      level, the end's, the end's lon * 1e6, lat * 1e6, segment, the
+//   o  the original edges: [id, level, the start's key at that level, the
+//      end's, the end's lon * 1e6, lat * 1e6, decimetres, segment, the
 //      piece's owner's place in the drive file's run of all its cells'
 //      vertices, which says its document in the line file (drive-lines.mokuji,
 //      bound to the same drive.mokuji) and its place there] (the start's
@@ -401,8 +401,15 @@ const lonlat = new Map<number, [number, number]>();
 await eachLine("nodes.tsv", ([i, x, y]) => {
   if (index.has(+i)) lonlat.set(+i, [+x, +y]);
 });
-const termOf = (v: number) => (top[v] ? "top" : `c${geohash(lonlat.get(ids[v])![1], lonlat.get(ids[v])![0], PRECISION)}`);
-const terms = [...new Set(Array.from({ length: n }, (_, v) => termOf(v)))].sort();
+// A vertex's cell is that of its point as `p` writes it, rounded to 1e-6°,
+// so that a reader that computes it from `p` finds the same (graph-ch).
+const termOf = (v: number) => {
+  if (top[v]) return "top";
+  const [x, y] = lonlat.get(ids[v])!.map((c) => Math.round(c * 1e6) / 1e6);
+  return `c${geohash(y, x, PRECISION)}`;
+};
+// "top" even with no core, so that the core is always the last termed document.
+const terms = [...new Set([...Array.from({ length: n }, (_, v) => termOf(v)), "top"])].sort();
 const docIndex = new Map(terms.map((t, i) => [t, i]));
 const TOPDOC = docIndex.get("top")!;
 const vdoc = Int32Array.from({ length: n }, (_, v) => docIndex.get(termOf(v))!);
@@ -417,7 +424,7 @@ for (const v of byRank) {
   d.local.set(v, i);
   d.owners.push(v);
   d.k.push(keyOf(v));
-  d.p.push(...point(v), (manyOn[ids[v]] ? 0 : 2) | (core[v] ? 4 : 0));
+  d.p.push(...point(v), 0, (manyOn[ids[v]] ? 0 : 2) | (core[v] ? 4 : 0));
   // Its keys at the other levels, so that a search can leave the hierarchy
   // for the drive file's cells without reading the drive file's cell of it.
   for (const k of keysOf.get(ids[v])!) if (k >= 0 && k !== keyOf(v)) d.u.push(i, k);
@@ -430,7 +437,7 @@ for (let e = 0; e < E.from.length; e++) {
   kinds[kind]++;
   const d = docs[docOfV(owner)];
   const L = E.level[e];
-  d.e.push(d.local.get(owner)!, kind, keyOf(other), E.cost[e], E.first[e], E.last[e], keyOf(E.fnext[e]), keyOf(E.lprev[e]), e, docOfV(other));
+  d.e.push(d.local.get(owner)!, kind, keyOf(other), E.cost[e], e, docOfV(other), E.first[e], E.last[e], keyOf(E.fnext[e]), keyOf(E.lprev[e]));
   // What unpacking needs, in the owner's unpack document: a shortcut's
   // children (owned by its middle vertex, so in the middle's document); an
   // original's level, its ends' keys at that level and their points.
@@ -438,7 +445,7 @@ for (let e = 0; e < E.from.length; e++) {
   const u = unpackOf.get(owner)!;
   if (L < 0) u.s.push([e, E.c1[e], E.c2[e], E.mid[e]]);
   else {
-    u.o.push([e, E.dm[e], L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), E.first[e], geoPos(keyAt(L, ids[a]), keyAt(L, ids[b]))]);
+    u.o.push([e, L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), E.dm[e], E.first[e], geoPos(keyAt(L, ids[a]), keyAt(L, ids[b]))]);
     if (driven.has(e)) u.c.push(e, driven.get(e)!);
   }
 }
@@ -465,7 +472,7 @@ for (const d of docs) {
     if (count >= UNPACK_RECORDS) { unpackGroups.push(group); group = []; count = 0; }
   }
   if (group.length) unpackGroups.push(group);
-  for (const v of d.owners) if (unpackDocOf[v] >= 0) d.p[d.local.get(v)! * 3 + 2] |= (unpackDocOf[v] - d.w) << 3;
+  for (const v of d.owners) if (unpackDocOf[v] >= 0) d.p[d.local.get(v)! * 4 + 2] = unpackDocOf[v] - d.w;
 }
 for (const row of read("turns.tsv")) {
   const [v, a, b] = row.split("\t").map(Number);
@@ -504,14 +511,18 @@ for (const group of unpackGroups) {
 }
 terms.forEach((t, i) => builder.addPosting(t, i));
 // The file names drive.mokuji's keys, so it is bound to that drive.mokuji
-// (mokuji's SPEC §6.1, read at the start): ch.js refuses to read the two
-// together otherwise.
+// (mokuji's SPEC §6.1, read at the start): the package refuses to read the
+// two together otherwise.
 const driveHash = createHash("sha256").update(readFileSync(drivePath)).digest("hex");
 const meta = encodeMetadata({
   sources: [{ contentHash: "sha2-256:" + driveHash, uri: "drive.mokuji", bound: { digest: drive.digest, length: statSync(drivePath).size } }],
   generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/ch.ts" },
   tokenizerId: "identity",
-  attrs: { "drive-ch": 4, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID, "penalty-bits": PENALISE, penalty: PENALTY } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
+  // The hierarchy over the drive file's own costs is a graph-ch file (mokuji's
+  // PROFILES.md); one off motorways, over other costs, is this package's alone.
+  // Only over a drive file that is itself graph-cells.
+  ...(noMotorways || drive.profile?.id !== "graph-cells" ? {} : { profile: { id: "graph-ch", params: { levels: LEVELS, precision: PRECISION, "unpack-start": terms.length, "vertex-width": 4, "edge-width": 10, "original-width": 9 } } }),
+  attrs: { "drive-ch": 5, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID, "penalty-bits": PENALISE, penalty: PENALTY } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
   license: "ODbL-1.0",
   // The drive file's credit: this file is made from it.
   attribution: drive.attribution ?? undefined,

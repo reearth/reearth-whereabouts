@@ -12,8 +12,8 @@ importers:
         specifier: workspace:*
         version: link:packages/whereabouts
       mokuji:
-        specifier: 0.5.0
-        version: 0.5.0
+        specifier: link:../mokuji/js
+        version: link:../mokuji/js
     devDependencies:
       '@cloudflare/vitest-pool-workers':
         specifier: ^0.22.0
@@ -34,8 +34,8 @@ importers:
   packages/whereabouts:
     dependencies:
       mokuji:
-        specifier: 0.5.0
-        version: 0.5.0
+        specifier: link:../../../mokuji/js
+        version: link:../../../mokuji/js
 
 packages:
 
@@ -886,9 +886,6 @@ packages:
   miniflare@5.20260926.1-alpha:
     resolution: {integrity: sha512-vc4lgl8YVxR2aundPnVPTIcL46UQKK+ebW7yinXNE1Y9joFS0JoakMazr7r3M8DXRvaemKS8EEmszkv/b05qUw==}
     engines: {node: '>=22.0.0'}
-
-  mokuji@0.5.0:
-    resolution: {integrity: sha512-CQZHgqhLt8rwma4HoSyB/G872BetdIaTXi8u3MnFC7z1tPPSN1mrzquBj+qCAfKj0R6ar0sFOjCft4NGsh1rNQ==}
 
   nanoid@3.3.19:
     resolution: {integrity: sha512-Y2tUNy4ouw6tq5oDSKeQYGOyhkUBhNOcGV/02KC+6kd9eDGqdZd++mjMiIDilrBYvjEnCYvVtsuHCuP+okSfug==}
@@ -1760,8 +1757,6 @@ snapshots:
       - '@types/node'
       - bufferutil
       - utf-8-validate
-
-  mokuji@0.5.0: {}
 
   nanoid@3.3.19: {}
 

@@ -189,7 +189,7 @@ file stays well under the 512 MB a file Cloudflare caches:
   the ends of its pieces; and its strings, each once.
 - **The hierarchy.** ch.js reads few of the drive file's cells, so each
   original edge in an unpack document carries its piece's owner's place in
-  the run (`drive-ch` 4). ch.ts works the number out from keys.tsv, and
+  the run (since `drive-ch` 4). ch.ts works the number out from keys.tsv, and
   checks it against a few of the drive file's cells. The hierarchy and the
   line file are each bound to the drive file, so the three are read
   together only if they were built together.
@@ -431,6 +431,18 @@ level-0 keys. It is bound to the drive.mokuji it was built against (see Over
 levels 0 and 1), so a rebuilt drive.mokuji needs a rebuilt drive-ch.mokuji.
 The page does not use the hierarchy; `cli-ch.ts` does. The figures in this
 section are from before the two fixes to prepare.py in All of Japan.
+
+Both files follow mokuji's profiles (its PROFILES.md), as their metadata
+says: drive.mokuji is a `graph-cells` file, and a hierarchy over the drive
+file's own costs a `graph-ch` file (`drive-ch` 5, whose fields were put in
+the profile's order). What the profiles do not have, such as turns, segments,
+flags and lines, is this package's, after the profile's fields. Another
+reader of the profiles finds the same costs between the same vertices,
+without the turns, the U-turns kept to dead ends, or the vertices a car may
+start at, so it may snap an end elsewhere and turn where a car may not. A
+hierarchy off motorways is built over other costs, and is not `graph-ch`.
+The package reads hierarchies of `drive-ch` 4 too, for one cycle of builds:
+a Worker deployed before the files are rebuilt reads those served.
 
 ### The hierarchy
 

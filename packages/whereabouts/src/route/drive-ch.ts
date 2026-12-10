@@ -1,6 +1,6 @@
 // Driving routes with the contraction hierarchy pipeline/drive-route/ch.ts
 // writes over level 0, or over levels 0 and 1. Ported from the prototype's
-// ch.js, the same search over the same files.
+// ch.js, the same search, over the files of drive-ch 4 and 5.
 //
 // Below, "level 0" is the hierarchy's levels, and a level-0 vertex is a
 // vertex in the hierarchy (by its level-0 key, or over two levels its
@@ -45,14 +45,17 @@ const rad = Math.PI / 180;
 const EMPTY_KEYS: number[] = [];
 const EMPTY_RULES: number[][] = [];
 
-// Numbers an edge in the hierarchy: vertex, kind, other, cost, first, last,
-// fnext, lprev, id, other's document. What unpacking needs is in the unpack
-// documents (the owner's is its cell's w plus its flags >> 3): a shortcut's
-// id, c1, c2 and the children's unpack document; an
-// original's id, dm, level, its ends' keys at that level, its end's point,
-// its segment, and its owner's place in the drive file's run of vertices
-// (drive.ts's geoPosOf), which says its document in the line file.
+// Numbers an edge in the hierarchy: vertex, kind, other, cost, id, other's
+// document, then first, last, fnext, lprev; the first six are mokuji's
+// graph-ch, as are a vertex's first three in `p` (lon, lat, its unpack
+// document less w), then its flags. What unpacking needs is in the unpack
+// documents (the owner's is its cell's w plus that): a shortcut's id, c1, c2
+// and the children's unpack document; an original's id, level, its ends'
+// keys at that level, its end's point, then dm, its segment, and its owner's
+// place in the drive file's run of vertices (drive.ts's geoPosOf), which says
+// its document in the line file.
 const W = 10;
+const PW = 4;
 
 /** A cell of the hierarchy, as read, with what the search looks up in it. */
 export interface CHCell {
@@ -87,8 +90,10 @@ interface CHDoc {
 
 /** A hierarchy cell from its document's JSON, kept as typed arrays and
  * Groups, as DriveGraph keeps its cells. */
-function chCell(text: string, d: number): CHCell {
-  const { k, p, w, e, u, t, m } = JSON.parse(text) as CHDoc;
+function chCell(text: string, d: number, version: number): CHCell {
+  const doc = JSON.parse(text) as CHDoc;
+  if (version === 4) fromVersion4(doc);
+  const { k, p, w, e, u, t, m } = doc;
   const local = new KeyMap(k.length);
   for (let j = 0; j < k.length; j++) local.set(k[j], j);
   const edges = e.length / W;
@@ -123,13 +128,34 @@ function chCell(text: string, d: number): CHCell {
   };
 }
 
-/** A hierarchy file's core document, checked to be a hierarchy of the
- * version read here. */
-function topDocOf(ch: MokujiIndex): number {
+/** A drive-ch 4 cell in drive-ch 5's order, in place: 4 had the unpack
+ * offset in `p`'s flags >> 3, and `e`'s id and other's document last. Read
+ * for one cycle of builds, so that a Worker deployed before the files are
+ * rebuilt reads the files served, and the files after it the Worker before;
+ * drop it once no folder of 4 is kept. */
+function fromVersion4(doc: CHDoc): void {
+  const p: number[] = [];
+  for (let j = 0; j < doc.p.length; j += 3) p.push(doc.p[j], doc.p[j + 1], doc.p[j + 2] >> 3, doc.p[j + 2] & 7);
+  const e: number[] = [];
+  for (let j = 0; j < doc.e.length; j += W) e.push(...doc.e.slice(j, j + 4), doc.e[j + 8], doc.e[j + 9], ...doc.e.slice(j + 4, j + 8));
+  doc.p = p;
+  doc.e = e;
+}
+
+/** The version of a hierarchy file, checked to be one read here. */
+function versionOf(ch: MokujiIndex): number {
   const a = attrs(ch);
   if (!a["drive-ch"]) throw new Error("not a drive-ch file");
-  if (Number(a["drive-ch"]) !== 4) throw new Error("a drive-ch file of another version: build it again");
-  return Number(a["top-doc"]);
+  const v = Number(a["drive-ch"]);
+  if (v !== 4 && v !== 5) throw new Error("a drive-ch file of another version: build it again");
+  return v;
+}
+
+/** A hierarchy file's core document, checked to be a hierarchy of a
+ * version read here. */
+function topDocOf(ch: MokujiIndex): number {
+  versionOf(ch);
+  return Number(attrs(ch)["top-doc"]);
 }
 
 /** A hierarchy's core, read (DriveCH.readCore): the cell of its top
@@ -212,7 +238,7 @@ export class DriveCH implements RoundCounter {
   static async readCore(ch: MokujiIndex): Promise<CHCore> {
     const top = topDocOf(ch);
     const [text] = await ch.payloadSpan([top]);
-    return { file: ch, cell: chCell(text, top) };
+    return { file: ch, cell: chCell(text, top, versionOf(ch)) };
   }
 
   /** `core`: the hierarchy's core, read by readCore from this file. */
@@ -269,7 +295,8 @@ export class DriveCH implements RoundCounter {
     const texts = read.length ? await this.ch.payloadSpan(read) : [];
     const parse = lap(this.phases, "io", t);
     const textOf = new Map(read.map((d, i) => [d, texts[i]]));
-    for (const d of want) this.keep(d === core?.doc ? core : chCell(textOf.get(d)!, d));
+    const version = versionOf(this.ch);
+    for (const d of want) this.keep(d === core?.doc ? core : chCell(textOf.get(d)!, d, version));
     lap(this.phases, "parse", parse);
   }
 
@@ -277,7 +304,7 @@ export class DriveCH implements RoundCounter {
    * first, then its edges' other ends', as read. */
   private keep(c: CHCell): void {
     for (let j = 0; j < c.k.length; j++) this.keyDoc.set(c.k[j], c.doc);
-    for (let o = 0; o < c.e.length; o += W) this.keyDoc.set(c.e[o + 2], c.e[o + 9]);
+    for (let o = 0; o < c.e.length; o += W) this.keyDoc.set(c.e[o + 2], c.e[o + 5]);
     this.chCells.set(c.doc, c);
   }
 
@@ -289,6 +316,7 @@ export class DriveCH implements RoundCounter {
     const t = performance.now();
     const texts = await this.ch.payloadSpan(want);
     const parse = lap(this.phases, "io", t);
+    const version = versionOf(this.ch);
     want.forEach((d, i) => {
       // `c`: [id, tenths of a second driven] of the originals weighed (off
       // motorways, a road weighed at `penalty` times its time).
@@ -297,7 +325,10 @@ export class DriveCH implements RoundCounter {
       const driven = new Map<number, number>();
       for (let j = 0; j < (c ?? []).length; j += 2) driven.set(c![j], c![j + 1]);
       for (let j = 0; j < s.length; j += 4) byId.set(s[j], { shortcut: s.slice(j + 1, j + 4) });
-      for (let j = 0; j < o.length; j += 9) byId.set(o[j], { original: o.slice(j + 1, j + 9), extra: (driven.get(o[j]) ?? 0) * (this.offMotorways.penalty - 1) });
+      // Kept in the order the search reads, which is drive-ch 4's: dm, level,
+      // the keys, the point, segment, place.
+      const v4 = version === 4;
+      for (let j = 0; j < o.length; j += 9) byId.set(o[j], { original: v4 ? o.slice(j + 1, j + 9) : [o[j + 6], ...o.slice(j + 1, j + 6), o[j + 7], o[j + 8]], extra: (driven.get(o[j]) ?? 0) * (this.offMotorways.penalty - 1) });
       this.unpackCells.set(d, byId);
     });
     lap(this.phases, "parse", parse);
@@ -365,7 +396,7 @@ export class DriveCH implements RoundCounter {
     }
     const v = this.chVertex(key);
     if (!v) return null;
-    return { p: [v.c.p[v.i * 3] / 1e6, v.c.p[v.i * 3 + 1] / 1e6], dead: v.c.p[v.i * 3 + 2] & 2, ban: v.c.ban.get(v.i), multi: v.c.multi.get(v.i), level: g.levelOfDoc(doc) };
+    return { p: [v.c.p[v.i * PW] / 1e6, v.c.p[v.i * PW + 1] / 1e6], dead: v.c.p[v.i * PW + 3] & 2, ban: v.c.ban.get(v.i), multi: v.c.multi.get(v.i), level: g.levelOfDoc(doc) };
   }
 
   /** Whether info(key) is not null, as cheaply as the search needs it asked. */
@@ -429,8 +460,8 @@ export class DriveCH implements RoundCounter {
     for (const d of [...nearCH, this.topDoc]) {
       const c = this.chCells.get(d)!;
       for (let i = 0; i < c.k.length; i++) {
-        const lat = c.p[i * 3 + 1] / 1e6;
-        if (!apartByLatitude(lat, to[1], reach) && metres(c.p[i * 3] / 1e6, lat, to[0], to[1]) <= reach) entries.push(c.k[i]);
+        const lat = c.p[i * PW + 1] / 1e6;
+        if (!apartByLatitude(lat, to[1], reach) && metres(c.p[i * PW] / 1e6, lat, to[0], to[1]) <= reach) entries.push(c.k[i]);
       }
     }
     const seen = new Set(entries);
@@ -463,8 +494,8 @@ export class DriveCH implements RoundCounter {
     for (const d of [...nearCH, this.topDoc]) {
       const c = this.chCells.get(d)!;
       for (let i = 0; i < c.k.length; i++) {
-        const lat = c.p[i * 3 + 1] / 1e6;
-        if (apartByLatitude(lat, from[1], reach) || metres(c.p[i * 3] / 1e6, lat, from[0], from[1]) > reach) continue;
+        const lat = c.p[i * PW + 1] / 1e6;
+        if (apartByLatitude(lat, from[1], reach) || metres(c.p[i * PW] / 1e6, lat, from[0], from[1]) > reach) continue;
         for (const o of c.into.get(i) ?? []) {
           const higher = c.e[o + 2];
           if (!downNear.has(higher)) downNear.set(higher, []);
@@ -539,8 +570,8 @@ export class DriveCH implements RoundCounter {
       atCell = undefined;
       atC = c;
       atI = i;
-      atLon = c!.p[i * 3] / 1e6;
-      atLat = c!.p[i * 3 + 1] / 1e6;
+      atLon = c!.p[i * PW] / 1e6;
+      atLat = c!.p[i * PW + 1] / 1e6;
       atLevel = level;
       atRule = c!.ban.has(i) || c!.multi.has(i);
       return (atFound = true);
@@ -691,8 +722,8 @@ export class DriveCH implements RoundCounter {
       if (!probe(key)) throw new Error(`no vertex ${key} read`);
       const fCH = atCH;
       const fCell = atCell, fC = atC, fI = atI, fLon = atLon, fLat = atLat, fLevel = atLevel;
-      const fN = fCell ? fCell.n : fC!.p;
-      const fDead = fN[fI * 3 + 2] & 2;
+      // A vertex's flags: third in the drive file's `n`, fourth in the hierarchy's `p`.
+      const fDead = (fCell ? fCell.n[fI * 3 + 2] : fC!.p[fI * PW + 3]) & 2;
       const fBan = fCell ? fCell.ban.get(fI) : fC!.ban.get(fI);
       const fMulti = fCell ? fCell.multi.get(fI) : fC!.multi.get(fI);
       const ban = turns ? fBan : undefined;
@@ -754,9 +785,9 @@ export class DriveCH implements RoundCounter {
         }
         const edge = (c: CHCell, o: number, next: number, isDown: boolean) => {
           const e = c.e;
-          const ok = check(e[o + 4], e[o + 6]);
+          const ok = check(e[o + 6], e[o + 8]);
           if (!ok) return;
-          move(next, e[o + 3], 0, e[o + 5], false, allKeys(e[o + 7]), ok, isDown ? 1 : phase, c.w + (c.p[e[o] * 3 + 2] >> 3), e[o + 8]);
+          move(next, e[o + 3], 0, e[o + 7], false, allKeys(e[o + 9]), ok, isDown ? 1 : phase, c.w + c.p[e[o] * PW + 2], e[o + 4]);
         };
         // Up only before going down, but either way within radius[1] of an
         // end, as the drive file's edges there are: down near the start
@@ -966,6 +997,6 @@ export class DriveCH implements RoundCounter {
     if (key === undefined) return null;
     const v = this.chVertex(key);
     if (!v) return null;
-    return [v.c.p[v.i * 3] / 1e6, v.c.p[v.i * 3 + 1] / 1e6];
+    return [v.c.p[v.i * PW] / 1e6, v.c.p[v.i * PW + 1] / 1e6];
   }
 }

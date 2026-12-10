@@ -355,6 +355,21 @@ for (let k = 0; k < M; k++) {
   if (!(emotor[k] & OFF_MOTORWAYS.avoid) && efwd[k] >= 0) maxSpeedOff = Math.max(maxSpeedOff, edm[k] / 10 / (efwd[k] / 10));
   if (!(emotor[k] & OFF_MOTORWAYS.avoid) && ebwd[k] >= 0) maxSpeedOff = Math.max(maxSpeedOff, edm[k] / 10 / (ebwd[k] / 10));
 }
+// graph-cells' cost-per-km (mokuji's PROFILES.md): tenths of a second that
+// every edge takes at least for a kilometre between its ends as the crow
+// flies, on a sphere of 6,371 km, between the points as the file writes them.
+let costPerKm = Infinity;
+{
+  const r = Math.PI / 180;
+  const at = (x: number) => Math.round(x * 1e6) / 1e6;
+  for (let k = 0; k < M; k++) {
+    const [x1, y1, x2, y2] = [at(lon[ea[k]]), at(lat[ea[k]]), at(lon[eb[k]]), at(lat[eb[k]])];
+    const h = Math.sin(((y2 - y1) * r) / 2) ** 2 + Math.cos(y1 * r) * Math.cos(y2 * r) * Math.sin(((x2 - x1) * r) / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
+    if (km === 0) continue;
+    for (const t of [efwd[k], ebwd[k]]) if (t >= 0) costPerKm = Math.min(costPerKm, t / km);
+  }
+}
 
 // Turns and steps, by document. A turn is listed at every level the vertex is
 // at: a car can come off a road of one level and turn onto one of another.
@@ -508,6 +523,26 @@ const meta = encodeMetadata({
   sources: [{ contentHash: "sha2-256:" + readFileSync(join(dir, "source.sha256"), "utf8").trim(), uri: `s3://overturemaps-us-west-2/release/${readFileSync(join(dir, "release.txt"), "utf8").trim()}/theme=transportation` }, ...osmSource],
   generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/build.ts" },
   tokenizerId: "identity",
+  // The cells, keys and payload are mokuji's graph-cells (PROFILES.md): `n`
+  // [lon, lat, flags], `e` [from, to key, tenths, decimetres, segment], `u`
+  // and `r`; the rest of the payload, and attrs, are this package's.
+  profile: {
+    id: "graph-cells",
+    params: {
+      precisions: PRECISION,
+      // A level with no cells starts where the next does, or at the end.
+      "level-starts": [0, 1, 2].map((L) => {
+        const at = cells.findIndex((c) => Number(c[0]) >= L);
+        return at < 0 ? cells.length : at;
+      }),
+      "local-bits": 20,
+      "vertex-width": 3,
+      "edge-width": 5,
+      cost: "ds",
+      // Below the least, so that rounding never makes it more.
+      ...(Number.isFinite(costPerKm) ? { "cost-per-km": Math.floor(costPerKm * (1 - 1e-9)) } : {}),
+    },
+  },
   attrs: {
     "drive-route": 1,
     "geohash-precisions": PRECISION,
