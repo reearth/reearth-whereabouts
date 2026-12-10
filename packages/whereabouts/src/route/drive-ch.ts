@@ -2,6 +2,14 @@
 // writes over level 0, or over levels 0 and 1. Ported from the prototype's
 // ch.js, the same search, over the files of drive-ch 4 and 5.
 //
+// A hierarchy for drives on motorways that declares mokuji's graph-ch
+// profile (drive-ch 5, searchedByMokuji) is searched by mokuji/routing's
+// RoutingHierarchy, through DriveGraph.routeOver, with the drive's rules at
+// its edges too (drive-rules.ts: a shortcut's segments and vertices at its
+// ends, as below). One off motorways is of costs weighed, which graph-ch does
+// not describe, and one from before declares none: this file's own search,
+// which the rest of this comment describes, reads them.
+//
 // Below, "level 0" is the hierarchy's levels, and a level-0 vertex is a
 // vertex in the hierarchy (by its level-0 key, or over two levels its
 // level-1 key where it has none). Over two levels, the main roads' radius is
@@ -33,6 +41,8 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
+import { RoutingHierarchy } from "mokuji/routing";
+import type { HierarchyCore } from "mokuji/routing";
 import { DriveGraph, KEEP_OFF_ALL, OFF_MOTORWAYS, onward } from "./drive.ts";
 import type { DriveCell, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveSearchOptions, DriveStats, OffMotorways, RoundCounter, Snap } from "./drive.ts";
 import { Groups, KeyMap, METRES_A_DEGREE, SlotHeap, apartByLatitude, attrs, lap, metres, packed } from "./shared.ts";
@@ -166,7 +176,18 @@ function topDocOf(ch: MokujiIndex): number {
 export interface CHCore {
   /** The hierarchy file it was read from. */
   file: MokujiIndex;
-  cell: CHCell;
+  /** As this file's own search reads it; null for a file mokuji searches. */
+  cell: CHCell | null;
+  /** As mokuji reads it, for a file it searches (searchedByMokuji). */
+  routing?: HierarchyCore;
+}
+
+/** Whether mokuji/routing searches a hierarchy file: one that declares
+ * graph-ch (drive-ch 5, over a drive file that declares graph-cells), for
+ * drives on motorways. Off them a hierarchy is of costs weighed (ch.ts),
+ * which graph-ch does not describe, and this file's search reads it. */
+export function searchedByMokuji(ch: MokujiIndex): boolean {
+  return ch.profile?.id === "graph-ch" && Boolean(attrs(ch).motorways ?? true);
 }
 
 /** What a search needs of a vertex: from its drive cell if read, else from the hierarchy. */
@@ -219,7 +240,18 @@ export class DriveCH implements RoundCounter {
    * the drive file's edges near the ends: OFF_MOTORWAYS, or KEEP_OFF_ALL
    * for a hierarchy built before the bits. */
   offMotorways: OffMotorways;
-  rounds = 0;
+  /** mokuji's search through the hierarchy (searchedByMokuji), or null. */
+  hierarchy: RoutingHierarchy | null = null;
+
+  /** Rounds of reads: this class's own and, through mokuji's search, its
+   * reads of the hierarchy and of the drive file. */
+  get rounds(): number {
+    return this.ownRounds + (this.hierarchy ? this.hierarchy.rounds + this.graph.rounds : 0);
+  }
+  set rounds(n: number) {
+    this.ownRounds = n - (this.hierarchy ? this.hierarchy.rounds + this.graph.rounds : 0);
+  }
+  private ownRounds = 0;
 
   /** `options.lines`: the line file's source, as DriveGraph.open takes it. */
   static async open(driveSource: FileSource, chSource: FileSource, options: DriveGraphOpenOptions = {}): Promise<DriveCH> {
@@ -236,6 +268,7 @@ export class DriveCH implements RoundCounter {
   /** The core of a hierarchy file opened by openFile, read, to be given to
    * every DriveCH over the file. */
   static async readCore(ch: MokujiIndex): Promise<CHCore> {
+    if (searchedByMokuji(ch)) return { file: ch, cell: null, routing: await RoutingHierarchy.readCore(ch) };
     const top = topDocOf(ch);
     const [text] = await ch.payloadSpan([top]);
     return { file: ch, cell: chCell(text, top, versionOf(ch)) };
@@ -253,6 +286,11 @@ export class DriveCH implements RoundCounter {
     this.graph = graph;
     this.ch = ch;
     this.core = core;
+    if (searchedByMokuji(ch)) {
+      if (!graph.routing) throw new Error("a hierarchy that declares graph-ch over a drive file that declares no graph-cells: build them again together");
+      this.hierarchy = new RoutingHierarchy(ch, graph.routing, core?.routing);
+      if (core && !core.routing) throw new Error("a hierarchy's core read for this file's own search, which mokuji's searches");
+    } else if (core && !core.cell) throw new Error("a hierarchy's core read for mokuji's search, which does not search this file");
     this.unit = graph.unit;
     this.precision = Number(a["geohash-precision"]);
     // The levels the hierarchy is over: level 0, or levels 0 and 1. A vertex
@@ -416,6 +454,7 @@ export class DriveCH implements RoundCounter {
     // A hierarchy is of level 0 with or without its motorways, and drives only one way.
     const motorways = options.motorways ?? true;
     if (this.motorways !== motorways) throw new Error(`this hierarchy is for drives ${motorways ? "off" : "on"} motorways`);
+    if (this.hierarchy) return this.routeThrough(this.hierarchy, from, to, { ...options, radius });
     const r = await this.routeWithin(from, to, { ...options, radius });
     // As drive.ts: a drive not found is searched again with the radii tripled.
     // Over two levels the main roads' radius is the streets' (3 km), and an end
@@ -428,6 +467,45 @@ export class DriveCH implements RoundCounter {
       return { ...(await this.routeWithin(from, to, { ...options, radius: wider })), retried: true };
     }
     return r;
+  }
+
+  /** route() through mokuji's search (searchedByMokuji): DriveGraph's, with
+   * the drive's rules at the hierarchy's edges too (drive-rules.ts). */
+  private routeThrough(
+    hierarchy: RoutingHierarchy,
+    from: LonLat,
+    to: LonLat,
+    { radius, turns = true, maxCells = 3000, motorways = true, detail = true }: Omit<DriveSearchOptions, "prefetch" | "radius"> & { radius: number[] },
+  ): Promise<DriveResult> {
+    const g = this.graph;
+    const t0 = performance.now();
+    const L = hierarchy.params.levels;
+    if (radius.slice(L).some((r) => !Number.isFinite(r))) throw new Error(`the hierarchy needs finite radii for levels ${L} and on`);
+    // On motorways only: no rule weighs a step, and the time driven is the cost (routeOver).
+    if (!motorways) throw new Error("mokuji's search through a hierarchy is for drives on motorways");
+    if (detail && g.hasDetail) g.openLines().catch(() => {});
+    // Over two levels the drive file's level-1 cells near the ends are read
+    // (routeOver's allowedNear) though the hierarchy follows level 1: as the
+    // package's own search reads them, so rounds and bytes compare.
+    return g.routeOver(g.routing!, from, to, { prefetch: "none", radius, maxCells, turns, motorways, offMotorways: OFF_MOTORWAYS, detail }, t0, {
+      hierarchy,
+      // Its core, and its cells within the reach of the levels below it
+      // about the points asked for (cellsNear). mokuji covers the vertices
+      // they snap to as well: where one is far from its point, its search
+      // reads a round more.
+      ahead: async (r) => {
+        const reach = Math.max(...r.slice(L));
+        const near = await Promise.all([from, to].map((p) => hierarchy.cellsNear(p, reach)));
+        return [...new Set([hierarchy.core, ...near.flat()])];
+      },
+      wider: (r) => {
+        const wider = r.map((x) => x * 3);
+        if (L === 2) wider[1] = Math.max(wider[1], 30000);
+        return wider;
+      },
+      counter: this,
+      stats: () => this.stats,
+    });
   }
 
   async routeWithin(

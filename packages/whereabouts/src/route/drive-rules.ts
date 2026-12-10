@@ -2,9 +2,12 @@
 // the turns a car may not make, the rules of two or three steps, no turning
 // round in the road but at a dead end, the roads kept off or weighed off
 // motorways, and the streets and main roads only in the cells read for the
-// ends. The search over the drive file (drive.ts) asks them before each step;
-// they read what they need of a cell from its payload (`t`, `m`, `h`, `hb`,
-// as build.ts writes them), once a cell.
+// ends. mokuji's search asks them before each step: over the drive file
+// (drive.ts), and through a hierarchy (drive-ch.ts), at its shortcuts and
+// its steps up and down too. They read what they need of a cell from its
+// payload (`t`, `m`, `h`, `hb` as build.ts writes them in the drive file's;
+// `t`, `m` as pipeline/drive-route/ch.ts writes them in a hierarchy's, by
+// its places), once a cell.
 //
 // The state is what drive.ts's own search kept: the segment the car came by,
 // the keys (at every level) of the vertex it came from, and the longer rules
@@ -47,7 +50,9 @@ interface Restrictions {
 
 const read = new WeakMap<object, Restrictions>();
 
-/** What a cell's payload restricts; `ew` the edge width of `e` (from, to, cost, decimetres, segment). */
+/** What a cell's payload restricts; `ew` the edge width of the drive file's
+ * `e` (from, to, cost, decimetres, segment), whose `h` and `hb` index it. A
+ * hierarchy's cell has neither. */
 function restrictionsOf(payload: Readonly<Record<string, unknown>>, ew: number): Restrictions {
   let r = read.get(payload);
   if (r) return r;
@@ -76,8 +81,14 @@ export interface DriveRuleOptions {
   turns: boolean;
   /** Off motorways: the roads kept off and weighed (null on motorways). */
   offMotorways: OffMotorways | null;
-  /** The street and main-road cells the search may use (null for any). */
+  /** The street and main-road cells the search may use (null for any), of
+   * the levels from `allowedFrom` on: 1 over the levels, the first level
+   * below a hierarchy through one (whose levels it follows everywhere). */
   allowed: Set<number> | null;
+  allowedFrom?: number;
+  /** Through a hierarchy, a vertex's keys at every level, by the key its
+   * shortcuts name it with (RoutingGraph.keysOf); null where unknown. */
+  keysOf?: (key: number) => number[] | null;
   /** A key's document and its level, as the drive file keys them. */
   unit: number;
   edgeWidth: number;
@@ -87,14 +98,14 @@ export interface DriveRuleOptions {
 
 /** The rules of a drive; with nothing to keep to, they count the states
  * expanded and refuse nothing. */
-export function driveRules({ turns, offMotorways, allowed, unit, edgeWidth, levelOfDoc, stats }: DriveRuleOptions): Rules<DriveState> {
+export function driveRules({ turns, offMotorways, allowed, allowedFrom = 1, keysOf, unit, edgeWidth, levelOfDoc, stats }: DriveRuleOptions): Rules<DriveState> {
   // mokuji makes a Vertex for each state it expands (RoutingGraph.route's
   // `from`), and asks about each of its steps with that one.
   let last: Vertex | null = null;
   const outside = (to: number) => {
     if (!allowed) return false;
     const doc = Math.floor(to / unit);
-    return levelOfDoc(doc) !== 0 && !allowed.has(doc);
+    return levelOfDoc(doc) >= allowedFrom && !allowed.has(doc);
   };
   return {
     start: () => ({ seg: 0, back: [], along: [] }),
@@ -110,7 +121,13 @@ export function driveRules({ turns, offMotorways, allowed, unit, edgeWidth, leve
       if (step.kind === "level") return outside(step.to) ? null : { state };
       let cost = step.cost;
       const index = step.index;
-      if (offMotorways) {
+      // A hierarchy's edge (pipeline/drive-route/ch.ts, drive-ch 5): vertex,
+      // kind, other, cost, id, other's document, then the segment it leaves
+      // by and the one it arrives by, the vertex after its start and the one
+      // before its end. Its vertices between are none a rule is about.
+      const shortcut = step.kind !== "edge";
+      const n = step.numbers;
+      if (offMotorways && !shortcut) {
         const bits = restrictionsOf(step.cell, edgeWidth).motor.get(index);
         if (bits !== undefined) {
           if (bits & offMotorways.avoid) return null;
@@ -118,8 +135,10 @@ export function driveRules({ turns, offMotorways, allowed, unit, edgeWidth, leve
         }
       }
       if (!turns) return outside(step.to) ? null : { state, cost };
-      const out = step.numbers[4];
-      const { ban, multi } = restrictionsOf(step.cell, edgeWidth);
+      const out = shortcut ? n[6] : n[4];
+      const ahead = shortcut ? n[8] : step.to;
+      // The vertex's own rules, in its cell (the drive file's, or the hierarchy's).
+      const { ban, multi } = restrictionsOf(step.from.payload, edgeWidth);
       const place = step.from.place;
       if (ban.get(place)?.has(`${state.seg},${out}`)) {
         stats.banned++;
@@ -131,13 +150,17 @@ export function driveRules({ turns, offMotorways, allowed, unit, edgeWidth, leve
         return null;
       }
       // No turning round in the road but at a dead end, which the file marks
-      // over every level.
-      if (!(step.from.numbers[2] & 2) && state.back.includes(step.to)) {
+      // over every level: in the drive file's flags (third of `n`), or the
+      // hierarchy's (fourth of `p`).
+      const dead = step.from.numbers[step.from.source === "hierarchy" ? 3 : 2]! & 2;
+      if (!dead && state.back.includes(ahead)) {
         stats.uturns++;
         return null;
       }
       if (outside(step.to)) return null;
-      return { state: { seg: out, back: step.from.keys, along }, cost };
+      // After a shortcut, the vertex before its end, by its keys at every
+      // level where its cell is read, as the package's search knew them.
+      return { state: shortcut ? { seg: n[7], back: keysOf?.(n[9]!) ?? [n[9]!], along } : { seg: out, back: step.from.keys, along }, cost };
     },
   };
 }

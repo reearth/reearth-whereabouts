@@ -164,6 +164,36 @@ describe("drive", () => {
     expect(r.stats.rounds).toBeGreaterThanOrEqual(2);
   });
 
+  it("searches a hierarchy for drives on motorways with mokuji's search, as quick as its own search, and one off them with its own", async () => {
+    const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)], [street(2, 28), street(29, 4)]];
+    const lines = await MokujiIndex.open(source(env.FIXTURE_DRIVE_LINES));
+    for (const [file, motorways] of [[env.FIXTURE_DRIVE_CH, true], [env.FIXTURE_DRIVE_CH2, true], [env.FIXTURE_DRIVE_CH_LOCAL, false]] as const) {
+      // One for drives off motorways is of costs weighed: the package's own search reads it.
+      const ch = await DriveCH.openFile(source(file));
+      const drive = await MokujiIndex.open(source(env.FIXTURE_DRIVE), { residentDictionary: true });
+      for (const [a, b] of pairs) {
+        for (const turns of [true, false]) {
+          const mine = new DriveCH(new DriveGraph(drive, { source: lines }), ch);
+          expect(Boolean(mine.hierarchy)).toBe(motorways);
+          if (!motorways) continue;
+          const own = new DriveCH(new DriveGraph(drive, { source: lines }), ch);
+          own.hierarchy = null;
+          const [r, s] = [await mine.route(a, b, { motorways, turns }), await own.route(a, b, { motorways, turns })];
+          expect(r.found).toBe(true);
+          expect([r.seconds, r.costExact, r.metres, r.kmByLevel]).toEqual([s.seconds, s.costExact, s.metres, s.kmByLevel]);
+          // The line along the roads, from the line file, by the edges a shortcut stands for.
+          expect(r.geometry?.length).toBeGreaterThan(r.line!.length - 1);
+          // Rounds of reads as the package's own search, or one more where an end snaps to a vertex far from it (routeThrough).
+          expect(r.rounds).toBeLessThanOrEqual(s.rounds + 1);
+        }
+      }
+      if (motorways) {
+        const d = new DriveCH(new DriveGraph(drive, { source: lines }), ch);
+        await expect(d.route(pairs[0][0], pairs[0][1], { radius: [Infinity, 3000, Infinity] })).rejects.toThrow(/finite radii/);
+      }
+    }
+  });
+
   it("finds the same drives with the hierarchies as with the levels", async () => {
     const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)]];
     for (const ch of [[env.FIXTURE_DRIVE_CH, env.FIXTURE_DRIVE_CH_LOCAL], [env.FIXTURE_DRIVE_CH2, env.FIXTURE_DRIVE_CH2_LOCAL]]) {
@@ -250,10 +280,18 @@ describe("drive", () => {
         const { stats: _b, ...y } = theirs;
         expect(x).toEqual(y);
         expect(mine.stats.rounds).toBe(theirs.stats.rounds);
-        // The core given is the cell the other drive read, and was not read again.
-        const core = cores[motorways ? 0 : 1].cell;
-        expect((motorways ? read.onMotorways : read.offMotorways)!.chCells.get(core.doc)!.e).toEqual(core.e);
-        expect((motorways ? given.onMotorways : given.offMotorways)!.chCells.get(core.doc)).toBe(core);
+        // The core given is the cell the other drive read, and was not read
+        // again: mokuji's, for the hierarchy it searches (on motorways).
+        const core = cores[motorways ? 0 : 1];
+        const [r, g] = [(motorways ? read.onMotorways : read.offMotorways)!, (motorways ? given.onMotorways : given.offMotorways)!];
+        expect(Boolean(core.routing)).toBe(motorways);
+        if (core.routing) {
+          expect(r.hierarchy!.cells.get(r.hierarchy!.core)!.e).toEqual(core.routing.cell.e);
+          expect(g.hierarchy!.cells.get(g.hierarchy!.core)).toBe(core.routing.cell);
+        } else {
+          expect(r.chCells.get(core.cell!.doc)!.e).toEqual(core.cell!.e);
+          expect(g.chCells.get(core.cell!.doc)).toBe(core.cell);
+        }
         expect(mine.stats.bytes).toBeLessThan(theirs.stats.bytes);
       }
     }
