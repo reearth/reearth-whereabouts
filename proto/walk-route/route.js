@@ -95,6 +95,9 @@ export class WalkGraph {
 
   constructor(index, lines = { source: null }) {
     if (!index.attrs?.["walk-route"]) throw new Error("not a walk-route file");
+    // walk-route 3 is graph-cells (pipeline/walk-route/build.ts), which the
+    // package reads and this does not: refused, rather than no path near any point.
+    if (Number(index.attrs["walk-route"]) >= 3) throw new Error("a walk file of walk-route 3 (graph-cells): this prototype reads 2");
     this.index = index;
     this.precision = Number(index.attrs["geohash-precision"]);
     // Where paths are few, a cell of this precision holds them (build.ts).

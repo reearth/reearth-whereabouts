@@ -24,7 +24,7 @@ curl -fsSLo work/osm/kanto-latest.osm.pbf https://download.geofabrik.de/asia/jap
 work/venv/bin/python -I pipeline/walk-route/prepare.py work/osm/kanto-latest.osm.pbf work/walk-route --bbox=139.56,35.52,139.92,35.82   # 1.3 min, 4.1 GB
 node pipeline/walk-route/build.ts work/walk-route work/walk-route/walk.mokuji                         # 2 s, and walk-lines.mokuji
 node pipeline/walk-route/cli.ts work/walk-route/walk.mokuji --delay=50   # the walks three ways, 50 ms a read (the seven outside Tokyo find no path near their points)
-node proto/walk-route/serve.ts work/walk-route/walk.mokuji            # the page, http://localhost:8789/ (127.0.0.1 only)
+node proto/walk-route/serve.ts work/walk-route/walk.mokuji            # the page, http://localhost:8789/ (127.0.0.1 only), over a walk file of walk-route 2
 ```
 
 ## Why OpenStreetMap and not Overture
@@ -52,10 +52,12 @@ more steps, the same ones. OSM also has `wheelchair` and `incline`.
   without `ramp:wheelchair=yes` or `wheelchair=yes`); indoor or underground
   (`highway=corridor`, `indoor`, a `tunnel` other than `building_passage`, a
   negative `level` or `layer`); platform.
-- **Cells**: geohash precision 6 (1.0 km by 0.6 km here), each a document
-  keyed by its cell and a payload block of its own, at most 2,224 vertices;
-  but where a precision-5 cell (4 by 8 of them) has at most 2,000 vertices,
-  that cell is the document: 1,589 cells in the 23 wards. A cell's payload
+- **Cells**: the file follows mokuji's `graph-cells` profile (one level,
+  `walk-route` 3), so that mokuji/routing searches it. Geohash precision 6
+  (1.0 km by 0.6 km here), each a document keyed by `0` and its cell and a
+  payload block of its own, at most 2,224 vertices; but where a precision-5
+  cell (4 by 8 of them) has at most 2,000 vertices, that cell is the
+  document, one of the profile's coarse cells: 1,589 cells in the 23 wards. A cell's payload
   has its vertices, every edge at one of them, and the documents of the
   cells around it (8 around a precision-6 cell, up to 28 around a
   precision-5 one). A vertex is
@@ -76,7 +78,21 @@ more steps, the same ones. OSM also has `wheelchair` and `incline`.
 to the nearest vertex a walk may start at, and runs A* in metres: steps cost
 half as much again, and with `wheelchair` the edges not for wheelchairs are
 not taken. The bound is the great-circle distance less half a metre (lengths
-are rounded up, points to 1e-6°). A cell is read when an edge into it would
+are rounded up, points to 1e-6°). The package searches the same way with
+mokuji/routing, in decimetres: an edge's cost in the file is its length, or
+where its ends as written (to 1e-6°) are further apart, their distance
+rounded up, and steps half as much again, so that the profile's bound
+(`cost-per-km`) holds edge by edge; what the cost adds to the length is kept
+with the edge, and the metres a walk is said to be are the lengths'. Over
+the 23 wards, 120 walks (60 pairs, with and without a wheelchair) found by
+route.js's search and by mokuji's agree on which were found and on their
+metres; 10 took another path of the same length, and 4 pairs' metres came
+out a metre longer, where route.js's sum of decimetres was a hair under the
+half metre. route.js reads the files of `walk-route` 2, before the profile,
+and the package 3 only: the files of 3 and the Worker that reads them go out
+together, as the drive's do. This Worker refuses a file of 2 with an error;
+a Worker of before finds no path near any point in a file of 3, whose terms
+it does not look up. A cell is read when an edge into it would
 improve on the best known; with `prefetch: "ring"`, the eight cells around
 the current one come in the same round. A search that has read 400 cells
 gives up, so points the paths do not join cost a quarter of the file at most.
@@ -96,6 +112,8 @@ rounds are rounds of payload reads after the one that opens the file:
 | 練馬駅 → 葛西駅 | 23.04 km | 9,503 ms, 173 rounds, 2.7 MB | 4,241 ms, 74 rounds, 2.9 MB |
 
 The whole file is 13.8 MB (and the line file, below, 3.4 MB); 256 KiB of each walk's bytes is the read that opens it.
+Written as `graph-cells` (`walk-route` 3), it is 14.0 MB: each edge holds a
+fifth number, what its cost adds to its length, nearly always 0.
 With the ring, a walk across a city (up to 7 km) costs under a second and
 under 1 MB; past that, rounds grow with the area A* explores, and a long walk
 needs precomputation (contraction hierarchies over the cells) rather than
@@ -129,8 +147,8 @@ in arrays, as the way nodes are, and a name once a way, so the prepare peaks
 where it did (4.1 GB for the 23 wards, both before and after, on this Mac).
 
 build.ts writes them to a second file beside the walk file, walk-lines.mokuji
-beside walk.mokuji, so that the walk file stays as it was (byte for byte, in
-the 23 wards). The line file has a document for each cell, of the same
+beside walk.mokuji, so that the walk file stayed as it was (byte for byte, in
+the 23 wards, when the line file was added). The line file has a document for each cell, of the same
 number as the cell's, and the same credit and license. It is bound to the
 walk file (mokuji's `bound` source: the walk file's digest, and its length
 where the reader knows it), and route.js refuses a line file not built
@@ -156,8 +174,9 @@ gives straight lines and no names: trip-route's page, which serves no line
 file, and its cli, which opens a Source, draw a walk as they did. For a Blob
 or a Source it takes `lines` as given. `follow(keys, via)` reads
 the line documents of the cells the path's vertices are in, in one round;
-walkAmong's results have `keys` and `via` for it, and keep their straight
-`line`, so that walks to many targets read no more.
+route.js's walkAmong (trip-route's) gives `keys` and `via` for it, and keeps
+its straight `line`, so that walks to many targets read no more; the
+package has no walkAmong.
 
 In the 23 wards: 308,556 of the 941,746 edges have points between their
 ends, 695,435 in all; 97,773 have a name and 50,006 a ref (22,625 names and

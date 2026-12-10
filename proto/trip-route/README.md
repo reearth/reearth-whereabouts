@@ -8,7 +8,8 @@ range requests and the rail graph whole (387 KB, every station needed to
 find those near a point). Not part of the API or the pipeline.
 
 ```sh
-# with work/walk-route/walk.mokuji and work/rail-route/rail.mokuji built as their READMEs say
+# with work/walk-route/walk.mokuji and work/rail-route/rail.mokuji built as their READMEs say,
+# the walk file of walk-route 2: route.js refuses the 3 that build.ts writes now
 node proto/trip-route/cli.ts work/walk-route/walk.mokuji work/rail-route/rail.mokuji --delay=50   # six trips
 node proto/trip-route/serve.ts work/walk-route/walk.mokuji work/rail-route/rail.mokuji            # the page, http://localhost:8791/ (127.0.0.1 only)
 ```

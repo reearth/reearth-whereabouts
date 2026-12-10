@@ -31,10 +31,10 @@ import { lap, metres, phasesSince } from "./route/shared.ts";
 import type { FileSource, LonLat, Phases, ReadStats } from "./route/shared.ts";
 import { STEPS, WalkGraph } from "./route/walk.ts";
 import type { WalkResult } from "./route/walk.ts";
-import { cellsAlong, walkAlong } from "./route/walk-corridor.ts";
+import { walkAlong } from "./route/walk-corridor.ts";
 import type { CorridorDrive } from "./route/walk-corridor.ts";
 
-export { DriveGraph, DriveCH, WalkGraph, cellsAlong, instructions, walkAlong };
+export { DriveGraph, DriveCH, WalkGraph, instructions, walkAlong };
 export { directionOf, turnAngle, TURN_DEGREES } from "./route/instructions.ts";
 export { OFF_MOTORWAYS } from "./route/drive.ts";
 export type { Direction, Instruction, InstructionStep, InstructionType } from "./route/instructions.ts";
@@ -42,7 +42,7 @@ export type {
   DriveCell, DriveDetail, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveRoad, DriveSearchOptions, DriveStats, DriveStep, Junction, JunctionKind, OffMotorways, RoadRoute, Snap,
 } from "./route/drive.ts";
 export type { CHCore } from "./route/drive-ch.ts";
-export type { WalkCell, WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";
+export type { WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";
 export type { CorridorDrive, WalkAlongOptions, WalkAlongResult } from "./route/walk-corridor.ts";
 export type { FileSource, LonLat, Phases, ReadStats } from "./route/shared.ts";
 
@@ -91,7 +91,9 @@ export interface RouteStats extends ReadStats {
    * `search` (a hierarchy's shortcuts unpacked too), `detail` (the line file), `join` (the legs into
    * one route, with its `instructions`), and within them `io` (waiting
    * for the cells' reads: not the index lookups or the line file's) and
-   * `parse` (reading the cells' JSON); each the sum over the legs. See
+   * `parse` (reading the cells' JSON), a drive's only: a walk's cells are
+   * read by mokuji/routing, which these do not time; each the sum over the
+   * legs. See
    * Phases for what they measure in a Cloudflare Worker. Optional for a
    * RouteStats made elsewhere; a route searched here always has it. */
   phases?: Phases;

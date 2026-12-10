@@ -1137,7 +1137,8 @@ long walk's drive and its corridor's cells looked up (below);
 `route_search`, a hierarchy's shortcuts unpacked too; `route_detail`, the line file;
 `route_join` with `route_instructions`; and within those `route_io` and
 `route_parse`, the waits for the cells' reads and the reading of their
-JSON), each summed over the legs searched at once, so that `route_io` may
+JSON, of a drive's file; a walk's cells are read by mokuji/routing, which
+these do not time), each summed over the legs searched at once, so that `route_io` may
 be more than the phase it is in. In a Worker the clock moves only with
 I/O: a phase is the time to the last I/O within it, a phase of CPU alone
 reads 0, and CPU after the last I/O of the request is in no phase and not

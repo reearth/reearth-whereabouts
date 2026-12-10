@@ -9,17 +9,23 @@
 //
 //   node --max-old-space-size=12288 pipeline/walk-route/build.ts work/walk-jp work/walk-jp/walk.mokuji
 //
-// A vertex is named by its cell's document and its place in the cell
-// (doc * 65536 + local), so following an edge into another cell reads that
-// cell's payload directly, without the dictionary. Each cell is a payload
-// block of its own: a route reads the cells it passes through and no others.
+// The file follows mokuji's graph-cells profile (PROFILES.md), one level
+// with its precision-5 cells as coarse cells, and mokuji/routing searches it.
+// A cell's term is 0 (the level) and its geohash. A vertex is named by its
+// cell's document and its place in the cell (doc * 65536 + local), so
+// following an edge into another cell reads that cell's payload directly,
+// without the dictionary. Each cell is a payload block of its own: a route
+// reads the cells it passes through and no others.
 //
 // Payload, JSON: `g` the cell (5 or 6 characters), `n` the vertices as a flat list of
 // [lon * 1e6, lat * 1e6, snap], and `e`
-// the edges as a flat list of [local from, to key, decimetres, flags], and `r`
+// the edges as a flat list of [local from, to key, cost, flags, added] (the
+// cost is the length in decimetres, or where the ends as written are further
+// apart, their distance, and steps half as much again: costOf below; `added`
+// is what the cost adds to the length, nearly always 0), `u` none (one level), and `r`
 // the documents of the cells around it that have paths, for a reader that
 // reads them all in one round. A point's document is its precision-6 cell's,
-// or where there is none, its precision-5 cell's (attrs "coarse-precision").
+// or where there is none, its precision-5 cell's.
 //
 // Each cell also has a line document, in a second file beside the first
 // (walk.mokuji's is walk-lines.mokuji), as the same document number. It is
@@ -54,6 +60,7 @@ import { createInterface } from "node:readline";
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { MokujiBuilder, MokujiIndex, encodeMetadata, geohash, writeParams } from "mokuji";
+import { metres } from "mokuji/routing";
 
 const [dir, outPath] = process.argv.slice(2);
 if (!dir || !outPath) {
@@ -61,7 +68,7 @@ if (!dir || !outPath) {
   process.exit(2);
 }
 const PRECISION = 6;
-const NO_WHEELCHAIR = 2, INDOOR = 4;
+const STEPS = 1, NO_WHEELCHAIR = 2, INDOOR = 4;
 // `snap` bits: 1 a point may be snapped here (an outdoor edge, in a piece of
 // the network of at least MAIN vertices, so that a walk does not start on a
 // footway in a park joined to nothing), 2 the same in the network of the edges
@@ -262,6 +269,28 @@ const ringOf = (d: number) => {
   return [...out].sort((a, b) => a - b);
 };
 
+// An edge's cost, in decimetres walked on the flat: its length, or where the
+// points as written (to 1e-6°) are further apart than that, their distance,
+// rounded up; steps half as much again, rounded up. The length is measured
+// along the way from the points before rounding, so an edge's ends as
+// written may be up to a few centimetres further apart than it is long:
+// graph-cells has every edge cost at least its ends' distance, for a
+// search's bound (cost-per-km). What the cost adds to the length is kept
+// after the flags, for the metres a walk is said to be.
+const written = (v: number): [number, number] => [Math.round(lon[v] * 1e6) / 1e6, Math.round(lat[v] * 1e6) / 1e6];
+const costOf = (i: number) => {
+  const flat = Math.max(edm[i], Math.ceil(metres(written(ea[i]), written(eb[i])) * 10));
+  return ef[i] & STEPS ? Math.ceil(flat * 1.5) : flat;
+};
+// The least cost a kilometre, rounded down and a hair below, as mokuji's
+// writeGraph records it: 0 (left out) where an edge between two points costs nothing.
+let perKm = Infinity;
+for (let i = 0; i < E; i++) {
+  const m = metres(written(ea[i]), written(eb[i]));
+  if (m > 0) perKm = Math.min(perKm, (costOf(i) * 1000) / m);
+}
+const costPerKm = Number.isFinite(perKm) ? Math.floor(perKm * (1 - 1e-9)) : 0;
+
 const options = { docsPerPayloadBlock: 1 };
 const builder = new MokujiBuilder(options);
 for (let d = 0; d < D; d++) {
@@ -274,9 +303,9 @@ for (let d = 0; d < D; d++) {
   for (let j = estart[d]; j < estart[d + 1]; j++) {
     const x = edgesAt[j], i = x >> 1;
     const [from, to] = x & 1 ? [eb[i], ea[i]] : [ea[i], eb[i]];
-    e.push(local[from], keyOf(to), edm[i], ef[i]);
+    e.push(local[from], keyOf(to), costOf(i), ef[i], costOf(i) - edm[i]);
   }
-  builder.addDocument(JSON.stringify({ g: cells[d], n, e, r: ringOf(d) }));
+  builder.addDocument(JSON.stringify({ g: cells[d], n, e, u: [], r: ringOf(d) }));
 }
 // Edges from a to b of the same decimetres and flags as an edge before them:
 // their edge from b names its item's place (1 + it), for the reader would
@@ -296,8 +325,9 @@ if (withLines) {
     }
   }
 }
-// Geohash cells are ASCII, so string order is byte order.
-cells.forEach((c, d) => builder.addPosting(c, d));
+// Geohash cells are ASCII, so string order is byte order; a cell's term is
+// its level, 0, and its geohash (graph-cells).
+cells.forEach((c, d) => builder.addPosting(`0${c}`, d));
 
 const source = JSON.parse(readFileSync(join(dir, "source.json"), "utf8"));
 const region = source.file === "japan-latest.osm.pbf" ? "asia" : "asia/japan";
@@ -305,7 +335,20 @@ const meta = encodeMetadata({
   sources: [{ contentHash: `sha2-256:${source.sha256}`, uri: `https://download.geofabrik.de/${region}/${source.file}` }],
   generatorParams: { ...writeParams(options), "walk-route": "pipeline/walk-route/build.ts" },
   tokenizerId: "identity",
-  attrs: { "walk-route": 2, "geohash-precision": PRECISION, "coarse-precision": PRECISION - 1 },
+  profile: {
+    id: "graph-cells",
+    params: {
+      precisions: [PRECISION],
+      "coarse-precisions": [PRECISION - 1],
+      "level-starts": [0],
+      "local-bits": 16,
+      "vertex-width": 3,
+      "edge-width": 5,
+      cost: "dm",
+      ...(costPerKm > 0 ? { "cost-per-km": costPerKm } : {}),
+    },
+  },
+  attrs: { "walk-route": 3, "geohash-precision": PRECISION, "coarse-precision": PRECISION - 1 },
   license: "ODbL-1.0",
   attribution: "© OpenStreetMap contributors",
 });

@@ -5,8 +5,8 @@
 
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DriveCH, DriveGraph, OFF_MOTORWAYS, Walk, cellsAlong, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
-import { Groups, Heap, KeyMap, SlotHeap, cellSize, packed } from "../packages/whereabouts/src/route/shared.ts";
+import { DriveCH, DriveGraph, OFF_MOTORWAYS, Walk, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
+import { Groups, Heap, cellSize, packed } from "../packages/whereabouts/src/route/shared.ts";
 import type { DriveResult, LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
 import { MokujiIndex } from "mokuji";
 import type { Source } from "mokuji";
@@ -432,54 +432,22 @@ function drivingAlong(line: LonLat[] | null, ms = 0, unconnected = 0) {
 const walkGraph = async () => (await walk()).graph;
 
 describe("walks along a drive", () => {
-  it("takes the cells within a buffer of a line", () => {
-    const size = cellSize(6);
-    const cellOf = ([lon, lat]: LonLat) => `${Math.floor((lon + 180) / size.lon)},${Math.floor((lat + 90) / size.lat)}`;
-    // A road's vertices, 100 to 300 m apart: no gap is long enough to widen it.
-    const line: LonLat[] = [];
-    for (let i = 0; i <= 50; i++) line.push([139.7 + i * 0.002, 35.66 + i * 0.0008]);
-    for (let i = 1; i <= 100; i++) line.push([139.8 + i * 0.001, 35.7]);
-    const near = cellsAlong(line, 0, 6);
-    const ids = new Set(near.map(cellOf));
-    expect(ids.size).toBe(near.length);
-    // Every cell the line passes through.
-    for (let i = 0; i + 1 < line.length; i++) {
-      for (let t = 0; t <= 1; t += 0.01) {
-        const p: LonLat = [line[i][0] + t * (line[i + 1][0] - line[i][0]), line[i][1] + t * (line[i + 1][1] - line[i][1])];
-        expect(ids.has(cellOf(p))).toBe(true);
-      }
-    }
-    // Wider with a buffer, and none further than it and half a cell's diagonal.
-    const wide = cellsAlong(line, 2000, 6);
-    expect(wide.length).toBeGreaterThan(near.length * 2);
-    const mx = 111320 * Math.cos(35.66 * (Math.PI / 180)), my = 110574;
-    const reach = 2000 + Math.hypot(size.lon * mx, size.lat * my) / 2 + 10;
-    const apart = (p: LonLat, a: LonLat, b: LonLat) => {
-      const dx = (b[0] - a[0]) * mx, dy = (b[1] - a[1]) * my, px = (p[0] - a[0]) * mx, py = (p[1] - a[1]) * my;
-      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
-      return Math.hypot(px - t * dx, py - t * dy);
-    };
-    for (const c of wide) expect(Math.min(...line.slice(1).map((b, i) => apart(c, line[i], b)))).toBeLessThan(reach);
-    // A long gap between two vertices takes a quarter of it either side: 20 km, 5 km.
-    const gap = cellsAlong([[139.7, 35.66], [139.92, 35.66]], 1000, 6);
-    const rows = new Set(gap.map((c) => Math.floor((c[1] + 90) / size.lat)));
-    expect(rows.size * size.lat * my).toBeGreaterThan(10000);
-    // A point alone is its cell, and maybe one beside it.
-    const alone = cellsAlong([[139.7, 35.66]], 0, 6).map(cellOf);
-    expect(alone).toContain(cellOf([139.7, 35.66]));
-    expect(alone.length).toBeLessThanOrEqual(4);
-  });
-
-  it("keeps a walk's search within the cells given", async () => {
+  it("takes the cells within a buffer of a line, and keeps a walk's search within the cells given", async () => {
     const g = await walkGraph();
-    const [from] = await g.docsOf([path(0, 0)]);
-    const [to] = await g.docsOf([path(49, 49)]);
+    const free = await g.route(path(0, 0), path(49, 49), { lines: false });
+    expect(free.found).toBe(true);
+    // mokuji's cellsAlong: every cell the walk's line passes through, at no buffer.
+    const near = await g.graph.cellsAlong(free.line!, 0);
+    for (const k of free.keys!) expect(near).toContain(Math.floor(k / g.graph.unit));
+    expect((await g.graph.cellsAlong(free.line!, 2000)).length).toBeGreaterThan(near.length);
+    const [from] = await g.graph.cellsAround(path(0, 0), 0);
+    const [to] = await g.graph.cellsAround(path(49, 49), 0);
     expect(from).not.toBe(to);
     const shut = await g.route(path(0, 0), path(49, 49), { within: new Set([from!]) });
     expect(shut).toMatchObject({ found: false, reason: "not connected" });
-    const open = await g.route(path(0, 0), path(49, 49), { within: new Set(g.cells.keys()) });
+    const open = await g.route(path(0, 0), path(49, 49), { within: new Set(near) });
     expect(open.found).toBe(true);
-    expect(open.metres).toBe((await g.route(path(0, 0), path(49, 49))).metres);
+    expect(open.metres).toBe(free.metres);
   });
 
   it("searches a long leg within the corridor, counting the drive's rounds and reads", async () => {
@@ -622,47 +590,5 @@ describe("how cells are kept", () => {
       for (let x = g.start(place); x < g.end(place); x++) range.push(g.at(x));
       expect(range).toEqual(g.get(place) ?? []);
     }
-  });
-
-  it("maps keys past 2^31 to numbers as a Map would, as it grows", () => {
-    const m = new KeyMap(2), map = new Map<number, number>();
-    for (let i = 0; i < 5000; i++) {
-      const key = (i % 97) * 2 ** 20 * 1009 + i * 7;
-      m.set(key, i);
-      map.set(key, i);
-    }
-    m.set(0, -5);
-    map.set(0, -5);
-    expect(m.size).toBe(map.size);
-    for (const [k, v] of map) expect([m.find(k), m.get(k), m.has(k)]).toEqual([v, v, true]);
-    // -1 marks an empty slot, and is no key; nor are other numbers below 0, nor NaN.
-    for (const none of [-1, -2, 1, 2 ** 40 + 1, 0.5, NaN]) expect([m.find(none), m.get(none), m.has(none)]).toEqual([-1, undefined, false]);
-    expect(() => m.set(-1, 0)).toThrow();
-    expect(() => m.set(1.5, 0)).toThrow();
-  });
-
-  it("takes slots off its heap in the order Heap takes entries, ties included", () => {
-    const heap = new Heap<[number, number]>(), slots = new SlotHeap();
-    const order: number[] = [], fromSlots: number[] = [];
-    const parts: number[] = [];
-    let n = 0, seed = 1;
-    const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-    for (let round = 0; round < 3000; round++) {
-      if (rand() < 0.6 || !heap.size) {
-        // Few distinct estimates, so that many tie.
-        const f = Math.floor(rand() * 20), id = n++;
-        heap.push([f, id]);
-        parts[slots.push(f)] = id;
-      } else {
-        order.push(heap.pop()[1]);
-        fromSlots.push(parts[slots.pop()]);
-      }
-    }
-    while (heap.size) {
-      order.push(heap.pop()[1]);
-      fromSlots.push(parts[slots.pop()]);
-    }
-    expect(slots.size).toBe(0);
-    expect(fromSlots).toEqual(order);
   });
 });

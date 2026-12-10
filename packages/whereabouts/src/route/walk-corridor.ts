@@ -28,45 +28,9 @@
 // left running).
 
 import type { DriveResult, DriveSearchOptions, DriveStats } from "./drive.ts";
-import { cellSize, lap, metres } from "./shared.ts";
+import { lap, metres } from "./shared.ts";
 import type { LonLat } from "./shared.ts";
 import type { WalkGraph, WalkResult } from "./walk.ts";
-
-const rad = Math.PI / 180;
-
-/** The cells of a geohash precision within `buffer` metres of a line, as
- * the [lon, lat] of their centres. A cell is taken when its centre is within
- * buffer plus half its diagonal of a segment: a few more than lie within it.
- * A segment longer than four buffers takes a quarter of its length instead. */
-export function cellsAlong(line: LonLat[], buffer: number, precision: number): LonLat[] {
-  const size = cellSize(precision);
-  const seen = new Set<number>();
-  const out: LonLat[] = [];
-  const cols = Math.round(360 / size.lon);
-  for (let i = 0; i < line.length; i++) {
-    const a = line[i], b = line[i + 1] ?? line[i];
-    // Metres a degree here, on a plane around the segment.
-    const mx = 111320 * Math.cos(a[1] * rad), my = 110574;
-    const dx = (b[0] - a[0]) * mx, dy = (b[1] - a[1]) * my, len2 = dx * dx + dy * dy;
-    const half = Math.hypot(size.lon * mx, size.lat * my) / 2;
-    const reach = Math.max(buffer, Math.sqrt(len2) / 4) + half;
-    const x0 = Math.floor((Math.min(a[0], b[0]) - reach / mx + 180) / size.lon), x1 = Math.floor((Math.max(a[0], b[0]) + reach / mx + 180) / size.lon);
-    const y0 = Math.floor((Math.min(a[1], b[1]) - reach / my + 90) / size.lat), y1 = Math.floor((Math.max(a[1], b[1]) + reach / my + 90) / size.lat);
-    for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) {
-        const id = y * cols + x;
-        if (seen.has(id)) continue;
-        const cx = (x + 0.5) * size.lon - 180, cy = (y + 0.5) * size.lat - 90;
-        const px = (cx - a[0]) * mx, py = (cy - a[1]) * my;
-        const t = len2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / len2)) : 0;
-        if (Math.hypot(px - t * dx, py - t * dy) > reach) continue;
-        seen.add(id);
-        out.push([cx, cy]);
-      }
-    }
-  }
-  return out;
-}
 
 /** What walkAlong needs of a drive: a DriveCH over the hierarchy for drives
  * off motorways (drive-ch2-local), as Drive's offMotorways. */
@@ -134,10 +98,9 @@ export async function walkAlong(
   const t0 = performance.now();
   const before = { rounds: drive.rounds, ...drive.stats };
   // The ends' cells are read while the drive is searched.
-  const ending = Promise.all([walk.block(from[0], from[1]), walk.block(to[0], to[1])]).then(async ([ba, bb]) => {
-    await walk.load([...ba, ...bb]);
+  const ending = walk.ends(from, to, wheelchair).then((x) => {
     lap(walk.phases, "ends", t0);
-    return [ba, bb];
+    return x;
   });
   const driving = (async () => {
     let r: DriveResult | undefined;
@@ -164,16 +127,14 @@ export async function walkAlong(
     const after = drive.stats;
     return { rounds: drive.rounds - before.rounds, requests: after.requests - before.requests, bytes: after.bytes - before.bytes };
   };
-  let ends: (number | null)[][];
+  let ends: { docs: number[]; near: boolean };
   try {
     ends = await ending;
   } catch (e) {
     await settled.catch(() => {});
     throw e;
   }
-  const [ba, bb] = ends;
-  const bit = wheelchair ? 2 : 1;
-  if (!walk.nearest(from[0], from[1], ba, bit) || !walk.nearest(to[0], to[1], bb, bit)) {
+  if (!ends.near) {
     // An island the paths do not reach, where the drive may snap to a road
     // across the water: said without the drive, which is waited for so that
     // nothing of this walk runs after it.
@@ -193,26 +154,25 @@ export async function walkAlong(
   if (!r.found) return searchFree(`gave up: no drive between the points to walk along (${r.reason})`);
   // The drive's line from the points themselves: it starts and ends at the vertices they snapped to.
   const line: LonLat[] = [from, ...r.line!, to];
-  const within = new Set<number>();
-  for (const d of [...ba, ...bb]) if (d !== null) within.add(d);
+  const within = new Set<number>(ends.docs);
   let tried = 0;
   for (const buffer of buffers) {
     const t1 = performance.now();
     const asked = walk.index.stats.requests;
-    const docs = await walk.docsOf(cellsAlong(line, buffer, walk.precision));
+    const docs = await walk.graph.cellsAlong(line, buffer);
     // The index's lookups, when they read: a round of their own.
-    if (walk.index.stats.requests !== asked) walk.rounds++;
+    if (walk.index.stats.requests !== asked) walk.otherRounds++;
     const wider = new Set(within);
-    for (const d of docs) if (d !== null) wider.add(d);
+    for (const d of docs) wider.add(d);
     const fresh = [...wider].filter((d) => !walk.cells.has(d));
     // Counted with the cells other legs are reading now, so that legs at once keep to maxCells together.
-    const pending = [...(walk.pending?.keys() ?? [])].filter((d) => !wider.has(d)).length;
+    const pending = [...walk.graph.reading.keys()].filter((d) => !wider.has(d)).length;
     lap(walk.phases, "corridor", t1);
     if (walk.cells.size + pending + fresh.length > maxCells) break;
     for (const d of wider) within.add(d);
     corridors.push({ buffer, docs: within.size, read: fresh.length });
     // One round: every cell of the corridor at once.
-    await walk.load(fresh);
+    await walk.graph.load(fresh);
     const w = await walk.route(from, to, { wheelchair, lines, maxKm, maxCells: Infinity, prefetch: "none", within });
     if (w.found) return { ...w, drive: said, buffer, corridors };
     tried = buffer;
