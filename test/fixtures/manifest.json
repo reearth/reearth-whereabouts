@@ -4,7 +4,7 @@
   "segments": [
     {
       "path": "east.mokuji",
-      "content_hash": "sha2-256:e8714e1126e109200e5856e49dea158c74cafb8adeb4b0f156f2d8427c87d47f",
+      "content_hash": "sha2-256:21e64ea1dda8eef1fef4ef2e2aa777826b215521c725e487b701e70ba8edf824",
       "length": 45658,
       "region": {
         "countries": [
@@ -14,7 +14,7 @@
     },
     {
       "path": "west.mokuji",
-      "content_hash": "sha2-256:118112319f3d521667692a7d5294d672ea69e22ba8cea43be38048fe33ad403c",
+      "content_hash": "sha2-256:5b1cbb0c7dd56791dfaff02324342be980228e00ab94a796ba37198b5ea8ab89",
       "length": 104049,
       "region": {
         "countries": [
@@ -79,25 +79,25 @@
   "places_codes": {
     "iata": {
       "path": "iata.mokuji",
-      "content_hash": "sha2-256:4b0c362fb69b505bcb31888a72fd6ef70f39615633dad30f2fbf7a42359aaeeb",
+      "content_hash": "sha2-256:200308511e1e5d41952dab1cffcb30c7fc0f4f1dfcfad9f76fe0564e69c22d23",
       "length": 933
     }
   },
   "places_planet": {
     "path": "planet.mokuji",
-    "content_hash": "sha2-256:cab94d01318e92f6920866eb12f5d4e9c048765037fb2f22617c09abb17f4838",
+    "content_hash": "sha2-256:29d36ea166c18085fb4f3f4768453704ba908b3c8225585af4b000ef5afdafc8",
     "length": 151786
   },
   "places_countries": {
     "JP": {
       "path": "countries/JP.mokuji",
-      "content_hash": "sha2-256:86fc6deabab9fbd7e49137ee6443a183dffb4925859936a6c55e011bce94d1da",
+      "content_hash": "sha2-256:abcf1ede3c2501e62d255320706da5188f88048d0645ec20358b2a4828a30b4f",
       "length": 45673
     }
   },
   "places_near": {
     "path": "near.mokuji",
-    "content_hash": "sha2-256:6ec83ce2ee0fbdef0b218cd3a5f774b1f5af91c5fff33444ae4ef970f523e5ac",
+    "content_hash": "sha2-256:870e034bb2d21fe4069fd7fd4b2c01174df1700db489673c11d477105a2f5d32",
     "length": 5036
   }
 }
