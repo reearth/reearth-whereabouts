@@ -670,7 +670,7 @@ export class DriveGraph implements RoundCounter {
         stats,
       });
       const t = performance.now();
-      const snapTo = (v: Vertex) => (v.numbers[2]! & flag) !== 0;
+      const snapTo = (v: Vertex) => (v.number(2) & flag) !== 0;
       // Through a hierarchy, its levels everywhere, and nothing read ahead
       // but what it reads (as the package's search through one did).
       const route = through

@@ -135,8 +135,8 @@ export function driveRules({ turns, offMotorways, allowed, allowedFrom = 1, keys
       // kind, other, cost, id, other's document, then the segment it leaves
       // by and the one it arrives by, the vertex after its start and the one
       // before its end. Its vertices between are none a rule is about.
+      // Read one by one (step.number), without the array a step's numbers make.
       const shortcut = step.kind !== "edge";
-      const n = step.numbers;
       if (offMotorways && !shortcut) {
         const bits = restrictionsOf(step.cell, edgeWidth).motor.get(index);
         if (bits !== undefined) {
@@ -145,8 +145,8 @@ export function driveRules({ turns, offMotorways, allowed, allowedFrom = 1, keys
         }
       }
       if (!turns) return outside(step.to) ? null : { state, cost };
-      const out = shortcut ? n[6] : n[4];
-      const ahead = shortcut ? n[8] : step.to;
+      const out = step.number(shortcut ? 6 : 4);
+      const ahead = shortcut ? step.number(8) : step.to;
       // The vertex's own rules, in its cell (the drive file's, or the hierarchy's).
       const { ban, multi } = restrictionsOf(step.from.payload, edgeWidth);
       const place = step.from.place;
@@ -162,15 +162,14 @@ export function driveRules({ turns, offMotorways, allowed, allowedFrom = 1, keys
       // No turning round in the road but at a dead end, which the file marks
       // over every level: in the drive file's flags (third of `n`), or the
       // hierarchy's (fourth of `p`).
-      const dead = step.from.numbers[step.from.source === "hierarchy" ? 3 : 2]! & 2;
-      if (!dead && state.back.includes(ahead)) {
+      if (state.back.includes(ahead) && !(step.from.number(step.from.source === "hierarchy" ? 3 : 2) & 2)) {
         stats.uturns++;
         return null;
       }
       if (outside(step.to)) return null;
       // After a shortcut, the vertex before its end, by its keys at every
       // level where its cell is read, as the package's search knew them.
-      return { state: shortcut ? { seg: n[7], back: keysOf?.(n[9]!) ?? [n[9]!], along, id: undefined } : { seg: out, back: step.from.keys, along, id: undefined }, cost };
+      return { state: shortcut ? { seg: step.number(7), back: keysOf?.(step.number(9)) ?? [step.number(9)], along, id: undefined } : { seg: out, back: step.from.keys, along, id: undefined }, cost };
     },
   };
 }
