@@ -28,6 +28,10 @@ export interface DriveState {
   back: number[];
   /** The longer rules it is part way along, as [rule, next step]. */
   along: number[][];
+  /** Its id, once asked (the rules' `id`): a state a step keeps is asked
+   * again. A state is never changed after it is made; one made from another
+   * is made anew, never spread from it, which would carry the old id. */
+  id?: string;
 }
 
 /** What the rules refused, counted as drive.ts counted them. */
@@ -108,8 +112,14 @@ export function driveRules({ turns, offMotorways, allowed, allowedFrom = 1, keys
     return levelOfDoc(doc) >= allowedFrom && !allowed.has(doc);
   };
   return {
-    start: () => ({ seg: 0, back: [], along: [] }),
-    id: (s) => (turns ? `${s.seg}:${s.back[0] ?? -1}:${s.along.map((x) => x.join(".")).join(",")}` : 0),
+    // Every state made with its id's slot, so that all are of one shape.
+    start: () => ({ seg: 0, back: [], along: [], id: undefined }),
+    id: (s) => {
+      if (!turns) return 0;
+      // Most states are along no longer rule: their id without the joins.
+      s.id ??= s.along.length ? `${s.seg}:${s.back[0] ?? -1}:${s.along.map((x) => x.join(".")).join(",")}` : `${s.seg}:${s.back[0] ?? -1}:`;
+      return s.id;
+    },
     step(state: DriveState, step: Step) {
       // A vertex is asked about once for each state expanded, in a new object.
       if (step.from !== last) {
@@ -160,7 +170,7 @@ export function driveRules({ turns, offMotorways, allowed, allowedFrom = 1, keys
       if (outside(step.to)) return null;
       // After a shortcut, the vertex before its end, by its keys at every
       // level where its cell is read, as the package's search knew them.
-      return { state: shortcut ? { seg: n[7], back: keysOf?.(n[9]!) ?? [n[9]!], along } : { seg: out, back: step.from.keys, along }, cost };
+      return { state: shortcut ? { seg: n[7], back: keysOf?.(n[9]!) ?? [n[9]!], along, id: undefined } : { seg: out, back: step.from.keys, along, id: undefined }, cost };
     },
   };
 }
