@@ -381,12 +381,15 @@ hierarchy the same way and writes the three into it as attrs
 `avoid-bits`, `penalty-bits` and `penalty`; the package refuses a
 hierarchy for drives off motorways with others, since its search near the
 ends weighs the drive file's edges by `OFF_MOTORWAYS`. A drive's `seconds`
-are the time driven: the search's cost (`costExact`) less what the weights
-added, from each drive edge's bits and, for the hierarchy's, from the time
-driven its unpack documents keep for each edge weighed (`c`). Where a car
-may start (flag bit 4) is in a large piece of the edges off bit 1, and the
-A* bound is the fastest of them at its time driven, which a weighed edge
-is slower than.
+are the time driven, each edge's cost in the drive file, which the
+hierarchy's unpack documents keep for each of its original edges whatever
+it weighed them; `costExact` is the search's cost, the weights in it. Where a car
+may start (flag bit 4) is in a large piece of the edges off bit 1. The
+package's own search over a drive file from before bounds A* by the
+fastest of them at its time driven, which a weighed edge is slower than;
+mokuji's, over a file of its profiles and through every hierarchy, by the
+file's `cost-per-km`, motorways included, which holds as well but expands
+more.
 
 5 is enough for both: on a small extract around 小田原厚木道路 and 関門,
 伊勢原駅 → 小田原駅 by ordinary roads alone takes 45.7 min, and with
@@ -434,15 +437,21 @@ section are from before the two fixes to prepare.py in All of Japan.
 
 Both files follow mokuji's profiles (its PROFILES.md), as their metadata
 says: drive.mokuji is a `graph-cells` file, and a hierarchy over the drive
-file's own costs a `graph-ch` file (`drive-ch` 5, whose fields were put in
-the profile's order). What the profiles do not have, such as turns, segments,
+file's own costs or, off motorways, over their weights a `graph-ch` file
+(`drive-ch` 6, the one off motorways with `costs: weighed`; 5 put the
+fields in the profile's order, and 6 an original edge's time driven after
+its point). What the profiles do not have, such as turns, segments,
 flags and lines, is this package's, after the profile's fields. Another
 reader of the profiles finds the same costs between the same vertices,
 without the turns, the U-turns kept to dead ends, or the vertices a car may
-start at, so it may snap an end elsewhere and turn where a car may not. A
-hierarchy off motorways is built over other costs, and is not `graph-ch`.
-The package reads hierarchies of `drive-ch` 4 too, for one cycle of builds:
-a Worker deployed before the files are rebuilt reads those served.
+start at, so it may snap an end elsewhere and turn where a car may not; and
+it searches the one off motorways only with rules weighing the streets
+near the ends alike. The package searches a hierarchy with mokuji/routing,
+the drive's rules given as its rules (drive-rules.ts), and reads `drive-ch`
+6 only: a hierarchy from before is built again, with its drive file. The
+files of 6 and the Worker that reads them go out together: a Worker of
+before refuses 6 (its version check, before it reads anything), and this
+one 5, each with an error and not a wrong drive.
 
 ### The hierarchy
 

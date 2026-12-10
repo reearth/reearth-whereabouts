@@ -5,9 +5,9 @@
 //
 // A file that declares mokuji's graph-cells profile (build.ts's from drive-ch
 // 5 on) is searched by mokuji/routing, with what follows kept to by the
-// rules in drive-rules.ts (routeOver); a file from before, by this class's
-// own search, which the rest of this comment describes and the hierarchies
-// (drive-ch.ts) still share. The two find drives as quick, but that mokuji's
+// rules in drive-rules.ts (routeOver), as is a hierarchy over it (drive-ch.ts);
+// a file from before, by this class's own search, which the rest of this
+// comment describes. The two find drives as quick, but that mokuji's
 // measures a radius from an end's road as well as from the point asked for,
 // within the cells read about the point, which finds a quicker drive where
 // an end is far from its road.
@@ -90,8 +90,8 @@ export interface OffMotorways {
  * with the same, and says so in its attrs. */
 export const OFF_MOTORWAYS: Readonly<OffMotorways> = Object.freeze({ avoid: 1, penalise: 6, penalty: 5 });
 
-/** What a hierarchy for drives off motorways built before the weights (no
- * `avoid-bits` in its attrs) did: keep off every edge marked, weighing none.
+/** Keeping off every edge marked, weighing none: what a hierarchy for drives
+ * off motorways built with ch.ts --avoid-bits=7 --penalise-bits=0 does.
  * DriveCH searches such a hierarchy so, near the ends too, since its
  * shortcuts leave every marked edge out. */
 export const KEEP_OFF_ALL: Readonly<OffMotorways> = Object.freeze({ avoid: 7, penalise: 0, penalty: 1 });
@@ -235,11 +235,6 @@ export interface DriveResult extends Partial<DriveDetail> {
   retried?: boolean;
   attribution?: string | null;
   license?: string | null;
-  // The hierarchy's (drive-ch.ts).
-  climbRounds?: number;
-  downVertices?: number;
-  shortcutsUsed?: number;
-  unpackRounds?: number;
 }
 
 /** How a drive is searched. The defaults are the prototype's. */
@@ -402,7 +397,7 @@ export class DriveGraph implements RoundCounter {
 
   /** A key's place in the run of all the cells' vertices, which says its geometry document and its place there; from its cell (which has to be read). */
   geoPosOf(owner: number): number | null {
-    // Read by mokuji's search, or by this class's (the hierarchy's searches, drive-ch.ts, still read its cells).
+    // Read by mokuji's search, or by this class's own.
     const doc = Math.floor(owner / this.unit);
     const g = this.cells.get(doc)?.g ?? this.routing?.cells.get(doc)?.payload.g;
     if (typeof g !== "number") return null;
@@ -648,7 +643,7 @@ export class DriveGraph implements RoundCounter {
       throw new Error(`offMotorways must keep off bit ${OFF_MOTORWAYS.avoid} and weigh at 1 or more, for the file's A* bound: ${JSON.stringify(offMotorways)}`);
     const flag = motorways ? 1 : this.offFlag;
     const ends = async (r: number[]) => {
-      const allowed = await this.allowedNear([from, to], r);
+      const allowed = await this.allowedNear([from, to], r, through ? Math.max(1, through.hierarchy.params.levels) : 1);
       const around = await Promise.all([from, to].flatMap((p) => [1, 2].map((level) => routing.cellsAround(p, level))));
       // With a hierarchy, its cells near the ends and its core come at once:
       // the two files' reads at once are one round, as the package's own
@@ -677,7 +672,7 @@ export class DriveGraph implements RoundCounter {
       const t = performance.now();
       const snapTo = (v: Vertex) => (v.numbers[2]! & flag) !== 0;
       // Through a hierarchy, its levels everywhere, and nothing read ahead
-      // but what it reads (as the package's own search through one).
+      // but what it reads (as the package's search through one did).
       const route = through
         ? await through.hierarchy.route(from, to, { radius: r.map((x, level) => (level < through.hierarchy.params.levels ? Infinity : x)), snapLevels: [1, 2], snapTo, maxCells, prefetch: false, rules })
         : await routing.route(from, to, { radius: r, snapLevels: [1, 2], snapTo, maxCells, prefetch: prefetch !== "ring" ? false : allowed ? [0] : true, rules });
@@ -717,18 +712,15 @@ export class DriveGraph implements RoundCounter {
         e++;
         // The drive file's edge: decimetres, segment; one a hierarchy's
         // unpacked into: decimetres, segment, its owner's place in the run
-        // of vertices (geoPosOf), and no cost of its own.
+        // of vertices (geoPosOf). Each costs its time driven, however the
+        // rules or a hierarchy off motorways weighed it.
         const [dm, seg, place] = edge.extra as [number, number, number?];
         segs.push(seg);
         levels[edge.level] += dm / 10000;
-        seconds += edge.cost ?? 0;
+        seconds += edge.cost;
         if (detail) pieces.push({ from: edge.from, to: edge.to, dm, a: edge.points[0], b: edge.points[1], pos: place ?? this.geoPosOf(Math.min(edge.from, edge.to)) });
       } else segs.push(0);
     }
-    // Through a hierarchy, whose shortcuts' edges have no cost of their own
-    // and which no rule weighs (drives on motorways only: routeThrough),
-    // the time driven is the cost.
-    if (through) seconds = route.cost!;
     const km = levels[0] + levels[1] + levels[2];
     const out: DriveResult = {
       found: true,
@@ -752,11 +744,14 @@ export class DriveGraph implements RoundCounter {
     return out;
   }
 
-  /** The level-1 and level-2 cells the radii let a search use, or null when they are infinite. */
-  async allowedNear(ends: LonLat[], radius: number[]): Promise<number[] | null> {
-    if (!Number.isFinite(radius[1]) || !Number.isFinite(radius[2])) return null;
+  /** The cells of the levels from `from` (1 or 2) the radii let a search
+   * use, or null when they are infinite. Through a hierarchy over levels 0
+   * and 1, level 1 is followed everywhere in it: from 2. */
+  async allowedNear(ends: LonLat[], radius: number[], from = 1): Promise<number[] | null> {
+    const levels = [1, 2].filter((l) => l >= from);
+    if (levels.some((l) => !Number.isFinite(radius[l]))) return null;
     const docs: number[] = [];
-    for (const level of [1, 2]) for (const p of ends) docs.push(...(await this.cover(level, p, radius[level])));
+    for (const level of levels) for (const p of ends) docs.push(...(await this.cover(level, p, radius[level])));
     return [...new Set(docs)];
   }
 

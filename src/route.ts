@@ -361,7 +361,7 @@ function lap(phases: Phases, phase: string, since: number): number {
  * route, the search; body; stringify), then the search's own (RouteStats'
  * phases) as route_<phase>: a walk along a drive's route_corridor is the
  * drive searched (beside route_ends) and the corridor's cells looked up;
- * the drive's own io, climb and search are not in the others. In a Worker the clock moves only with I/O
+ * the drive's own io and search are not in the others. In a Worker the clock moves only with I/O
  * (Phases): a phase of CPU alone, after the last I/O, reads 0, and its CPU
  * is in neither its phase nor `total`. */
 function timings(mine: Phases, search: Phases): string[] {

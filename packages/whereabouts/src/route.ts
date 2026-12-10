@@ -10,8 +10,9 @@
 //   await walk.route([[139.6989, 35.6915], [139.6917, 35.6896]]);
 //
 // The files are built by pipeline/drive-route and pipeline/walk-route, and
-// the searches are the prototypes' in proto/, ported: drive.ts (route.js), drive-ch.ts (ch.js),
-// walk.ts (walk-route/route.js). What is new here is a route through points
+// the searches are the prototypes' in proto/, ported: drive.ts (route.js),
+// walk.ts (walk-route/route.js); a drive over a file of mokuji's profiles,
+// and every drive through a hierarchy (drive-ch.ts), is mokuji/routing's. What is new here is a route through points
 // on the way (a leg between each two, searched at once), one shape of result
 // for both, and turn-by-turn instructions (instructions.ts).
 //
@@ -40,7 +41,7 @@ export type { Direction, Instruction, InstructionStep, InstructionType } from ".
 export type {
   DriveCell, DriveDetail, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveRoad, DriveSearchOptions, DriveStats, DriveStep, Junction, JunctionKind, OffMotorways, RoadRoute, Snap,
 } from "./route/drive.ts";
-export type { CHCell, CHCore } from "./route/drive-ch.ts";
+export type { CHCore } from "./route/drive-ch.ts";
 export type { WalkCell, WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";
 export type { CorridorDrive, WalkAlongOptions, WalkAlongResult } from "./route/walk-corridor.ts";
 export type { FileSource, LonLat, Phases, ReadStats } from "./route/shared.ts";
@@ -86,9 +87,8 @@ export interface RouteLeg {
  * after opening the files. Legs searched at once each count their rounds. */
 export interface RouteStats extends ReadStats {
   rounds: number;
-  /** Milliseconds by phase: `ends` (the cells around the points), `climb`
-   * (a hierarchy's way down to the destination), `search`, `unpack` (a
-   * hierarchy's shortcuts), `detail` (the line file), `join` (the legs into
+  /** Milliseconds by phase: `ends` (the cells around the points),
+   * `search` (a hierarchy's shortcuts unpacked too), `detail` (the line file), `join` (the legs into
    * one route, with its `instructions`), and within them `io` (waiting
    * for the cells' reads: not the index lookups or the line file's) and
    * `parse` (reading the cells' JSON); each the sum over the legs. See

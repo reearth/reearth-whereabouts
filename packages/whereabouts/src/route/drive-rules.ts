@@ -121,7 +121,7 @@ export function driveRules({ turns, offMotorways, allowed, allowedFrom = 1, keys
       if (step.kind === "level") return outside(step.to) ? null : { state };
       let cost = step.cost;
       const index = step.index;
-      // A hierarchy's edge (pipeline/drive-route/ch.ts, drive-ch 5): vertex,
+      // A hierarchy's edge (pipeline/drive-route/ch.ts, drive-ch 6): vertex,
       // kind, other, cost, id, other's document, then the segment it leaves
       // by and the one it arrives by, the vertex after its start and the one
       // before its end. Its vertices between are none a rule is about.

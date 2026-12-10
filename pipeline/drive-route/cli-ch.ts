@@ -80,7 +80,7 @@ for (const [name, from, to] of SAMPLES) {
     out.push({ name, run, turns: true, ms, ...r, line: undefined });
     if (!json) {
       console.log(r.found
-        ? `${name} [${run}] ${r.km} km, ${(r.seconds / 60).toFixed(1)} min — ${r.expanded} expanded, ${r.rounds} rounds${r.climbRounds !== undefined ? ` (climb ${r.climbRounds}, unpack ${r.unpackRounds}, ${r.shortcutsUsed} shortcuts)` : ""}, ${r.stats.requests} reads, ${(r.stats.bytes / 1024 / 1024).toFixed(2)} MB${r.stats.chBytes !== undefined ? ` (${(r.stats.chBytes / 1024 / 1024).toFixed(2)} MB hierarchy)` : ""}, ${ms} ms${names ? describe(r) : ""}`
+        ? `${name} [${run}] ${r.km} km, ${(r.seconds / 60).toFixed(1)} min — ${r.expanded} expanded, ${r.rounds} rounds, ${r.stats.requests} reads, ${(r.stats.bytes / 1024 / 1024).toFixed(2)} MB${r.stats.chBytes !== undefined ? ` (${(r.stats.chBytes / 1024 / 1024).toFixed(2)} MB hierarchy)` : ""}, ${ms} ms${names ? describe(r) : ""}`
         : `${name} [${run}] not found (${r.reason}), ${ms} ms`);
     }
   }

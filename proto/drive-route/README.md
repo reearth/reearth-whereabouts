@@ -5,8 +5,8 @@ levels, `ch.js` over a hierarchy), and a page that runs it. The file, how it
 is built and what was measured are in
 [pipeline/drive-route](../../pipeline/drive-route/README.md); the search the
 API runs is these, ported (packages/whereabouts/src/route/drive.ts and
-drive-ch.ts). `ch.js` reads hierarchies of `drive-ch` 4 only; the package
-reads 4 and 5, which ch.ts writes now.
+drive-ch.ts, which searches with mokuji/routing since). `ch.js` reads
+hierarchies of `drive-ch` 4 only; the package reads 6, which ch.ts writes now.
 
 ```sh
 node proto/drive-route/serve.ts work/drive-route/drive.mokuji   # the page, http://localhost:8790/ (127.0.0.1 only)

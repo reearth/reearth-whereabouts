@@ -66,10 +66,9 @@
 // there and not the tens of thousands a city's cell owns:
 //   s  the shortcuts: [id, first child id, second child id, the children's
 //      unpack document] (the children are owned by its middle vertex)
-//   c  the original edges weighed: [id, tenths of a second driven], so that
-//      a drive says the time driven, not its weight (none if none is)
 //   o  the original edges: [id, level, the start's key at that level, the
-//      end's, the end's lon * 1e6, lat * 1e6, decimetres, segment, the
+//      end's, the end's lon * 1e6, lat * 1e6, tenths of a second driven
+//      (the drive file's cost, whatever the hierarchy weighed it), decimetres, segment, the
 //      piece's owner's place in the drive file's run of all its cells'
 //      vertices, which says its document in the line file (drive-lines.mokuji,
 //      bound to the same drive.mokuji) and its place there] (the start's
@@ -105,6 +104,8 @@ const CORE = Number(coreArg ?? 8000);
 // keys.tsv as the one read here, and with mokuji 0.4.0 or later.
 const driveBlob = await openAsBlob(drivePath);
 const drive = await MokujiIndex.open({ read: async (o: number, l: number) => new Uint8Array(await driveBlob.slice(o, o + l).arrayBuffer()) });
+// graph-ch is over a graph-cells network: the package searches a hierarchy with mokuji/routing.
+if (drive.profile?.id !== "graph-cells") throw new Error(`${drivePath} declares no graph-cells profile: build it again (build.ts)`);
 if (!drive.digest) throw new Error(`${drivePath} has no digest: build it with mokuji 0.4.0 or later`);
 const UNIT = 2 ** 20;
 // The line file's documents (build.ts): the drive file's cells' vertices in
@@ -178,7 +179,7 @@ function addEdge(a: number, b: number, cost: number, dm: number, first: number, 
 }
 const core = new Uint8Array(n);
 let leftOff = 0, weighed = 0;
-const driven = new Map<number, number>(); // an original weighed → its tenths of a second driven
+const driven = new Map<number, number>(); // an original → its tenths of a second driven, its cost in drive.mokuji
 await eachLine("edges.tsv", (row) => {
   const [a, b, fwd, bwd, m, L, seg, motorway] = row.map(Number);
   for (const [u, w, t] of [[a, b, fwd], [b, a, bwd]]) {
@@ -199,11 +200,11 @@ await eachLine("edges.tsv", (row) => {
   if (k > 1) weighed++;
   if (fwd >= 0) {
     const e = addEdge(ia, ib, fwd * k, dm, seg + 1, seg + 1, ib, ia, -1, -1, -1, L);
-    if (k > 1) driven.set(e, fwd);
+    driven.set(e, fwd);
   }
   if (bwd >= 0) {
     const e = addEdge(ib, ia, bwd * k, dm, -(seg + 1), -(seg + 1), ia, ib, -1, -1, -1, L);
-    if (k > 1) driven.set(e, bwd);
+    driven.set(e, bwd);
   }
 });
 for (const v of turning) if (index.has(v)) core[index.get(v)!] = 1;
@@ -416,7 +417,7 @@ const vdoc = Int32Array.from({ length: n }, (_, v) => docIndex.get(termOf(v))!);
 const docOfV = (v: number) => vdoc[v];
 const docs = terms.map(() => ({ k: [] as number[], p: [] as number[], u: [] as number[], e: [] as number[], w: 0, t: [] as number[], m: [] as number[], local: new Map<number, number>(), owners: [] as number[] }));
 // What unpacking needs, by the vertex that owns it.
-const unpackOf = new Map<number, { s: number[][]; o: number[][]; c: number[] }>();
+const unpackOf = new Map<number, { s: number[][]; o: number[][] }>();
 const point = (v: number) => lonlat.get(ids[v])!.map((c) => Math.round(c * 1e6));
 for (const v of byRank) {
   const d = docs[docOfV(v)];
@@ -441,12 +442,11 @@ for (let e = 0; e < E.from.length; e++) {
   // What unpacking needs, in the owner's unpack document: a shortcut's
   // children (owned by its middle vertex, so in the middle's document); an
   // original's level, its ends' keys at that level and their points.
-  if (!unpackOf.has(owner)) unpackOf.set(owner, { s: [], o: [], c: [] });
+  if (!unpackOf.has(owner)) unpackOf.set(owner, { s: [], o: [] });
   const u = unpackOf.get(owner)!;
   if (L < 0) u.s.push([e, E.c1[e], E.c2[e], E.mid[e]]);
   else {
-    u.o.push([e, L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), E.dm[e], E.first[e], geoPos(keyAt(L, ids[a]), keyAt(L, ids[b]))]);
-    if (driven.has(e)) u.c.push(e, driven.get(e)!);
+    u.o.push([e, L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), driven.get(e)!, E.dm[e], E.first[e], geoPos(keyAt(L, ids[a]), keyAt(L, ids[b]))]);
   }
 }
 // Cut each document's owners into unpack documents (see the top).
@@ -498,14 +498,13 @@ docs.forEach((d) => {
 // The unpack documents, after the others, named by their numbers alone.
 const unpackSizes: number[] = [];
 for (const group of unpackGroups) {
-  const s: number[] = [], o: number[] = [], c: number[] = [];
+  const s: number[] = [], o: number[] = [];
   for (const v of group) {
     const u = unpackOf.get(v)!;
     for (const [e, c1, c2, mid] of u.s) s.push(e, c1, c2, unpackDocOf[mid]);
     for (const r of u.o) o.push(...r);
-    c.push(...u.c);
   }
-  const text = JSON.stringify(c.length ? { s, o, c } : { s, o });
+  const text = JSON.stringify({ s, o });
   unpackSizes.push(text.length);
   builder.addDocument(text);
 }
@@ -518,11 +517,11 @@ const meta = encodeMetadata({
   sources: [{ contentHash: "sha2-256:" + driveHash, uri: "drive.mokuji", bound: { digest: drive.digest, length: statSync(drivePath).size } }],
   generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/ch.ts" },
   tokenizerId: "identity",
-  // The hierarchy over the drive file's own costs is a graph-ch file (mokuji's
-  // PROFILES.md); one off motorways, over other costs, is this package's alone.
-  // Only over a drive file that is itself graph-cells.
-  ...(noMotorways || drive.profile?.id !== "graph-cells" ? {} : { profile: { id: "graph-ch", params: { levels: LEVELS, precision: PRECISION, "unpack-start": terms.length, "vertex-width": 4, "edge-width": 10, "original-width": 9 } } }),
-  attrs: { "drive-ch": 5, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID, "penalty-bits": PENALISE, penalty: PENALTY } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
+  // A graph-ch file (mokuji's PROFILES.md), over the drive file's own costs,
+  // or off motorways over their weights (`costs: weighed`), which a search
+  // weighs the streets near the ends alike by (drive-rules.ts).
+  profile: { id: "graph-ch", params: { levels: LEVELS, precision: PRECISION, "unpack-start": terms.length, "vertex-width": 4, "edge-width": 10, "original-width": 10, ...(noMotorways ? { costs: "weighed" } : {}) } },
+  attrs: { "drive-ch": 6, levels: LEVELS, "unpack-start": terms.length, motorways: !noMotorways, ...(noMotorways ? { "avoid-bits": AVOID, "penalty-bits": PENALISE, penalty: PENALTY } : {}), "top-doc": TOPDOC, "local-bits": 20, "geohash-precision": PRECISION },
   license: "ODbL-1.0",
   // The drive file's credit: this file is made from it.
   attribution: drive.attribution ?? undefined,

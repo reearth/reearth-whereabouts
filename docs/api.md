@@ -1133,8 +1133,8 @@ route Worker gives each phase of a search: its own (`request`, `manifest`,
 `admit`, `prepare` for the files opened and a hierarchy's core read,
 `route` for the search, `body`, `stringify`), and the search's within
 `route` (`route_ends`, the cells around the points; `route_corridor`, a
-long walk's drive and its corridor's cells looked up (below); `route_climb`;
-`route_search`; `route_unpack`; `route_detail`, the line file;
+long walk's drive and its corridor's cells looked up (below);
+`route_search`, a hierarchy's shortcuts unpacked too; `route_detail`, the line file;
 `route_join` with `route_instructions`; and within those `route_io` and
 `route_parse`, the waits for the cells' reads and the reading of their
 JSON), each summed over the legs searched at once, so that `route_io` may

@@ -31,14 +31,6 @@ export function metres(lon1: number, lat1: number, lon2: number, lat2: number): 
   return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
 }
 
-/** Whether two points at these latitudes are surely more than `m` metres
- * apart by metres(), whatever their longitudes: the distance on the sphere
- * is never less than the difference in latitude (with a margin for rounding).
- * A cheap test before metres() over many points. */
-export function apartByLatitude(lat1: number, lat2: number, m: number): boolean {
-  return Math.abs(lat2 - lat1) * rad * 6371008.8 > m * (1 + 1e-9) + 1e-6;
-}
-
 /** Metres in a degree of latitude, near enough for covering cells. */
 export const METRES_A_DEGREE = 111320;
 
