@@ -3,6 +3,15 @@
 // route.js, the same search over the same file; how the file holds the graph
 // is in pipeline/drive-route/README.md and build.ts's header.
 //
+// A file that declares mokuji's graph-cells profile (build.ts's from drive-ch
+// 5 on) is searched by mokuji/routing, with what follows kept to by the
+// rules in drive-rules.ts (routeOver); a file from before, by this class's
+// own search, which the rest of this comment describes and the hierarchies
+// (drive-ch.ts) still share. The two find drives as quick, but that mokuji's
+// measures a radius from an end's road as well as from the point asked for,
+// within the cells read about the point, which finds a quicker drive where
+// an end is far from its road.
+//
 // A* in tenths of a second over (vertex, level) states, bounded by the
 // straight line at the file's fastest edge, less 1%: the line is measured on
 // a sphere and the roads on the spheroid, which differ by up to 0.3% here.
@@ -49,6 +58,9 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
+import { RoutingGraph } from "mokuji/routing";
+import { driveRules } from "./drive-rules.ts";
+import type { DriveRuleStats } from "./drive-rules.ts";
 import { Groups, Heap, METRES_A_DEGREE, attrs, cellSize, guessLines, lap, metres, packed } from "./shared.ts";
 import type { FileSource, LonLat, Numbers, Phases, ReadStats } from "./shared.ts";
 
@@ -282,8 +294,20 @@ export class DriveGraph implements RoundCounter {
   /** Off motorways, the flag bit of a vertex a car may start or end at. */
   offFlag: number;
   cells = new Map<number, DriveCell>();
+  /** mokuji's search over the file, where it declares graph-cells (build.ts
+   * does from drive-ch 5 on); null for a file from before, which this
+   * class's own search reads. */
+  routing: RoutingGraph | null;
   levelStarts: number[];
-  rounds = 0;
+  /** Rounds of reads: this class's own (its cells, the line file's detail)
+   * and, where mokuji's search reads the cells, its. */
+  get rounds(): number {
+    return this.ownRounds + (this.routing?.rounds ?? 0);
+  }
+  set rounds(n: number) {
+    this.ownRounds = n - (this.routing?.rounds ?? 0);
+  }
+  private ownRounds = 0;
   /** What the searches over it spent, by phase (a hierarchy's included). */
   phases: Phases = {};
   linesSource: LinesSource;
@@ -314,6 +338,7 @@ export class DriveGraph implements RoundCounter {
     // A drive file from before the line file held its geometry documents
     // after the cells ("geo-start"); it is read without them.
     this.linesSource = a["geo-start"] === undefined ? lines : { source: null };
+    this.routing = index.profile?.id === "graph-cells" ? new RoutingGraph(index) : null;
   }
 
   /**
@@ -363,9 +388,11 @@ export class DriveGraph implements RoundCounter {
 
   /** A key's place in the run of all the cells' vertices, which says its geometry document and its place there; from its cell (which has to be read). */
   geoPosOf(owner: number): number | null {
-    const cell = this.cells.get(Math.floor(owner / this.unit));
-    if (!cell || cell.g === undefined) return null;
-    return cell.g + (owner % this.unit);
+    // Read by mokuji's search, or by this class's (the hierarchy's searches, drive-ch.ts, still read its cells).
+    const doc = Math.floor(owner / this.unit);
+    const g = this.cells.get(doc)?.g ?? this.routing?.cells.get(doc)?.payload.g;
+    if (typeof g !== "number") return null;
+    return g + (owner % this.unit);
   }
 
   /**
@@ -564,6 +591,7 @@ export class DriveGraph implements RoundCounter {
     const t0 = performance.now();
     // The line file is opened while the search runs, if wanted.
     if (detail && this.hasDetail) this.openLines().catch(() => {});
+    if (this.routing) return this.routeOver(this.routing, from, to, { prefetch, radius, maxCells, turns, motorways, offMotorways, detail }, t0);
     const [da, db] = await Promise.all([this.snap(from[0], from[1]), this.snap(to[0], to[1])]);
     // With finite radii, the cells of levels 1 and 2 near the ends come in the same round.
     const allowed = await this.allowedNear([from, to], radius);
@@ -582,6 +610,107 @@ export class DriveGraph implements RoundCounter {
       r = { ...(await this.search(a, b, { from, to, prefetch, radius: wider, maxCells, allowed: allowed2, turns, motorways, offMotorways, detail })), retried: true };
     }
     return { ...r, snapped: [a.m, b.m], ...this.credit };
+  }
+
+  /**
+   * route() over mokuji's search, with the drive's rules (drive-rules.ts):
+   * the cells the ends snap in and those the radii let the search use are
+   * read in one round before it, as this class's own search reads them.
+   */
+  private async routeOver(
+    routing: RoutingGraph,
+    from: LonLat,
+    to: LonLat,
+    { prefetch, radius, maxCells, turns, motorways, offMotorways, detail }: Required<Omit<DriveSearchOptions, "flat">>,
+    t0: number,
+  ): Promise<DriveResult> {
+    // As the package's own search: the vertices a car may start at off
+    // motorways are the file's for OFF_MOTORWAYS, and a weight below 1 would
+    // break mokuji's bound. That bound is the profile's, the fastest edge's
+    // of all, motorways included: off them a drive is searched as truly, but
+    // expands more than with the package's, which bounds by the fastest left.
+    if (!motorways && (!(offMotorways.avoid & OFF_MOTORWAYS.avoid) || !(offMotorways.penalty >= 1)))
+      throw new Error(`offMotorways must keep off bit ${OFF_MOTORWAYS.avoid} and weigh at 1 or more, for the file's A* bound: ${JSON.stringify(offMotorways)}`);
+    const flag = motorways ? 1 : this.offFlag;
+    const ends = async (r: number[]) => {
+      const allowed = await this.allowedNear([from, to], r);
+      const around = await Promise.all([from, to].flatMap((p) => [1, 2].map((level) => routing.cellsAround(p, level))));
+      await routing.load([...around.flat(), ...(allowed ?? [])]);
+      return allowed;
+    };
+    const run = async (r: number[], allowed: number[] | null) => {
+      const stats: DriveRuleStats = { expanded: 0, banned: 0, uturns: 0 };
+      const rules = driveRules({
+        turns,
+        offMotorways: motorways ? null : offMotorways,
+        allowed: allowed ? new Set(allowed) : null,
+        unit: this.unit,
+        edgeWidth: routing.params.edgeWidth,
+        levelOfDoc: (d) => this.levelOfDoc(d),
+        stats,
+      });
+      const t = performance.now();
+      const route = await routing.route(from, to, { radius: r, snapLevels: [1, 2], snapTo: (v) => (v.numbers[2]! & flag) !== 0, maxCells, prefetch: prefetch !== "ring" ? false : allowed ? [0] : true, rules });
+      lap(this.phases, "search", t);
+      return { route, stats };
+    };
+    let allowed = await ends(radius);
+    lap(this.phases, "ends", t0);
+    let { route, stats } = await run(radius, allowed);
+    let retried = false;
+    if (!route.found && route.reason === "not connected" && Number.isFinite(radius[2])) {
+      const wider = radius.map((x) => x * 3);
+      const t1 = performance.now();
+      allowed = await ends(wider);
+      lap(this.phases, "ends", t1);
+      ({ route, stats } = await run(wider, allowed));
+      retried = true;
+    }
+    const rounds = () => this.rounds;
+    const base = { motorways, ...stats, cellsRead: routing.cells.size, rounds: rounds(), stats: { ...this.stats }, ...(retried ? { retried } : {}), ...this.credit };
+    if (!route.found) return { found: false, reason: route.reason === "no vertex near an end" ? "no road near a point" : route.reason, ...base, ...(route.snapped ? { snapped: route.snapped } : {}) };
+    const keys = route.keys!;
+    const edges = route.edges!;
+    // A step between two keys is an edge driven, or a change of level (segment 0).
+    // mokuji lists a key once where a route stays at it, and every edge: an
+    // edge from a vertex to itself would part them, which prepare.py drops.
+    const segs: number[] = [];
+    const levels = [0, 0, 0];
+    let seconds = 0;
+    const pieces: DrivePiece[] = [];
+    let e = 0;
+    for (let i = 1; i < keys.length; i++) {
+      const edge = edges[e];
+      if (edge && edge.from === keys[i - 1] && edge.to === keys[i]) {
+        e++;
+        const [dm, seg] = edge.extra as [number, number];
+        segs.push(seg);
+        levels[edge.level] += dm / 10000;
+        seconds += edge.cost!;
+        if (detail) pieces.push({ from: edge.from, to: edge.to, dm, a: routing.point(edge.from), b: routing.point(edge.to), pos: this.geoPosOf(Math.min(edge.from, edge.to)) });
+      } else segs.push(0);
+    }
+    const km = levels[0] + levels[1] + levels[2];
+    const out: DriveResult = {
+      found: true,
+      ...base,
+      // The keys the drive starts and ends at: the goal's may be its key at
+      // another level than the one it was snapped by.
+      ends: [keys[0], keys[keys.length - 1]],
+      seconds: Math.round(seconds / 10),
+      costExact: route.cost,
+      km: +km.toFixed(2),
+      metres: Math.round(km * 1000),
+      kmByLevel: levels.map((x) => +x.toFixed(1)),
+      line: route.line,
+      keys,
+      segs,
+      snapped: route.snapped,
+    };
+    const t2 = performance.now();
+    if (detail && this.hasDetail) Object.assign(out, await this.detail(pieces), { rounds: rounds(), stats: { ...this.stats } });
+    lap(this.phases, "detail", t2);
+    return out;
   }
 
   /** The level-1 and level-2 cells the radii let a search use, or null when they are infinite. */

@@ -137,6 +137,33 @@ describe("drive", () => {
     expect(new Set(bits)).toEqual(new Set([1, 4, 6]));
   });
 
+  it("searches a file that declares graph-cells with mokuji's search, as quick as its own search over a file from before", async () => {
+    const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)], [street(2, 28), street(29, 4)]];
+    for (const options of [{}, { motorways: false }, { turns: false }, { radius: [Infinity, Infinity, Infinity] }]) {
+      for (const [a, b] of pairs) {
+        const profiled = await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null });
+        expect(profiled.routing).not.toBeNull();
+        // A file from before declares no profile: the package's own search reads it.
+        const before = await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null });
+        before.routing = null;
+        const [r, s] = [await profiled.route(a, b, options), await before.route(a, b, options)];
+        expect(r.found).toBe(true);
+        expect([r.seconds, r.costExact, r.metres]).toEqual([s.seconds, s.costExact, s.metres]);
+        // The same ends, if maybe by their keys at another level.
+        expect([r.line![0], r.line![r.line!.length - 1]]).toEqual([s.line![0], s.line![s.line!.length - 1]]);
+        expect([r.kmByLevel, r.segs!.length]).toEqual([s.kmByLevel, r.keys!.length - 1]);
+        expect(r.expanded).toBeGreaterThan(0);
+        // mokuji's reads are the drive's rounds, as its own were.
+        expect(r.rounds).toBe(profiled.rounds);
+        expect(r.rounds).toBeGreaterThan(0);
+      }
+    }
+    // Through openDrive, without a hierarchy, a drive counts the rounds mokuji read.
+    const d = await openDrive(source(env.FIXTURE_DRIVE), { lines: source(env.FIXTURE_DRIVE_LINES) });
+    const r = found(await d.route([street(3, 3), street(30, 30)], { hierarchy: false }));
+    expect(r.stats.rounds).toBeGreaterThanOrEqual(2);
+  });
+
   it("finds the same drives with the hierarchies as with the levels", async () => {
     const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)]];
     for (const ch of [[env.FIXTURE_DRIVE_CH, env.FIXTURE_DRIVE_CH_LOCAL], [env.FIXTURE_DRIVE_CH2, env.FIXTURE_DRIVE_CH2_LOCAL]]) {
@@ -146,7 +173,11 @@ describe("drive", () => {
           const withCH = found(await d.route([a, b], { motorways }));
           const levels = found(await d.route([a, b], { motorways, hierarchy: false }));
           expect(withCH.seconds).toBe(levels.seconds);
-          expect(withCH.geometry).toEqual(levels.geometry);
+          // As long, not the same line: on the fixture's grid of streets,
+          // drives as quick as each other are many (round a block either
+          // way), and the two searches (mokuji's over the levels, this
+          // package's over a hierarchy) may take either.
+          expect(withCH.metres).toBe(levels.metres);
         }
       }
     }
