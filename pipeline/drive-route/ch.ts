@@ -55,7 +55,8 @@
 //      start, key before the end]
 //      kind 0: up, from the vertex to a higher one; 1: down, from a higher
 //      one (other) to the vertex; 2: between two core vertices, from the
-//      vertex. An original edge has its segment as first and last.
+//      vertex. An original edge has its link as first and last: its signed
+//      segment where a rule is about it, else 0, as drive.mokuji has it.
 //   t, q  the turns and the steps of longer rules at its core vertices, as
 //      drive.mokuji's (indices into k): graph-ch's transitions and sequences.
 // Then the unpack documents, read only for a drive's path, from
@@ -151,6 +152,8 @@ for (const row of read("turns.tsv")) turning.add(+row.split("\t")[0]);
 const multi = read("multiturns.tsv").map((r) => r.split("\t").map(Number)); // rule step vertex from to last
 for (const [, , v] of multi) turning.add(v);
 const between = new Set(multi.filter((r) => !r[5]).map((r) => Math.abs(r[4]) - 1));
+// The segments (as seg + 1) a rule is about: those that are links in the file.
+const linked = new Set<number>();
 
 // Directed edges, growable: original first, then shortcuts.
 // An original edge keeps its level (a shortcut has -1), so that a path
@@ -189,11 +192,13 @@ await eachLine("edges.tsv", (row) => {
   // A road weighed: its weight here, its time driven in the unpack document.
   const k = motorway & PENALISE ? PENALTY : 1;
   if (k > 1) weighed++;
-  // Its link, as drive.mokuji has it (build.ts): the segment, signed by the
-  // way it is driven, where a rule is about it, else 0 (graph-ch: an
-  // original's ends are its own link twice). prepare.py writes no edge from
-  // a vertex to itself, so no vertex has a loop to be kept in the core for.
-  const link = turning.has(a) || turning.has(b) || between.has(seg) ? seg + 1 : 0;
+  // Its segment, signed by the way it is driven, as its first and last
+  // while contracting: a witness and the grouping of a vertex's neighbours
+  // tell edges apart by it. The file has the link instead (wire()). prepare.py
+  // writes no edge from a vertex to itself, so no vertex has a loop to be
+  // kept in the core for.
+  const link = seg + 1;
+  if (turning.has(a) || turning.has(b) || between.has(seg)) linked.add(link);
   if (fwd >= 0) {
     const e = addEdge(ia, ib, fwd * k, dm, link, link, ib, ia, -1, -1, -1, L);
     driven.set(e, fwd);
@@ -206,6 +211,9 @@ await eachLine("edges.tsv", (row) => {
   }
 });
 for (const v of turning) if (index.has(v)) core[index.get(v)!] = 1;
+// An edge's link as drive.mokuji has it (build.ts): its signed segment where a
+// rule is about it, else 0 (graph-ch: an original's ends are its link twice).
+const wire = (signed: number) => (linked.has(Math.abs(signed)) ? signed : 0);
 const originals = E.from.length;
 // The places counted as the drive file's cells have their edges, on a few of
 // them: keys.tsv and edges.tsv are this drive.mokuji's.
@@ -447,7 +455,7 @@ for (let e = 0; e < E.from.length; e++) {
   kinds[kind]++;
   const d = docs[docOfV(owner)];
   const L = E.level[e];
-  d.e.push(d.local.get(owner)!, kind, keyOf(other), E.cost[e], e, docOfV(other), E.first[e], E.last[e], keyOf(E.fnext[e]), keyOf(E.lprev[e]));
+  d.e.push(d.local.get(owner)!, kind, keyOf(other), E.cost[e], e, docOfV(other), wire(E.first[e]), wire(E.last[e]), keyOf(E.fnext[e]), keyOf(E.lprev[e]));
   // What unpacking needs, in the owner's unpack document: a shortcut's
   // children (owned by its middle vertex, so in the middle's document); an
   // original's level, its ends' keys at that level and their points.
@@ -457,7 +465,7 @@ for (let e = 0; e < E.from.length; e++) {
   else {
     // graph-ch's original edge, the drive file's numbers past its first
     // three (decimetres, segment), and its place there last (`places`).
-    u.o.push([e, L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), driven.get(e)!, E.dm[e], E.first[e], placeOf.get(e)!]);
+    u.o.push([e, L, keyAt(L, ids[a]), keyAt(L, ids[b]), ...point(b), driven.get(e)!, E.dm[e], wire(E.first[e]), placeOf.get(e)!]);
   }
 }
 // Cut each document's owners into unpack documents (see the top).

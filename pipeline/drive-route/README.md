@@ -501,7 +501,9 @@ ignored them would miss drives); one that ignores them searches the levels.
   - the segment it leaves by and the one it arrives by;
   - the vertex after its start and the one before its end.
 - **Witnesses.** A path proves a shortcut needless only if:
-  - it leaves and arrives by the same segments where an end is core;
+  - it leaves and arrives by the same segments where an end is core (ch.ts
+    tells edges apart by their segments while it contracts; the file has
+    their links, 0 where no rule is about them, as graph-ch asks);
   - it passes core vertices only by moves no rule is about there (not a
     banned turn, not a step, not along a segment between steps, not a
     U-turn).

@@ -105,7 +105,7 @@ await walk.route([[139.765, 35.6812], [139.7967, 35.7148]], { wheelchair: true }
 A walk reads the eight cells around each cell it needs as well, as the
 prototype's page does: more bytes, fewer rounds. A leg over 20 km
 (`longWalk`) with a `drive` given is searched along a drive off motorways
-between its points: the walk file's cells within 2 km of the drive are read
+between its points, a drive that keeps to the turn rules: the walk file's cells within 2 km of the drive are read
 at once, and the walk is the shortest within them: about ten rounds, the
 drive's included, instead of hundreds, but not always the shortest of all
 (`walk-corridor.ts`).
@@ -202,8 +202,10 @@ const { line, edges } = await lines.follow(route.edges);
 // [road's name, junction at the start, its kind, junction at the end, its kind, then route name, network, ref for each route]
 ```
 
-That is the quickest drive on motorways that the package finds, its line
-and its roads' names. What it does not give is this package's: a drive off
+That is the quickest drive on motorways, its line and its roads' names, the
+same as the package's but where an end is far from its road: the package
+reads streets and main roads only in the cells around the points asked for,
+and tries wider ones if it finds no drive. What it does not give is this package's: a drive off
 motorways, which keeps off the edges the drive file marks (`h`, `hb`) and
 weighs toll roads (its hierarchy, `drive-ch2-local`, needs the same weights
 on the streets near the ends: `drive-rules.ts`); the time and length in
