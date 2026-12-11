@@ -147,6 +147,12 @@ export class DriveCH implements RoundCounter {
    * `turns` true (see the top). A drive not connected is searched again
    * with wider radii, as drive.ts does. */
   async route(from: LonLat, to: LonLat, options: Omit<DriveSearchOptions, "prefetch" | "offMotorways"> = {}): Promise<DriveResult> {
+    return (await this.routeLegs([from, to], options))[0]!;
+  }
+
+  /** route() for each leg of `points` (two or more), searched at once over
+   * this hierarchy's reader, as mokuji's routeThrough does. */
+  async routeLegs(points: LonLat[], options: Omit<DriveSearchOptions, "prefetch" | "offMotorways"> = {}): Promise<DriveResult[]> {
     // Over two levels, the hierarchy has the main roads: the drive file's are
     // needed only as near the ends as the streets.
     const radius = options.radius ?? (this.levels === 2 ? [Infinity, 3000, 3000] : [Infinity, 10000, 3000]);
@@ -161,13 +167,13 @@ export class DriveCH implements RoundCounter {
     const L = this.levels;
     if (radius.slice(L).some((r) => !Number.isFinite(r))) throw new Error(`the hierarchy needs finite radii for levels ${L} and on`);
     if (detail && g.hasDetail) g.openLines().catch(() => {});
-    return g.routeOver(g.routing!, from, to, { prefetch: "none", radius, maxCells, turns, motorways, offMotorways: this.offMotorways, detail }, t0, {
+    return g.routeOver(g.routing!, points, { prefetch: "none", radius, maxCells, turns, motorways, offMotorways: this.offMotorways, detail }, t0, {
       hierarchy,
       // Its core, and its cells within the reach of the levels below it
       // about the points asked for (cellsNear). mokuji covers the vertices
       // they snap to as well: where one is far from its point, its search
       // reads a round more.
-      ahead: async (r) => {
+      ahead: async ([from, to], r) => {
         const reach = Math.max(...r.slice(L));
         const near = await Promise.all([from, to].map((p) => hierarchy.cellsNear(p, reach)));
         return [...new Set([hierarchy.core, ...near.flat()])];

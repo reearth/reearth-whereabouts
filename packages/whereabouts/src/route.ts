@@ -326,8 +326,7 @@ export class Drive {
     const ch = hierarchy ? (motorways ? this.onMotorways : this.offMotorways) : null;
     const reader = ch ?? this.graph;
     const before = { rounds: reader.rounds, ...reader.stats, phases: { ...reader.phases } };
-    const legs = points.slice(1).map((to, i) => [points[i], to] as const);
-    const results = await Promise.all(legs.map(([a, b]) => (ch ? ch.route(a, b, { motorways, detail }) : this.graph.route(a, b, { motorways, detail }))));
+    const results = await (ch ? ch.routeLegs(points, { motorways, detail }) : this.graph.routeLegs(points, { motorways, detail }));
     const after = reader.stats;
     const stats = {
       rounds: reader.rounds - before.rounds,

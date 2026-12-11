@@ -163,14 +163,15 @@ if (r.found) console.log(r.seconds, r.metres, r.attribution);   // show the attr
 ```
 
 With [mokuji](https://www.npmjs.com/package/mokuji) alone (`npm install
-mokuji`), its `mokuji/routing` finds the same walk, and its line and the
-paths' names; a drive is in
+mokuji`), its `mokuji/routing` finds the same walk, its line, the paths'
+names and its instructions (their metres along the line, where the
+package's are the file's); a drive is in
 [With mokuji/routing alone](packages/whereabouts/README.md#with-mokujirouting-alone):
 
 ```js
 import { openAsBlob } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { RoutingGraph, RoutingLines } from "mokuji/routing";
+import { RoutingGraph, RoutingLines, instructions, stepsOf } from "mokuji/routing";
 
 const dir = "whereabouts-data/jp-walk";
 const { files, attribution } = JSON.parse(await readFile(`${dir}/jp-walk-latest.json`, "utf8"));
@@ -181,9 +182,12 @@ const lines = await RoutingLines.open(await file("walk-lines.mokuji"), graph);
 // A walk starts and ends where a vertex's flags (its third number) have bit 1.
 const route = await graph.route([139.6989, 35.6915], [139.6917, 35.6896], { snapTo: (v) => (v.number(2) & 1) !== 0 });
 const { line, edges } = await lines.follow(route.edges);
+// A way named by its name and its ref, as the package names it.
+const told = instructions(line, [stepsOf(line, edges, (e) => ({ name: e.attributes?.[0] || null, routes: e.attributes?.[1] ? [e.attributes[1]] : [] }))]);
 // route.cost: decimetres walked (steps weigh more); line: [[lon, lat], …]
-// along the paths; edges[i].attributes: each path's [name, ref]; attribution:
-// the credits to show with the route
+// along the paths; edges[i].attributes: each path's [name, ref]; told: turn
+// by turn, [{ type: "depart", name, metres }, { type: "turn", direction }, …];
+// attribution: the credits to show with the route
 ```
 
 ## Credits
