@@ -252,8 +252,9 @@ def routing_inputs(kind):
         if kind == "jp-drive":
             version = json.loads(get("https://stac.overturemaps.org/catalog.json"))["latest"]
         else:
+            # Its stderr passes through, so that a retry or a failure is in the log.
             version = subprocess.run([sys.executable, str(ROOT / "sources" / "osm-japan" / "fetch.py"), "--version"],
-                                     check=True, capture_output=True, text=True).stdout.strip()
+                                     check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
         return {watched(kind): version, "code": code_of("HEAD", ROUTING_CODE[kind])}
 
     def of(build):

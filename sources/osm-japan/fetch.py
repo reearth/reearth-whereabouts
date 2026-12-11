@@ -14,8 +14,9 @@ against Geofabrik's MD5 of it, and recorded in <out>/fetch.lock.json with its
 sha256, size and Last-Modified; its day is the upstream_version
 (scripts/publish.py routing-jp-walk --changed compares it).
 
-A broken connection is resumed with a Range request, a few times. Standard
-library only, but for --cache.
+A broken connection is resumed with a Range request, a few times, and the
+other requests are made again over a few minutes when refused, timed out or
+answered with a 5xx or 429. Standard library only, but for --cache.
 
     python -I sources/osm-japan/fetch.py --out work/osm --cache r2:reearth-places/_private/osm-japan
 
@@ -40,6 +41,8 @@ import os
 import pathlib
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -54,18 +57,53 @@ ROOT = HERE.parent.parent
 # A kept extract is downloaded whole again after this, so that whatever the
 # diffs miss does not last.
 FULL_EVERY_DAYS = 28
+# Seconds waited before each further try of a small request that failed in a
+# way that may pass (transient): Geofabrik has refused connections for a few
+# minutes at a time, and a refusal should not fail the week's build.
+WAITS = (10, 30, 60, 120)
 
 
 def request(url, method="GET", headers=None):
     return urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT, **(headers or {})})
 
 
+# The failures of a connection that may pass: refused, reset (TLS's too),
+# timed out, or a name that did not resolve. Not a certificate refused, or a
+# disk full or unwritable, which waiting will not mend.
+PASSING = (ConnectionError, TimeoutError, socket.gaierror, ssl.SSLEOFError)
+
+
+def transient(e):
+    """Whether a request that raised `e` may succeed if made again: a refused,
+    reset or timed-out connection, a name not resolved, one cut short, or an
+    HTTP 5xx or 429. Any other HTTP error, a certificate refused, a URL urllib
+    cannot open, or a local file's error will not."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code == 429 or e.code >= 500
+    if isinstance(e, urllib.error.URLError):
+        return isinstance(e.reason, PASSING)
+    return isinstance(e, (*PASSING, http.client.HTTPException))
+
+
+def retried(url, call):
+    """call(), made again after each of WAITS while it fails transiently."""
+    for wait in (*WAITS, None):
+        try:
+            return call()
+        except (OSError, http.client.HTTPException) as e:
+            if wait is None or not transient(e):
+                raise
+            print(f"{url}: {e}; again in {wait} s", file=sys.stderr)
+            time.sleep(wait)
+
+
 def resolve(url):
     """(the dated file's URL, its day as YYYY-MM-DD or None, Last-Modified)
     that `url` redirects to today."""
-    with urllib.request.urlopen(request(url, "HEAD"), timeout=60) as res:
-        final = res.geturl()
-        last_modified = res.headers.get("Last-Modified")
+    def head():
+        with urllib.request.urlopen(request(url, "HEAD"), timeout=60) as res:
+            return res.geturl(), res.headers.get("Last-Modified")
+    final, last_modified = retried(url, head)
     m = re.search(r"-(\d{2})(\d{2})(\d{2})\.osm\.pbf$", final)
     day = f"20{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
     if not day and last_modified:
@@ -89,9 +127,10 @@ def download(url, dest):
                     f.write(block)
             break
         # A connection cut short ends in IncompleteRead (an HTTPException)
-        # or a reset (an OSError, as URLError and timeouts are).
+        # or a reset (an OSError, as URLError and timeouts are). A 404 or
+        # 403 will not pass by waiting, so it is not tried again.
         except (OSError, http.client.HTTPException) as e:
-            if attempt == TRIES - 1:
+            if attempt == TRIES - 1 or not transient(e):
                 raise
             print(f"{url}: {e}; again in {30 * (attempt + 1)} s", file=sys.stderr)
             time.sleep(30 * (attempt + 1))
@@ -246,8 +285,10 @@ def whole(final, day, last_modified, dest):
     t0 = time.time()
     started = now()
     download(final, dest)
-    with urllib.request.urlopen(request(final + ".md5"), timeout=60) as res:
-        expected = res.read().decode().split()[0]
+    def md5_file():
+        with urllib.request.urlopen(request(final + ".md5"), timeout=60) as res:
+            return res.read().decode().split()[0]
+    expected = retried(final + ".md5", md5_file)
     md5, sha = digests(dest)
     if md5 != expected:
         sys.exit(f"{dest}: MD5 {md5}, Geofabrik's {expected}")
