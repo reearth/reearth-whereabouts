@@ -15,12 +15,12 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.1",
-    "@types/node": "^26",
+    "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "4.172.1"
   },
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.28.0",
   "dependencies": {
     "@reearth/whereabouts": "workspace:*",
     "mokuji": "0.6.0"
