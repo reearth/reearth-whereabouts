@@ -1,4 +1,4 @@
-import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 const fixtures = new URL("./test/fixtures/", import.meta.url).pathname;
@@ -10,9 +10,6 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
-        // The pool's workerd (1.20260815) is older than wrangler.jsonc's date,
-        // and refuses to start with it. Nothing used here is newer than this.
-        compatibilityDate: "2026-08-15",
         // Tests put the fixtures into the local bucket from these.
         dataBlobBindings: {
           FIXTURE_MANIFEST: `${fixtures}manifest.json`,

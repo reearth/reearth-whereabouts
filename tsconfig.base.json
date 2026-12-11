@@ -1,6 +1,6 @@
 {
   // What every part shares. Each file runs as it is where it runs: wrangler
-  // and vitest bundle it, and Node 24 strips its types (scripts/), so imports
+  // and vitest bundle it, and Node (24 or later; 26 in CI) strips its types (scripts/), so imports
   // name the .ts files and only syntax that erases is allowed. Nothing is
   // emitted: `pnpm typecheck` only checks.
   "compilerOptions": {

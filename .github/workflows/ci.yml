@@ -28,15 +28,15 @@ jobs:
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7.0.0
         with:
-          # Node 24 runs the scripts' .ts as they are (wrangler 4 needs 22+)
-          node-version: 24
+          # Node 26 runs the scripts' .ts as they are (wrangler 4 needs 22+)
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
       # The Worker, the package and the scripts, by their types (tsconfig.json,
       # scripts/tsconfig.json). Nothing is built from it: wrangler, vitest and
-      # Node 24 run the .ts files as they are.
+      # Node 26 run the .ts files as they are.
       - run: pnpm typecheck
 
       # Every route and query parameter is in test/operations.snapshot.tsv

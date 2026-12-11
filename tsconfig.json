@@ -4,7 +4,7 @@
   // `wrangler types`; run it again after changing wrangler.jsonc).
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-pool-workers/types"]
+    "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"]
   },
   "include": ["src", "relay", "packages/whereabouts/src", "test", "vitest.config.ts", "worker-configuration.d.ts"]
 }

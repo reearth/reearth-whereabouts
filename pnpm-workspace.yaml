@@ -1,2 +1,14 @@
 packages:
   - "packages/*"
+
+# The packages whose install scripts run (workerd fetches its binary).
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+# pnpm takes no version published in the last day; with strict, one that is
+# too new fails the install rather than being added to the exceptions below.
+# mokuji is ours, released and then taken here at once.
+minimumReleaseAgeStrict: true
+minimumReleaseAgeExclude:
+  - mokuji

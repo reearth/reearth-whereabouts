@@ -1,5 +1,5 @@
 {
-  // The Node scripts, run as they are by Node 24 (node scripts/smoke.ts),
+  // The Node scripts, run as they are by Node, 24 or later (node scripts/smoke.ts),
   // with the Worker code and the package some of them import.
   "extends": "../tsconfig.base.json",
   "compilerOptions": {

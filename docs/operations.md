@@ -40,7 +40,7 @@ and its manifest with its paths under `<label>/<kind>/`, as
 reearth-places/<key> --local --file <file>`).
 
 `pnpm test` runs the tests in the Workers runtime
-(`@cloudflare/vitest-pool-workers`) against two small shards in
+(`@cloudflare/vitest-plugin`) against two small shards in
 `test/fixtures`, which `test/fixtures/build.sh` rebuilds with the mokuji CLI
 `pipeline/tools.json` pins (`python3 pipeline/mokuji.py` prints its path); CI
 checks that they are what it makes. The route Worker runs in the tests'

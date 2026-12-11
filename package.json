@@ -14,19 +14,13 @@
     "types": "wrangler types"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.22.0",
-    "@types/node": "^24",
-    "typescript": "^5.9",
-    "vitest": "^4.1.0",
-    "wrangler": "4"
+    "@cloudflare/vitest-plugin": "1.11.1",
+    "@types/node": "^26",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "4.172.1"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "workerd"
-    ]
-  },
-  "packageManager": "pnpm@10.5.0",
+  "packageManager": "pnpm@12.26.0",
   "dependencies": {
     "@reearth/whereabouts": "workspace:*",
     "mokuji": "0.6.0"
