@@ -23,6 +23,6 @@
   "packageManager": "pnpm@12.26.0",
   "dependencies": {
     "@reearth/whereabouts": "workspace:*",
-    "mokuji": "0.6.0"
+    "mokuji": "0.7.0"
   }
 }

@@ -130,7 +130,9 @@ async function opener(path: string): Promise<MokujiIndex> {
     }
     return out;
   };
+  const { size } = await file.stat();
   return MokujiIndex.open({
+    size,
     read: (offset, length) => {
       const k = `${path}:${offset}:${length}`;
       let got = memo.get(k);

@@ -50,7 +50,9 @@ const handles: FileHandle[] = [];
 async function openFile(path: string): Promise<MokujiIndex> {
   const file = await open(path);
   handles.push(file);
+  const { size } = await file.stat();
   return MokujiIndex.open({
+    size,
     read: async (offset, length) => {
       const buf = new Uint8Array(length);
       const { bytesRead } = await file.read(buf, 0, length, offset);

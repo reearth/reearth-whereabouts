@@ -40,6 +40,7 @@ const options: NearbyOptions = {
 const handle = await open(path);
 let reads = 0;
 const index = await MokujiIndex.open({
+  size: (await handle.stat()).size,
   read: async (offset, length) => {
     reads += 1;
     const buf = new Uint8Array(length);

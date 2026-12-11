@@ -109,7 +109,7 @@ const CORE = Number(coreArg ?? 8000);
 // drive.mokuji, which this file is bound to: built by build.ts from the same
 // keys.tsv as the one read here, and with mokuji 0.4.0 or later.
 const driveBlob = await openAsBlob(drivePath);
-const drive = await MokujiIndex.open({ read: async (o: number, l: number) => new Uint8Array(await driveBlob.slice(o, o + l).arrayBuffer()) });
+const drive = await MokujiIndex.open({ read: async (o: number, l: number) => new Uint8Array(await driveBlob.slice(o, o + l).arrayBuffer()), size: driveBlob.size });
 // graph-ch is over a graph-cells network: the package searches a hierarchy with mokuji/routing.
 if (drive.profile?.id !== "graph-cells") throw new Error(`${drivePath} declares no graph-cells profile: build it again (build.ts)`);
 if (!drive.digest) throw new Error(`${drivePath} has no digest: build it with mokuji 0.4.0 or later`);

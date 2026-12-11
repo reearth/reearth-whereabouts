@@ -52,6 +52,7 @@ const SAMPLES: [string, [number, number], [number, number], ...unknown[]][] = sa
     ];
 
 const slow = (blob: Blob) => ({
+  size: blob.size,
   async read(offset: number, length: number) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());

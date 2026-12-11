@@ -181,9 +181,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  mokuji: link:/Users/rot1024/ghq/github.com/reearth/mokuji/js
-
 importers:
 
   .:
@@ -192,8 +189,8 @@ importers:
         specifier: workspace:*
         version: link:packages/whereabouts
       mokuji:
-        specifier: link:/Users/rot1024/ghq/github.com/reearth/mokuji/js
-        version: link:../../../../mokuji/js
+        specifier: 0.7.0
+        version: 0.7.0
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 1.11.1
@@ -214,8 +211,8 @@ importers:
   packages/whereabouts:
     dependencies:
       mokuji:
-        specifier: link:/Users/rot1024/ghq/github.com/reearth/mokuji/js
-        version: link:../../../../../../mokuji/js
+        specifier: 0.7.0
+        version: 0.7.0
 
 packages:
 
@@ -1155,6 +1152,9 @@ packages:
       kerberos:
         optional: true
 
+  mokuji@0.7.0:
+    resolution: {integrity: sha512-PKhk7ReCMHauM20/SE/y/HQNTbOMLcbav8V5Hjo7hQEGr/KpQ9MBo8j4p3ymdFsLWWrT1k5FzgwmtKtZdejRSw==}
+
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
 
@@ -2076,6 +2076,8 @@ snapshots:
       - '@types/node'
       - bufferutil
       - utf-8-validate
+
+  mokuji@0.7.0: {}
 
   ms@2.1.3: {}
 

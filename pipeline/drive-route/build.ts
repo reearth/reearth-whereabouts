@@ -563,7 +563,7 @@ log("file written");
 const linesPath = outPath.replace(/(\.mokuji)?$/, "-lines.mokuji");
 let linesBytes = 0;
 {
-  const written = await MokujiIndex.open({ read: async (o: number, l: number) => file.subarray(o, o + l) });
+  const written = await MokujiIndex.open({ read: async (o: number, l: number) => file.subarray(o, o + l), size: file.length });
   // Read by number alone; mokuji builds no file without a term.
   lines.addPosting("lines", 0);
   const linesFile = await lines.finish(encodeMetadata({

@@ -393,7 +393,7 @@ if (withLines) for (let d = 0; d < D; d++) {
 if (withLines) {
   cells.forEach((c, d) => lineBuilder.addPosting(c, d));
   // Read from the bytes in hand, not copied into a Blob.
-  const walk = await MokujiIndex.open({ read: async (offset: number, length: number) => file.subarray(offset, offset + length) });
+  const walk = await MokujiIndex.open({ read: async (offset: number, length: number) => file.subarray(offset, offset + length), size: file.length });
   if (!walk.digest) throw new Error("the walk file has no digest");
   lineFile = await lineBuilder.finish(encodeMetadata({
     sources: [

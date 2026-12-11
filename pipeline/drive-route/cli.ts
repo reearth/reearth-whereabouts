@@ -65,6 +65,7 @@ const RUNS: Run[] = samplesFile
 const linesPath = file.replace(/(\.mokuji)?$/, "-lines.mokuji");
 const linesBlob = existsSync(linesPath) ? await openAsBlob(linesPath) : null;
 const slowLines = linesBlob && {
+  size: linesBlob.size,
   async read(offset: number, length: number) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await linesBlob.slice(offset, offset + length).arrayBuffer());
@@ -72,6 +73,7 @@ const slowLines = linesBlob && {
 };
 const blob = await openAsBlob(file);
 const slow = {
+  size: blob.size,
   async read(offset: number, length: number) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());

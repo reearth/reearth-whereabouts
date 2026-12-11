@@ -77,7 +77,9 @@ async function opener(path: string): Promise<MokujiIndex> {
     return out;
   };
   // As read.ts does: the same range twice in one query is read once.
+  const { size } = await file.stat();
   return MokujiIndex.open({
+    size,
     read: (offset, length) => {
       if (values["no-memo"]) return read(offset, length);
       const k = `${path}:${offset}:${length}`;

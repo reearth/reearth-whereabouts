@@ -31,6 +31,7 @@ const env = workerEnv as unknown as Fixtures;
 function source(buffer: ArrayBuffer): Source & { reads: number } {
   const s = {
     reads: 0,
+    size: buffer.byteLength,
     read(offset: number, length: number) {
       s.reads++;
       return new Uint8Array(buffer.slice(offset, offset + length));
