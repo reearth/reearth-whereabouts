@@ -182,8 +182,11 @@ const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map((b) => b.to
  * The files' hashes are the ones the manifest records; the manifest's own
  * is of the bytes /files serves. manifest.json is the last line: a reader
  * that fetches in order has the files before the manifest pointing at them.
+ * The routing files' sums are at routing/<id>/SHA256SUMS (routingSha256sums).
  */
 export async function sha256sums(request: Request, env: Env, dir: string, cors: Record<string, string>, json: Json): Promise<Response> {
+  const routing = ROUTINGS.find((r) => env[r.env] && routingSumsDir(env[r.env], r.id) === dir);
+  if (routing) return routingSha256sums(request, env, routing, cors, json);
   const manifestKey = `${dir}/manifest.json`;
   const object = await readJson(env, manifestKey);
   if (!object) return json({ error: "not found" }, 404);
@@ -203,12 +206,66 @@ export async function sha256sums(request: Request, env: Env, dir: string, cors: 
     }
     lines.add(`${sum}  ${path}`);
   }
-  const own = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(object.text)));
-  lines.add(`${own}  manifest.json`);
+  return sumsAnswer(request, lines, object, "manifest.json", cors);
+}
+
+/** The lines of a SHA256SUMS, with the manifest's own last, as text, under
+ * the manifest's ETag and cached as it is. */
+async function sumsAnswer(request: Request, lines: Set<string>, manifest: JsonText, name: string, cors: Record<string, string>): Promise<Response> {
+  const own = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(manifest.text)));
+  lines.add(`${own}  ${name}`);
   const body = [...lines].join("\n") + "\n";
   return new Response(request.method === "HEAD" ? null : body, {
-    headers: { ...cors, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": `public, max-age=${JSON_TTL_S}`, ETag: object.etag },
+    headers: { ...cors, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": `public, max-age=${JSON_TTL_S}`, ETag: manifest.etag },
   });
+}
+
+/** The folder a routing manifest is in, with its slash: routing/. */
+const folderOf = (key: string) => key.slice(0, key.lastIndexOf("/") + 1);
+
+/**
+ * Where a kind of routing file's SHA256SUMS is, as a /files key less
+ * /SHA256SUMS: routing/jp-walk, the manifest's folder and the kind's id.
+ * Both kinds' manifests are in one folder (routing/jp-drive-latest.json,
+ * routing/jp-walk-latest.json), so a kind's sums cannot be routing/SHA256SUMS
+ * as a collection's are <dir>/SHA256SUMS; the id after the folder keeps them
+ * apart and still under /files, where the files are.
+ */
+function routingSumsDir(manifestKey: string, id: string): string {
+  return `${folderOf(manifestKey)}${id}`;
+}
+
+/**
+ * GET /files/routing/<id>/SHA256SUMS (routingSumsDir): the SHA-256 of a
+ * kind's routing manifest and of every file it lists, as sha256sums gives a
+ * collection's. The paths are relative to the manifest's folder, routing/,
+ * as a collection's are to its own: 2026-12-10/jp-walk/walk.mokuji, and
+ * jp-walk-latest.json last. A copy saved by them (download.sh, under
+ * <out>/jp-walk/) is laid out as routing/ is, so the manifest's paths name
+ * its files there as they do in the bucket. The files' hashes are the ones
+ * the manifest records (`sha256`); the manifest's own is of the bytes /files
+ * serves.
+ */
+async function routingSha256sums(request: Request, env: Env, r: RoutingDef, cors: Record<string, string>, json: Json): Promise<Response> {
+  const manifestKey = env[r.env];
+  const folder = folderOf(manifestKey);
+  const object = await readJson(env, manifestKey);
+  if (!object) return json({ error: "not found" }, 404);
+  const lines = new Set<string>();
+  try {
+    const manifest = routingManifest(r.mode)(JSON.parse(object.text), manifestKey);
+    for (const f of manifest.files) {
+      // resolveKey throws for a path outside the bucket.
+      const key = resolveKey(manifestKey, f.path);
+      if (!key.startsWith(folder) || !/^[0-9a-f]{64}$/.test(f.sha256)) {
+        return json({ error: `${manifestKey} lists ${f.path} outside ${folder} or without a SHA-256` }, 500);
+      }
+      lines.add(`${f.sha256}  ${key.slice(folder.length)}`);
+    }
+  } catch (e) {
+    return json({ error: e instanceof SyntaxError ? `${manifestKey} is not JSON` : messageOf(e) }, 500);
+  }
+  return sumsAnswer(request, lines, object, manifestKey.slice(folder.length), cors);
 }
 
 /**

@@ -703,7 +703,8 @@
           "files"
         ],
         "operationId": "sha256sums",
-        "summary": "The SHA-256 of a collection's manifest and of every file it lists, for sha256sum -c",
+        "summary": "The SHA-256 of a collection's or a kind of routing file's manifest and of every file it lists, for sha256sum -c",
+        "description": "The routing files' are at `/files/routing/jp-drive/SHA256SUMS` and `/files/routing/jp-walk/SHA256SUMS`: their paths are relative to `routing/`, the folder of their manifest, and the manifest (`jp-walk-latest.json`) is last.",
         "parameters": [
           {
             "name": "id",
@@ -718,7 +719,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`<hex>  <path>` a line, `manifest.json` last",
+            "description": "`<hex>  <path>` a line, the manifest last",
             "content": {
               "text/plain": {
                 "schema": {

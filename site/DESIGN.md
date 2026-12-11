@@ -111,8 +111,9 @@ four together.
 `src/catalog.ts` or the answers change, change this too. It reads
 `/v1/jp-route`'s fields too (`found`, `seconds`, `metres`, `geometry`,
 `roads`, `instructions`, `reason`, `attribution`, `license`, `cost`;
-src/route.ts, docs/api.md), and tells the routing files' rows by a manifest
-that `download.sh` does not fetch (`FETCHED`, as its `known`).
+src/route.ts, docs/api.md). Each dataset row's copy button gives the
+`download.sh` line for its id, the routing files' too, so an id the catalog
+lists must be one `download.sh` takes (its `known`).
 Near the map it names `/v1/search`'s datasets itself, and tells a postal
 code as `src/index.ts` does (`SEARCH_DEFAULT`, `digits`); change them
 together.

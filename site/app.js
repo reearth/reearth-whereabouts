@@ -950,19 +950,11 @@ const downloadCommand = (id) => `curl -fsSL ${BASE}/download.sh | sh -s -- ${id}
 // directly; one of many files (places' 260) is fetched with the command.
 const LINKED_FILES = 2;
 
-// download.sh fetches a collection whose manifest is /files/<id>/manifest.json
-// (scripts/download.sh, `known`); the routing files' is not, and their row
-// links that manifest, which lists the files, in place of the command.
-const FETCHED = /^\/files\/[^/]+\/manifest\.json$/;
-
+// Every row the catalog lists, the routing files' too, is one download.sh
+// fetches by its id.
 function downloads(d) {
   const files = d.files ?? [];
   const total = files.reduce((n, f) => n + f.length, 0);
-  if (!FETCHED.test(d.manifest ?? "")) {
-    return `<span class="size">${escape(size(total))}</span>
-    <span class="files"><a class="file" href="${escape(BASE + d.manifest)}">${escape(d.manifest.split("/").pop())}</a></span>
-    <a class="credits-file" href="${escape(BASE)}/attribution/${escape(d.id)}.txt" download="ATTRIBUTION-${escape(d.id)}.txt">${escape(t("Credits (text)", "出典（テキスト）"))}</a>`;
-  }
   const links =
     files.length <= LINKED_FILES
       ? files

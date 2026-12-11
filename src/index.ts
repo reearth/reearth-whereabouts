@@ -8,7 +8,8 @@
 //                             browser running mokuji.js reads directly;
 //                             JSON (manifests) whole, cached a minute
 //   GET /files/<id>/SHA256SUMS  the hashes of a collection's manifest and
-//                             files, for sha256sum -c (catalog.ts)
+//                             files, for sha256sum -c (catalog.ts); the
+//                             routing files' at /files/routing/<id>/SHA256SUMS
 //   GET /attribution          each dataset's credits and licenses, the page a
 //                             short credit links to; /ja/attribution in
 //                             Japanese, /attribution/<id>.txt as text
