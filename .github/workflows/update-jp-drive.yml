@@ -28,6 +28,10 @@ on:
         description: Build and upload even if nothing changed
         type: boolean
         default: false
+      resized:
+        description: Upload files more than 15% larger or smaller than the last upload's (a format meant to change their size)
+        type: boolean
+        default: false
 
 concurrency:
   group: update-jp-drive
@@ -284,7 +288,7 @@ jobs:
       - name: Assemble
         run: python3 pipeline/routing.py assemble jp-drive work/drive --lock work/drive/fetch.lock.json --lock work/drive/osm-japan.fetch.lock.json
       - name: Upload
-        run: python3 scripts/publish.py routing-jp-drive --build work/drive --label "$(date -u +%F)"
+        run: python3 scripts/publish.py routing-jp-drive --build work/drive --label "$(date -u +%F)" ${{ inputs.resized && '--resized' || '' }}
 
   issue:
     name: Open an issue
