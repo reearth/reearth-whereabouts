@@ -10,9 +10,10 @@
 //   await walk.route([[139.6989, 35.6915], [139.6917, 35.6896]]);
 //
 // The files are built by pipeline/drive-route and pipeline/walk-route, and
-// the searches are the prototypes' in proto/, ported: drive.ts (route.js),
-// walk.ts (walk-route/route.js); a drive over a file of mokuji's profiles,
-// and every drive through a hierarchy (drive-ch.ts), is mokuji/routing's. What is new here is a route through points
+// follow mokuji's routing profiles (graph-cells with the turn rules,
+// graph-ch, graph-lines): every search is mokuji/routing's, over the levels
+// (drive.ts, walk.ts) or through a hierarchy (drive-ch.ts), with this
+// package's own rules where it has them. What is new here is a route through points
 // on the way (a leg between each two, searched at once), one shape of result
 // for both, and turn-by-turn instructions (instructions.ts).
 //
@@ -39,7 +40,7 @@ export { directionOf, turnAngle, TURN_DEGREES } from "./route/instructions.ts";
 export { OFF_MOTORWAYS } from "./route/drive.ts";
 export type { Direction, Instruction, InstructionStep, InstructionType } from "./route/instructions.ts";
 export type {
-  DriveCell, DriveDetail, DriveGraphOpenOptions, DrivePiece, DriveResult, DriveRoad, DriveSearchOptions, DriveStats, DriveStep, Junction, JunctionKind, OffMotorways, RoadRoute, Snap,
+  DriveDetail, DriveGraphOpenOptions, DriveResult, DriveRoad, DriveSearchOptions, DriveStats, DriveStep, Junction, JunctionKind, OffMotorways, RoadRoute,
 } from "./route/drive.ts";
 export type { CHCore } from "./route/drive-ch.ts";
 export type { WalkEdge, WalkGraphOpenOptions, WalkResult, WalkSearchOptions } from "./route/walk.ts";

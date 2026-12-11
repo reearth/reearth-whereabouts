@@ -33,20 +33,22 @@
 // reader that wants the line; it is a file of its own so that the walk file
 // stays the size it was, and opening it reads no more offsets. The line file
 // is bound to the walk file (mokuji's SPEC §6.1: a source naming the walk
-// file's digest and length), and route.js refuses a pair that is not. JSON: `l`, one item for each edge in
-// the cell's `e`, in the same order, and `w`, the names and refs those items
-// use (`w[0]` is "", none). An edge's item is in the cell of the end
-// prepare.py gave first (its a), the edge from a:
-//   [name, ref, dx, dy, dx, dy, ...]  the way's name and ref as places in `w`,
-//                                     and the points between the edge's ends,
-//                                     lon and lat * 1e6, each as the step from
-//                                     the one before, the first from a;
-//   []                                the same with no name, no ref, no points;
+// file's digest and length), and the package refuses a pair that is not. It
+// follows mokuji's graph-lines profile (head 1), so that mokuji/routing's
+// RoutingLines draws and names a walk: JSON `l`, one item for each edge in
+// the cell's `e`, in the same order, and `a`, the attributes those items
+// name, each [name, ref] (null for none). An edge's item is in the cell of
+// the end prepare.py gave first (its a), the edge from a:
+//   [attribute, dx, dy, dx, dy, ...]  the way's name and ref as a place in
+//                                     `a` (-1 for neither), and the points
+//                                     between the edge's ends, lon and lat *
+//                                     1e6, each as the step from the one
+//                                     before, the first from a;
 // and in its other end's cell, the same edge from b is a number: 0 when its
-// item is that of the first edge from a to b with the same decimetres and
-// flags among a's (in the order of `e`), which is nearly always; else 1 + the
-// place of the edge from a among the edges of a's cell. Pointing at every
-// item would make the file 1.9 MB larger in the 23 wards, not 0.2.
+// item is that of the first edge from a to b among a's (in the order of
+// `e`), graph-lines' rule for 0, which is nearly always; else 1 + the place
+// of the edge from a among the edges of a's cell. Pointing at every item
+// would make the file 1.9 MB larger in the 23 wards, not 0.2.
 //
 //   node pipeline/walk-route/build.ts work/walk-route work/walk-route/walk.mokuji   # and walk-lines.mokuji
 //
@@ -307,23 +309,13 @@ for (let d = 0; d < D; d++) {
   }
   builder.addDocument(JSON.stringify({ g: cells[d], n, e, u: [], r: ringOf(d) }));
 }
-// Edges from a to b of the same decimetres and flags as an edge before them:
-// their edge from b names its item's place (1 + it), for the reader would
-// take the first one's.
+// Edges from a to b after the first of them (edges.tsv's order, which is
+// the order of `e` in a's cell): their edge from b names its item's place
+// (1 + it), for a reader takes the first one's for 0 (graph-lines).
 const twin = new Uint8Array(withLines ? E : 0);
 if (withLines) {
   const order = Uint32Array.from({ length: E }, (_, i) => i).sort((x, y) => ea[x] - ea[y] || eb[x] - eb[y] || x - y);
-  for (let s = 0, t = 0; s < E; s = t) {
-    for (t = s + 1; t < E && ea[order[t]] === ea[order[s]] && eb[order[t]] === eb[order[s]];) t++;
-    for (let x = s + 1; x < t; x++) {
-      for (let y = s; y < x; y++) {
-        if (edm[order[x]] === edm[order[y]] && ef[order[x]] === ef[order[y]]) {
-          twin[order[x]] = 1;
-          break;
-        }
-      }
-    }
-  }
+  for (let x = 1; x < E; x++) if (ea[order[x]] === ea[order[x - 1]] && eb[order[x]] === eb[order[x - 1]]) twin[order[x]] = 1;
 }
 // Geohash cells are ASCII, so string order is byte order; a cell's term is
 // its level, 0, and its geohash (graph-cells).
@@ -365,13 +357,15 @@ const lineBuilder = new MokujiBuilder(options);
 let lineBytes = 0;
 if (withLines) for (let d = 0; d < D; d++) {
   const l: (number | number[])[] = [];
-  const w = [""];
-  const word = new Map<number, number>([[0, 0]]); // a line of names.txt → its place in w
-  const wordOf = (i: number) => {
-    let k = word.get(i);
+  const a: (string | null)[][] = [];
+  const attrAt = new Map<string, number>(); // name and ref, as lines of names.txt → its place in a
+  const attrOf = (name: number, ref: number) => {
+    if (!name && !ref) return -1;
+    const id = `${name},${ref}`;
+    let k = attrAt.get(id);
     if (k === undefined) {
-      word.set(i, (k = w.length));
-      w.push(names[i]);
+      attrAt.set(id, (k = a.length));
+      a.push([names[name] || null, names[ref] || null]);
     }
     return k;
   };
@@ -381,12 +375,8 @@ if (withLines) for (let d = 0; d < D; d++) {
       l.push(twin[i] ? placeFromA[i] + 1 : 0);
       continue;
     }
-    const [n, name, ref] = [piece[3 * i], piece[3 * i + 1], piece[3 * i + 2]];
-    if (!n && !name && !ref) {
-      l.push([]);
-      continue;
-    }
-    const item = [wordOf(name), wordOf(ref)];
+    const [name, ref] = [piece[3 * i + 1], piece[3 * i + 2]];
+    const item = [attrOf(name, ref)];
     let px = Math.round(lon[ea[i]] * 1e6), py = Math.round(lat[ea[i]] * 1e6);
     for (let p = pointStart[i]; p < pointStart[i + 1]; p++) {
       const qx = Math.round(points[2 * p] / 10), qy = Math.round(points[2 * p + 1] / 10);
@@ -396,7 +386,7 @@ if (withLines) for (let d = 0; d < D; d++) {
     }
     l.push(item);
   }
-  const text = JSON.stringify({ l, w });
+  const text = JSON.stringify({ l, a });
   lineBytes += Buffer.byteLength(text);
   lineBuilder.addDocument(text);
 }
@@ -412,7 +402,9 @@ if (withLines) {
     ],
     generatorParams: { ...writeParams(options), "walk-route": "pipeline/walk-route/build.ts" },
     tokenizerId: "identity",
-    attrs: { "walk-lines": 1, "geohash-precision": PRECISION, "coarse-precision": PRECISION - 1 },
+    profile: { id: "graph-lines", params: {} },
+    // 2: graph-lines.
+    attrs: { "walk-lines": 2, "geohash-precision": PRECISION, "coarse-precision": PRECISION - 1 },
     license: "ODbL-1.0",
     attribution: "© OpenStreetMap contributors",
   }));
@@ -421,7 +413,7 @@ if (withLines) {
   await new Promise((r) => out.on("finish", r));
 } else if (existsSync(linePath)) {
   // Bound to the walk file it was built with, which this one replaces.
-  console.error(`${linePath} is left from another build, and route.js will refuse it with this walk file: remove it`);
+  console.error(`${linePath} is left from another build, and the package will refuse it with this walk file: remove it`);
 }
 // Which key each of prepare.py's vertex ids became, to check routes against
 // another router over edges.tsv (check.py).

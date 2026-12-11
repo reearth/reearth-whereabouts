@@ -16,6 +16,8 @@ pipeline/walk-route/prepare.py), from a made-up town rather than Overture or OSM
              named street and a named slope with a ref, and steps
     walk-other/  the corner of walk/, 5 by 5: another walk file, whose line
              file the tests offer to walk/'s walk file
+    drive-other/  drive/ with another release named: another drive file,
+             whose line file the tests offer to drive/'s drive file
 
 The snapping in both build scripts keeps to pieces of the network of at
 least 1,000 (drive) and 500 (walk) vertices, which sets the grids' sizes.
@@ -69,8 +71,8 @@ LEVEL = {"motorway": 0, "link": 0, "toll": 0, "bridge": 0, "primary": 1, "reside
 BITS = {"motorway": 1, "link": 1, "toll": 6, "bridge": 4}
 
 
-def drive():
-    out = os.path.join(HERE, "drive")
+def drive(name="drive", release="fixture"):
+    out = os.path.join(HERE, name)
     os.makedirs(out, exist_ok=True)
     nodes = []  # (lon, lat)
 
@@ -177,7 +179,7 @@ def drive():
     write(os.path.join(out, "turns.tsv"), turns)
     write(os.path.join(out, "multiturns.tsv"), [])
     write(os.path.join(out, "source.sha256"), ["0" * 64])
-    write(os.path.join(out, "release.txt"), ["fixture"])
+    write(os.path.join(out, "release.txt"), [release])
 
 
 # --- walk ---------------------------------------------------------------
@@ -234,5 +236,6 @@ def walk(name, sha, n=WN):
 
 
 drive()
+drive("drive-other", "fixture-other")
 walk("walk", "0" * 64)
 walk("walk-other", "1" * 64, 5)

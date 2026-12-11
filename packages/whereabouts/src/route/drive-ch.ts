@@ -1,9 +1,13 @@
 // Driving routes through the contraction hierarchy pipeline/drive-route/ch.ts
 // writes over level 0, or over levels 0 and 1: a file of mokuji's graph-ch
-// profile (drive-ch 6), bound to a drive file of graph-cells, searched by
-// mokuji/routing's RoutingHierarchy through DriveGraph.routeOver, with the
-// drive's rules at the hierarchy's edges too (drive-rules.ts: a shortcut's
-// segments and the vertices at its ends, which the hierarchy keeps for them).
+// profile (drive-ch 7), bound to a drive file of graph-cells, searched by
+// mokuji/routing's RoutingHierarchy through DriveGraph.routeOver. mokuji's
+// search keeps to the drive file's turn rules through it, by the edges' ends
+// the hierarchy keeps for them (graph-ch's `ends` and `turn-back`), and the
+// drive's own rules (drive-rules.ts) are asked at its edges too. A drive
+// through it keeps to the turns always: ch.ts proves a shortcut needless only
+// by a path that keeps to them, so a search that ignored them would miss
+// drives.
 //
 // One hierarchy is for drives on motorways, over the drive file's own costs;
 // one off them is over their weights (graph-ch's `costs: weighed`): of its
@@ -18,8 +22,9 @@
 // drive file's cells near the ends with the hierarchy's there and its core
 // (routeThrough's `ahead`); then what the search reaches; then the unpack
 // documents of the route's edges, a round each depth of shortcuts; last, in
-// one round, the line file's documents of the route's pieces, for its line
-// along the roads, their names and the junctions' (drive.ts's `detail`). The
+// one round, the line file's documents of the cells of the route's edges
+// (named by their places, graph-ch's `places`), for its line along the
+// roads, their names and the junctions' (drive.ts's `detail`). The
 // line file, like the hierarchy, has to be bound to the drive file, so the
 // three are read together only if they were built together.
 
@@ -32,13 +37,13 @@ import type { DriveGraphOpenOptions, DriveResult, DriveSearchOptions, DriveStats
 import { attrs } from "./shared.ts";
 import type { FileSource, LonLat, Phases } from "./shared.ts";
 
-/** The version of a hierarchy file, checked to be one read here: drive-ch 6,
- * which declares graph-ch. Older ones were read by the package's own search,
- * gone since. */
+/** The version of a hierarchy file, checked to be one read here: drive-ch 7,
+ * which declares graph-ch with the edges' ends, `turn-back` and the
+ * originals' places, over a drive file of drive-route 2. */
 function checkVersion(ch: MokujiIndex): void {
   const a = attrs(ch);
   if (!a["drive-ch"]) throw new Error("not a drive-ch file");
-  if (Number(a["drive-ch"]) !== 6 || ch.profile?.id !== "graph-ch") throw new Error("a drive-ch file of another version: build it again (drive-ch 6, graph-ch)");
+  if (Number(a["drive-ch"]) !== 7 || ch.profile?.id !== "graph-ch") throw new Error("a drive-ch file of another version: build it again (drive-ch 7, graph-ch)");
 }
 
 /** A hierarchy's core, read (DriveCH.readCore): the cell of its top
@@ -104,10 +109,11 @@ export class DriveCH implements RoundCounter {
     if (!graph.index.digest) throw new Error("drive.mokuji has no digest: build it with mokuji 0.4.0 or later, and the hierarchy against it");
     if (!ch.boundTo(graph.index)) throw new Error("this hierarchy was not built against this drive.mokuji (or before mokuji 0.4.0): build it again");
     if (core && core.file !== ch) throw new Error("a hierarchy's core read from another file");
-    if (!graph.routing) throw new Error("a hierarchy over a drive file that declares no graph-cells: build them again together");
     this.graph = graph;
     this.ch = ch;
     this.hierarchy = new RoutingHierarchy(ch, graph.routing, core?.routing);
+    const { ends, places, turnBack } = this.hierarchy.params;
+    if (!ends || !places || turnBack?.place !== 3) throw new Error("a drive-ch file without its edges' ends, places or turn-back: build it again");
     // The levels the hierarchy is over: level 0, or levels 0 and 1. A vertex
     // is in it by its level-0 key, or its level-1 key where it has none.
     this.levels = this.hierarchy.params.levels;
@@ -137,8 +143,9 @@ export class DriveCH implements RoundCounter {
   }
 
   /** The quickest drive between two points ([lon, lat]). `radius` defaults
-   * to the hierarchy's; `motorways` has to be the hierarchy's own. A drive
-   * not connected is searched again with wider radii, as drive.ts does. */
+   * to the hierarchy's; `motorways` has to be the hierarchy's own, and
+   * `turns` true (see the top). A drive not connected is searched again
+   * with wider radii, as drive.ts does. */
   async route(from: LonLat, to: LonLat, options: Omit<DriveSearchOptions, "prefetch" | "offMotorways"> = {}): Promise<DriveResult> {
     // Over two levels, the hierarchy has the main roads: the drive file's are
     // needed only as near the ends as the streets.
@@ -147,6 +154,7 @@ export class DriveCH implements RoundCounter {
     const motorways = options.motorways ?? true;
     if (this.motorways !== motorways) throw new Error(`this hierarchy is for drives ${motorways ? "off" : "on"} motorways`);
     const { turns = true, maxCells = 3000, detail = true } = options;
+    if (!turns) throw new Error("a drive through a hierarchy keeps to the turns: search the drive file's levels for one that does not");
     const hierarchy = this.hierarchy;
     const g = this.graph;
     const t0 = performance.now();

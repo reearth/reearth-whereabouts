@@ -79,7 +79,9 @@ DuckDB reads only the row groups in the box from the public bucket.
   or goes out of a vertex with a turn not to make, its segment signed by the
   way it is driven (so does every edge of a segment between a rule's steps); a cell lists the turns and the steps of longer rules at its vertices, and marks the
   dead ends (a car can drive on to one vertex at most from there, at any
-  level).
+  level). Since `drive-route` 2, these are mokuji's own (graph-cells'
+  links, transitions, sequences and `turn-back`: see The profiles, below),
+  and mokuji's search keeps to them.
 
 - **Lines and names**: each piece keeps the points of its segment's line
   between its two connectors, and the names it is known by:
@@ -165,43 +167,51 @@ file stays well under the 512 MB a file Cloudflare caches:
 
 - **The line file** is bound to the drive file by mokuji's pairing (its
   source entry holds drive.mokuji's digest and length, as the hierarchy's
-  does), and route.js refuses a line file not built with the drive file it
+  does), and the package refuses a line file not built with the drive file it
   opened. It is opened on the first drive that wants a line, while the
   search runs (`DriveGraph.open(source, { lines })`; by default, for a URL,
   the drive file's name with "-lines", and none there means drives without
   their line), and its documents are read once the path is known, all in
   one round. It carries the drive file's `attribution` and `license` too.
-  A drive file from before it, with the documents inside, is read without
-  them.
 
-- **Who has what.** A cell's vertices are in Z-order over their points, and
-  the cells in geohash order, so a run of vertices across the cells is a
-  small area. Every 256 of that run are one document. A piece (an edge of
-  edges.tsv, either way) is in the document of its end with the smaller key
-  at its level, so a path's pieces are found from their keys alone: a cell
-  says how many vertices the cells before it have (`g`), the owner's place
-  in the run is `g` + local, and its document in the line file place / 256.
-- **What a document holds.** Its pieces as [owner's place in the document
-  (place % 256), other's key less
-  the owner's, decimetres, road, then the points strictly between the two
-  ends, from the owner, as lon and lat × 1e6, each a delta from the one
-  before]; its roads, as indices into its strings; the named junctions at
-  the ends of its pieces; and its strings, each once.
-- **The hierarchy.** ch.js reads few of the drive file's cells, so each
-  original edge in an unpack document carries its piece's owner's place in
-  the run (since `drive-ch` 4). ch.ts works the number out from keys.tsv, and
-  checks it against a few of the drive file's cells. The hierarchy and the
+- **Who has what.** Since `drive-lines` 2 the file follows mokuji's
+  `graph-lines` profile: its document d is drive.mokuji's cell d, with an
+  item for each edge of the cell's `e`, in its order, so that an edge's line
+  is found by its cell and its place there, which a route over the drive
+  file has and a route through a hierarchy has too (graph-ch's `places`).
+  mokuji's `RoutingLines` reads it, the documents of the cells a path's
+  edges start and end in, in one round.
+- **What a document holds.** `l`, an item per edge: [its attribute, a place
+  in `a` or -1, then the points strictly between the edge's ends, from its
+  start, as lon and lat × 1e6, each a delta from the one before]; or, for
+  the edge the other way of one whose line is held, n, its place in its
+  end's cell plus 1 (never 0, which a reader resolves only with the drive
+  file's cell, and a drive through a hierarchy reads few of those). `a`, the
+  attributes: [road's name, the named junction at the edge's start, its
+  kind, the one at its end, its kind, then each route's name, network and
+  ref], strings or null. An edge with a named junction at an end has its own
+  item either way, since its attribute says which end is which.
+- **The hierarchy.** An original edge in an unpack document carries its
+  place among the edges of its start's cell (`places`, since `drive-ch` 7),
+  which ch.ts counts from edges.tsv as build.ts lays the cells out, and
+  checks against a few of the drive file's cells. The hierarchy and the
   line file are each bound to the drive file, so the three are read
   together only if they were built together.
-- **Why 256.** Most street cells have fewer vertices than that. A document
-  for each cell's vertices was 69,218 documents at 128 a document: the
-  payload offsets read at opening grew by 0.53 MB, more than the documents
-  a drive read. Across the cells there are 12,921 documents, 0.10 MB of
-  offsets.
-  At 128 a document, a drive read 0.05 to 0.09 MB more than at 256; at 512,
-  about what it read at 256.
+- **Before.** `drive-lines` 1 held the pieces in documents of 256 vertices
+  of a run across the cells, each piece in its end's with the smaller key,
+  to keep the payload offsets read at opening small: a document for each
+  cell's vertices was 69,218 documents at 128 a document, 0.53 MB of
+  offsets more. A document a cell (57,183 in 関東, about 0.46 MB of offsets) is
+  what graph-lines has, so that a reader needs no numbers of the
+  application's to find a line.
 
 ### What they add, in 関東
+
+The figures in this section are of `drive-lines` 1 (documents of 256
+vertices across the cells, below); `drive-lines` 2, a document a cell, has
+not been measured yet. A level-0 cell's document holds the lines of every
+motorway and trunk road in it, so a drive may read more of the line file
+than these say.
 
 | File | Before | After |
 |---|---|---|
@@ -212,8 +222,8 @@ file stays well under the 512 MB a file Cloudflare caches:
 | drive-ch2.mokuji | 42.2 MB | 41.8 MB |
 | drive-ch2-local.mokuji | 41.4 MB | 41.0 MB |
 
-The drive file and the hierarchies are smaller than before, in spite of
-`g` and the extra number: the vertices' new order in the cells (Z-order,
+The drive file and the hierarchies were smaller than before, in spite of
+`g` and the extra number they had then: the vertices' new order in the cells (Z-order,
 not id order) makes their keys compress better.
 
 50 ms a read, each drive from freshly opened files (cli.ts and cli-ch.ts,
@@ -385,9 +395,9 @@ are the time driven, each edge's cost in the drive file, which the
 hierarchy's unpack documents keep for each of its original edges whatever
 it weighed them; `costExact` is the search's cost, the weights in it. Where a car
 may start (flag bit 4) is in a large piece of the edges off bit 1. The
-package's own search over a drive file from before bounds A* by the
-fastest of them at its time driven, which a weighed edge is slower than;
-mokuji's, over a file of its profiles and through every hierarchy, by the
+package's own search, gone since (drive files before graph-cells), bounded
+A* by the fastest of them at its time driven, which a weighed edge is
+slower than; mokuji's, over the levels and through every hierarchy, by the
 file's `cost-per-km`, motorways included, which holds as well but expands
 more.
 
@@ -435,23 +445,42 @@ levels 0 and 1), so a rebuilt drive.mokuji needs a rebuilt drive-ch.mokuji.
 The page does not use the hierarchy; `cli-ch.ts` does. The figures in this
 section are from before the two fixes to prepare.py in All of Japan.
 
-Both files follow mokuji's profiles (its PROFILES.md), as their metadata
-says: drive.mokuji is a `graph-cells` file, and a hierarchy over the drive
-file's own costs or, off motorways, over their weights a `graph-ch` file
-(`drive-ch` 6, the one off motorways with `costs: weighed`; 5 put the
-fields in the profile's order, and 6 an original edge's time driven after
-its point). What the profiles do not have, such as turns, segments,
-flags and lines, is this package's, after the profile's fields. Another
-reader of the profiles finds the same costs between the same vertices,
-without the turns, the U-turns kept to dead ends, or the vertices a car may
-start at, so it may snap an end elsewhere and turn where a car may not; and
-it searches the one off motorways only with rules weighing the streets
-near the ends alike. The package searches a hierarchy with mokuji/routing,
-the drive's rules given as its rules (drive-rules.ts), and reads `drive-ch`
-6 only: a hierarchy from before is built again, with its drive file. The
-files of 6 and the Worker that reads them go out together: a Worker of
-before refuses 6 (its version check, before it reads anything), and this
-one 5, each with an error and not a wrong drive.
+### The profiles
+
+All three files follow mokuji's profiles (its PROFILES.md), as their
+metadata says: drive.mokuji is a `graph-cells` file, a hierarchy over the
+drive file's own costs or, off motorways, over their weights a `graph-ch`
+file (the one off motorways with `costs: weighed`), and drive-lines.mokuji
+a `graph-lines` file. Since `drive-route` 2 and `drive-ch` 7 the turn rules
+are the profiles' too:
+
+- **drive.mokuji** has `edge-link` 4: an edge's segment, signed by the way
+  it is driven, is its link, 0 where no rule is about it (above). A cell's `t` lists the turns not to make as
+  transitions, [vertex, from segment, to segment, -1], and `q` the steps of
+  the longer rules as sequences, [vertex, rule, step, from segment, to
+  segment, -1 at the last step and -2 at the others]. `turn-back` [2, 2]:
+  a car turns round only at a vertex whose flags (its third number) have
+  bit 2, a dead end.
+- **A hierarchy** has `ends` (an edge's numbers after its six are the
+  segments it leaves and arrives by and the vertices after its start and
+  before its end, the hierarchy's names of them), `turn-back` [3, 2] over
+  `p`, and `places` (an original edge's place among the edges of its
+  start's cell, last in `o`). Its core's `t` and `q` are as drive.mokuji's.
+
+So any reader of the profiles, mokuji/routing alone, keeps to the turns and
+to no U-turn but at a dead end as the package does, and draws and names a
+drive: on motorways, snapping as the package does, it finds the drives the
+package finds (packages/whereabouts/README.md has an example). What
+is still the package's is after the profile's fields: the motorway bits a
+drive off motorways keeps off or weighs (`h`, `hb`), and which vertices a
+car may start at (bits 1 and 4 of a vertex's flags). A reader without them
+may snap an end elsewhere, and searches the hierarchy off motorways only
+with rules weighing the streets near the ends alike (drive-rules.ts). The
+package reads `drive-route` 2, `drive-lines` 2 and `drive-ch` 7 only, and
+refuses a file from before with an error to build it again: the files and
+the Worker that reads them go out together. Through a hierarchy, a drive
+keeps to the turns always (ch.ts's witnesses keep to them, so a search that
+ignored them would miss drives); one that ignores them searches the levels.
 
 ### The hierarchy
 

@@ -26,17 +26,18 @@ routing files, read cell by cell as the search reaches them. The Worker's
 `/v1/jp-route` is this, over the files uploaded under `routing/`
 (docs/operations.md, "Routing files"). The files are built by
 `pipeline/drive-route` and `pipeline/walk-route`, whose READMEs say how the
-files hold the graphs and what each search reads. The searches are the
-prototypes' in `proto/`, ported to TypeScript with the same results.
+files hold the graphs and what each search reads. The files follow
+mokuji's routing profiles, and the searches are mokuji/routing's, with this
+package's rules where it has them (see With mokuji/routing alone).
 
-| File | Built by | What it holds |
-|---|---|---|
-| `drive.mokuji` | `drive-route/build.ts` | Overture's roads in three levels of cells: motorways and trunk roads, main roads, streets; one-way streets, turn bans, speeds |
-| `drive-lines.mokuji` | `drive-route/build.ts`, beside it | the roads' lines, names and route numbers, and OSM's junction names |
-| `drive-ch.mokuji`, `drive-ch2.mokuji` | `drive-route/ch.ts` | a contraction hierarchy over level 0, or levels 0 and 1, for long drives |
-| `drive-ch-local.mokuji`, `drive-ch2-local.mokuji` | `drive-route/ch.ts --no-motorways` | the same, for drives off motorways |
-| `walk.mokuji` | `walk-route/build.ts` | OSM's footways, paths and streets, steps and what a wheelchair can take |
-| `walk-lines.mokuji` | `walk-route/build.ts`, beside it | the ways' lines, names and refs |
+| File | Built by | Profile | What it holds |
+|---|---|---|---|
+| `drive.mokuji` | `drive-route/build.ts` | `graph-cells` | Overture's roads in three levels of cells: motorways and trunk roads, main roads, streets; one-way streets, turn bans, speeds |
+| `drive-lines.mokuji` | `drive-route/build.ts`, beside it | `graph-lines` | the roads' lines, names and route numbers, and OSM's junction names |
+| `drive-ch.mokuji`, `drive-ch2.mokuji` | `drive-route/ch.ts` | `graph-ch` | a contraction hierarchy over level 0, or levels 0 and 1, for long drives |
+| `drive-ch-local.mokuji`, `drive-ch2-local.mokuji` | `drive-route/ch.ts --no-motorways` | `graph-ch` | the same, for drives off motorways |
+| `walk.mokuji` | `walk-route/build.ts` | `graph-cells` | OSM's footways, paths and streets, steps and what a wheelchair can take |
+| `walk-lines.mokuji` | `walk-route/build.ts`, beside it | `graph-lines` | the ways' lines, names and refs |
 
 A line file and a hierarchy are bound to their drive or walk file by its
 digest (mokuji 0.4.0's pairing): built from another, they are refused, with
@@ -76,8 +77,8 @@ await drive.route([[139.7671, 35.6812], [139.6223, 35.4658]], { motorways: false
   straight, without names. `hierarchy: false` searches the levels.
 
 The line file is opened on the first drive that wants it, while its search
-runs, and only the documents of the pieces driven are read from it, in one
-more round.
+runs, and only the documents of the cells the edges driven start and end
+in are read from it, in one more round.
 
 ### Walks
 
@@ -174,6 +175,42 @@ line and steps.
 Joining and leaving a motorway are turns onto and off its name: a result
 does not tell a motorway's link from the motorway yet. Signposts (○○方面) are not in
 the files.
+
+### With mokuji/routing alone
+
+The files can be routed over without this package, with mokuji's own
+reader (`mokuji/routing`): the turns a car may not make, the longer rules
+(a U-turn across a central reservation) and no turning round in the road
+but at a dead end are in the drive file as graph-cells' transitions and
+`turn-back`, which its search keeps to, over the levels and through a
+hierarchy alike; and the line files are graph-lines, which it reads for a
+route found.
+
+```js
+import { RoutingGraph, RoutingHierarchy, RoutingLines } from "mokuji/routing";
+
+const graph = await RoutingGraph.open(`${base}/drive.mokuji`);
+const ch = await RoutingHierarchy.open(`${base}/drive-ch2.mokuji`, graph);
+const lines = await RoutingLines.open(`${base}/drive-lines.mokuji`, graph);
+// A car starts and ends on a street or main road (levels 1 and 2), at a
+// vertex whose flags have bit 1; the streets within 3 km of the ends.
+const snapTo = (v) => (v.number(2) & 1) !== 0;
+const route = await ch.route([139.7671, 35.6812], [139.6223, 35.4658], { snapLevels: [1, 2], snapTo, radius: [Infinity, Infinity, 3000] });
+// route.cost: tenths of a second; route.edges: drive.mokuji's edges, extra [decimetres, segment]
+const { line, edges } = await lines.follow(route.edges);
+// line: [[lon, lat], …] along the roads; edges[i].attributes:
+// [road's name, junction at the start, its kind, junction at the end, its kind, then route name, network, ref for each route]
+```
+
+That is the quickest drive on motorways that the package finds, its line
+and its roads' names. What it does not give is this package's: a drive off
+motorways, which keeps off the edges the drive file marks (`h`, `hb`) and
+weighs toll roads (its hierarchy, `drive-ch2-local`, needs the same weights
+on the streets near the ends: `drive-rules.ts`); the time and length in
+seconds and metres, the roads run together, and the instructions. A walk
+is the same over `walk.mokuji` and `walk-lines.mokuji` (no hierarchy, no
+turn rules; a wheelchair's rule is this package's), with
+`edges[i].attributes` [name, ref].
 
 ### Credit
 

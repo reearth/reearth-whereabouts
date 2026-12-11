@@ -12,3 +12,9 @@ allowBuilds:
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
   - mokuji
+
+# Temporary, until mokuji releases its routing transitions and graph-lines
+# (its branch feat/routing-transitions-lines): the local mokuji checkout, for
+# the routing files that follow them. Back to the release from npm then.
+overrides:
+  mokuji: link:/Users/rot1024/ghq/github.com/reearth/mokuji/js

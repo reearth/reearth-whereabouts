@@ -154,20 +154,27 @@ beside walk.mokuji, so that the walk file stayed as it was (byte for byte, in
 the 23 wards, when the line file was added). The line file has a document for each cell, of the same
 number as the cell's, and the same credit and license. It is bound to the
 walk file (mokuji's `bound` source: the walk file's digest, and its length
-where the reader knows it), and route.js refuses a line file not built
-against the walk file it opened. build.ts warns of a line file left from
+where the reader knows it), and the package refuses a line file not built
+against the walk file it opened, or of `walk-lines` 1. build.ts warns of a line file left from
 another build when it writes none.
 
 A line document has an item for each edge in the cell's `e`, in its order.
-The edge from the end prepare.py gave first (a) has the item
-`[name, ref, dx, dy, …]`: the name and ref as places in the document's list
-of names (each string once a document), and the points as integers (lon and
-lat × 1e6), each the step from the one before, the first from a. An edge
-without points, name or ref is `[]`. The same edge from b is a number. A
-pointer to a's item cost 1.9 MB in the 23 wards, so it is 0 for "the first
-edge from a to b of the same decimetres and flags", which the reader finds in
-a's cell, and 1 + the place only for the 1,375 edges that are not that first
-one. The numbers for the edges from b then take 0.2 MB in all.
+Since `walk-lines` 2 the file follows mokuji's `graph-lines` profile, which
+was written down from it, so that mokuji/routing's `RoutingLines` reads it
+(and the package reads it with that). The edge from the end prepare.py gave
+first (a) has the item `[attribute, dx, dy, …]`: the attribute a place in
+the document's `a`, whose entries are `[name, ref]` (null for none; each
+pair once a document), or -1 for neither, and the points as integers (lon
+and lat × 1e6), each the step from the one before, the first from a. The
+same edge from b is a number. A pointer to a's item cost 1.9 MB in the 23
+wards, so it is 0 for "the first edge from a to b in a's cell", which a
+reader finds there (graph-lines' rule for 0), and 1 + the place only for
+the edges that are not that first one (two ways between the same two
+vertices, one after the other in edges.tsv). The numbers for the edges from
+b then take 0.2 MB in all. (`walk-lines` 1 had `[name, ref, …]` as places
+in a list of names, `[]` for an edge with neither and no points, and took 0
+for the first edge from a to b of the same decimetres and flags, a rule of
+its own.)
 
 route.js opens the line file only for a walk that asks for its line
 (`lines`, the default), while the search runs, so that opening it costs no

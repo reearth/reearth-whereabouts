@@ -10,16 +10,16 @@
 #                                       without motorways
 #   walk.mokuji, walk-lines.mokuji      pipeline/walk-route/build.ts
 #   other/drive.mokuji, other/drive-lines.mokuji, other/walk.mokuji,
-#   other/walk-lines.mokuji             another drive file (its line file's
-#                                       documents cut at 64 vertices, not
-#                                       256) and another walk file (5 by 5):
+#   other/walk-lines.mokuji             another drive file (the same town,
+#                                       another release named) and another
+#                                       walk file (5 by 5):
 #                                       the tests offer their line files and
 #                                       the drive file to the files above,
 #                                       which refuse them
 #
 # SCRIPTS is the folder of drive-route/ and walk-route/; the default is the
-# repository's pipeline/. The scripts need mokuji 0.4.0 or later where they
-# are run from.
+# repository's pipeline/. The scripts need, where they are run from, a mokuji
+# whose graph-cells has transitions and whose candidates have graph-lines.
 #
 #   sh test/fixtures/route/build.sh
 #   SCRIPTS=../reearth-whereabouts/pipeline sh test/fixtures/route/build.sh
@@ -39,5 +39,5 @@ for args in "drive-ch.mokuji 8" "drive-ch-local.mokuji 8 --no-motorways" "drive-
 done
 node "$SCRIPTS/walk-route/build.ts" walk walk.mokuji
 mkdir -p other
-node "$SCRIPTS/drive-route/build.ts" drive other/drive.mokuji --geo-chunk=64
+node "$SCRIPTS/drive-route/build.ts" drive-other other/drive.mokuji
 node "$SCRIPTS/walk-route/build.ts" walk-other other/walk.mokuji
