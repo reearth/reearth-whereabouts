@@ -121,7 +121,8 @@ here and how to tell a new one has been published, for a copy kept up to
 date, are in [Keeping a copy](docs/api.md#keeping-a-copy). Without the script, the
 same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
 SHA256SUMS`. The copy is asked as the files online are, with mokuji and
-each collection's `query`, with mokuji's libraries, or with `@reearth/whereabouts`:
+each collection's `query`, with mokuji's libraries, or with `@reearth/whereabouts`
+(not on npm: `packages/whereabouts` in this repository):
 
 ```js
 import { openAsBlob } from "node:fs";
@@ -159,6 +160,30 @@ const drive = await openDrive(await driveFile("drive.mokuji"), {
 });
 const r = await drive.route([[139.7671, 35.6812], [139.6223, 35.4658]]);   // 東京駅 → 横浜駅
 if (r.found) console.log(r.seconds, r.metres, r.attribution);   // show the attribution with the route
+```
+
+With [mokuji](https://www.npmjs.com/package/mokuji) alone (`npm install
+mokuji`), its `mokuji/routing` finds the same walk, and its line and the
+paths' names; a drive is in
+[With mokuji/routing alone](packages/whereabouts/README.md#with-mokujirouting-alone):
+
+```js
+import { openAsBlob } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { RoutingGraph, RoutingLines } from "mokuji/routing";
+
+const dir = "whereabouts-data/jp-walk";
+const { files, attribution } = JSON.parse(await readFile(`${dir}/jp-walk-latest.json`, "utf8"));
+const file = (name) => openAsBlob(`${dir}/${files.find((f) => f.path.endsWith(`/${name}`)).path}`);
+
+const graph = await RoutingGraph.open(await file("walk.mokuji"));
+const lines = await RoutingLines.open(await file("walk-lines.mokuji"), graph);
+// A walk starts and ends where a vertex's flags (its third number) have bit 1.
+const route = await graph.route([139.6989, 35.6915], [139.6917, 35.6896], { snapTo: (v) => (v.number(2) & 1) !== 0 });
+const { line, edges } = await lines.follow(route.edges);
+// route.cost: decimetres walked (steps weigh more); line: [[lon, lat], …]
+// along the paths; edges[i].attributes: each path's [name, ref]; attribution:
+// the credits to show with the route
 ```
 
 ## Credits
