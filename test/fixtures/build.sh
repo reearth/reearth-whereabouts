@@ -110,7 +110,7 @@ PY
 python3 - <<'PY'
 import hashlib, json, sys
 sys.path.insert(0, "../../pipeline")
-import geohash
+import formats, geohash
 m = json.load(open("pois/manifest.json"))
 data = open("pois/JP.near.mokuji", "rb").read()
 # The area the near file covers, as pois.py lists it: the cells of 3 its POIs are in.
@@ -118,6 +118,9 @@ cells = sorted({geohash.encode(float(c[3]), float(c[2]), 3)
                 for c in (line.split("\t") for line in open("pois/JP.tsv", encoding="utf-8"))})
 m["pois_near"] = {"JP": {"path": "JP.near.mokuji", "content_hash": "sha2-256:" + hashlib.sha256(data).hexdigest(),
                          "length": len(data), "precisions": [5, 6], "cover": {"precision": 3, "cells": cells}}}
+# Stamped as pois.py stamps it; the other fixtures' manifests are not, as
+# those built before formats were stated, which readers still read.
+formats.stamp(m, "pois")
 open("pois/manifest.json", "w").write(json.dumps(m, indent=2) + "\n")
 PY
 # near.tsv: a near file as pipeline/build.py writes one with "near":

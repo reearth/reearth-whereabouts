@@ -72,6 +72,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
+import formats
 import geohash
 import policy
 
@@ -1470,6 +1471,7 @@ def build(definition, args, binary, mokuji_info, sources):
         m = json.loads(manifest.read_text())
         m["pois_stations"] = station_source
         manifest.write_text(json.dumps(m, indent=2) + "\n")
+    manifest.write_text(json.dumps(formats.stamp(json.loads(manifest.read_text()), "pois"), indent=2) + "\n")
 
     (out / "sources").mkdir(exist_ok=True)
     record_files = []

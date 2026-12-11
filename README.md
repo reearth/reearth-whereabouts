@@ -215,6 +215,8 @@ publishing and deploying are in [docs/operations.md](docs/operations.md).
   and how results are ranked.
 - [docs/datasets.md](docs/datasets.md): how each dataset is built from its
   sources (`sources/`, `indexes/`, `pipeline/`), and the license policy.
+- [docs/files.md](docs/files.md): what the files hold, how they are keyed
+  and listed, and the versions of their formats.
 - [docs/internals.md](docs/internals.md): how the Worker reads the files and
   caches them, latency, query demand and warming.
 - [docs/operations.md](docs/operations.md): running locally, the data in the

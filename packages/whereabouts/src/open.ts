@@ -31,6 +31,9 @@ import type { NearbyFile, NearbyOptions } from "./nearby.ts";
  * files it lists beside its segments (pipeline/build.py, pipeline/pois.py,
  * pipeline/jp.py), which other readers ignore (MANIFEST.md §2). */
 export interface WhereaboutsManifest extends Manifest {
+  /** The format of the files and its version (docs/files.md); none in a
+   * manifest written before it was stated. */
+  whereabouts?: { format: string; version: string };
   places_codes?: Record<string, ListedFile>;
   places_planet?: ListedFile;
   places_countries?: Record<string, ListedFile>;
@@ -105,8 +108,41 @@ function asCatalog(value: unknown): Catalog {
   return value as Catalog;
 }
 
-/** A manifest read as JSON, checked as far as it lists segments; the rest is
- * as the pipeline writes it. */
+/**
+ * The formats of a collection's files this package reads (docs/files.md),
+ * each with the major versions of it that it reads: pipeline/formats.py
+ * states a manifest's. A reader of the next major goes on reading the one
+ * before, so that it can be deployed before the files and the files rolled
+ * back after. Routing files say their versions in their own attributes
+ * (route/*.ts checks them).
+ */
+export const FORMATS: Readonly<Record<string, readonly number[]>> = {
+  places: [1],
+  pois: [1],
+  "jp-postal": [1],
+  "jp-address": [1],
+  "jp-reverse": [1],
+};
+
+/** Throws for a manifest whose files are of a format, or a major version of
+ * one, that this package does not read. A manifest that states none was
+ * written before formats were stated: version 1.0 of its format. */
+export function checkFormat(manifest: { whereabouts?: unknown }): void {
+  const stated = manifest.whereabouts;
+  if (stated === undefined) return;
+  const format = isObject(stated) ? stated.format : undefined;
+  const version = isObject(stated) ? stated.version : undefined;
+  const major = typeof version === "string" && /^\d+\.\d+$/.test(version) ? Number(version.split(".")[0]) : NaN;
+  if (typeof format !== "string" || Number.isNaN(major)) throw new Error("the manifest states its format as neither a name nor a major.minor version");
+  if (!Object.hasOwn(FORMATS, format)) throw new Error(`the files are of the format ${format}, which this package does not read`);
+  const reads = FORMATS[format]!;
+  if (!reads.includes(major)) {
+    throw new Error(`the files are of ${format} ${version}, and this package reads ${reads.map((m) => `${format} ${m}.x`).join(" and ")}`);
+  }
+}
+
+/** A manifest read as JSON, checked as far as it lists segments; its format
+ * is openManifest's to check, the rest is as the pipeline writes it. */
 function asManifest(value: unknown): WhereaboutsManifest {
   if (!isObject(value) || !Array.isArray(value.segments)) throw new Error("the manifest lists no segments");
   return value as unknown as WhereaboutsManifest;
@@ -177,9 +213,13 @@ export function poiCredits(dataset: Pick<Dataset, "collection">, places: { codes
  * manifest and `open(path)`, which opens a file the manifest names (a path
  * relative to the manifest) as a MokujiIndex. Files beside the segments (the
  * planet, a country's file, a near file, the fuzzy address file, the
- * municipality file) are opened when first asked.
+ * municipality file) are opened when first asked. Throws for files of a
+ * format this package does not read (checkFormat).
  */
 export async function openManifest(manifest: WhereaboutsManifest, open: (path: string) => Promise<MokujiIndex>): Promise<OpenedDataset> {
+  // Not checked against the collection it is meant to be: a manifest of
+  // another format fails at its first query, as a wrong file always has.
+  checkFormat(manifest);
   const once = new Map<string, Promise<MokujiIndex>>();
   const file = (path: string) => {
     let opened = once.get(path);

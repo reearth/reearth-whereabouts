@@ -10,6 +10,7 @@ import { recordDemand, recordedPrefix } from "../src/demand.ts";
 import { als, CHUNK, newStats, parseRange, readRange, remember } from "../src/read.ts";
 import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
 import { nearby, nearbyFile } from "@reearth/whereabouts/nearby";
+import { checkFormat } from "@reearth/whereabouts/open";
 import type { Dataset } from "@reearth/whereabouts/complete";
 import operations from "./operations.snapshot.tsv?raw";
 import openapiText from "../docs/openapi.json?raw";
@@ -101,6 +102,21 @@ function timing(res: Response, name: string) {
 }
 
 const NO_CACHE = { headers: { "Cache-Control": "no-cache" } };
+
+describe("checkFormat", () => {
+  it("reads a manifest of a format it knows, of its major version, or of none stated", () => {
+    expect(() => checkFormat({ whereabouts: { format: "pois", version: "1.0" } })).not.toThrow();
+    expect(() => checkFormat({ whereabouts: { format: "jp-reverse", version: "1.7" } })).not.toThrow();
+    expect(() => checkFormat({})).not.toThrow();
+  });
+  it("refuses another major version, a format it does not know, and a version that is not major.minor", () => {
+    expect(() => checkFormat({ whereabouts: { format: "pois", version: "2.0" } })).toThrow("this package reads pois 1.x");
+    expect(() => checkFormat({ whereabouts: { format: "us-address", version: "1.0" } })).toThrow("does not read");
+    expect(() => checkFormat({ whereabouts: { format: "pois", version: "1" } })).toThrow("major.minor");
+    expect(() => checkFormat({ whereabouts: "pois" })).toThrow("major.minor");
+    expect(() => checkFormat({ whereabouts: { format: "constructor", version: "1.0" } })).toThrow("does not read");
+  });
+});
 
 describe("a file from the CLI before 0.1.0", () => {
   // Production serves files the old CLI wrote until each is rebuilt, and

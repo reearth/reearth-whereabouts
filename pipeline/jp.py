@@ -50,6 +50,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import formats  # noqa: E402
 import mokuji  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -80,9 +81,9 @@ def sha256(path):
     return "sha2-256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def finish(out, files, sources_used, binary, info, extra=None):
-    """The manifest (first file, JP region), plus sources.lock.json and
-    attribution.json."""
+def finish(fmt, out, files, sources_used, binary, info, extra=None):
+    """The manifest (first file, JP region, and `fmt`, the files' format),
+    plus sources.lock.json and attribution.json."""
     manifest = (out / "manifest.json").resolve()
     manifest.unlink(missing_ok=True)
     run([binary, "manifest", "new", manifest, files[0].name], cwd=out)
@@ -90,6 +91,7 @@ def finish(out, files, sources_used, binary, info, extra=None):
     m = json.loads(manifest.read_text())
     for key, path in (extra or {}).items():
         m[key] = {"path": path.name, "length": path.stat().st_size, "content_hash": sha256(path)}
+    formats.stamp(m, fmt)
     manifest.write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n")
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     dirty = bool(subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "pipeline", "sources"],
@@ -115,7 +117,7 @@ def postal(work, out, binary, info):
     run([binary, "build", tsv, target, "--tokenizer", "space-split", "--no-doc-lengths",
          *provenance(w, lock, ["utf_ken_all.zip"]), "--source", ROOT / "sources/jp-postal/corpus.py",
          "--license", src["license"], "--attribution", src["attribution"]])
-    finish(out, [target], [("jp-postal", w)], binary, info)
+    finish("jp-postal", out, [target], [("jp-postal", w)], binary, info)
 
 
 ESTAT = ROOT / "sources/jp-estat-boundaries"
@@ -166,7 +168,7 @@ def address(work, out, binary, info):
          "--attribution", f"{src['attribution']}; {est['attribution']}"])
     run([binary, "build", fuzzy_tsv, fuzzy, "--tokenizer", "ja-address-bigram", "--attribute", "municipality",
          *provenance(w, lock, tables), "--source", script, *credit])
-    finish(out, [town], [("jp-abr", w), ("jp-estat-boundaries", e)], binary, info, {"jp_address_fuzzy": fuzzy})
+    finish("jp-address", out, [town], [("jp-abr", w), ("jp-estat-boundaries", e)], binary, info, {"jp_address_fuzzy": fuzzy})
 
 
 REVERSE_FIELDS = "KEY_CODE,PREF_NAME,MUNICIPALITY,S_NAME,LINKED_ADDRESS,MUNICIPALITY_CODE,POPULATION,HOUSEHOLDS"
@@ -226,7 +228,7 @@ def reverse(work, out, binary, info):
          "--source", folder / "link.py", "--source", folder / "municipalities.py",
          "--license", f"{est['license']} AND {abr['license']}",
          "--attribution", f"{est['attribution']}; {abr['attribution']}"])
-    finish(out, [target], [("jp-estat-boundaries", w), ("jp-abr", a)], binary, info,
+    finish("jp-reverse", out, [target], [("jp-estat-boundaries", w), ("jp-abr", a)], binary, info,
            {"jp_reverse_municipalities": municipalities})
 
 

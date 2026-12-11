@@ -20,7 +20,7 @@ import { current, forgetHeads, head, keep, readRange, remember } from "./read.ts
 import type { BucketEnv, FileMeta, Remembered } from "./read.ts";
 import { segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
 import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/whereabouts/complete";
-import { credits, nearFile as nearFileOf, poiCredits } from "@reearth/whereabouts/open";
+import { checkFormat, credits, nearFile as nearFileOf, poiCredits } from "@reearth/whereabouts/open";
 import type { WhereaboutsManifest } from "@reearth/whereabouts/open";
 
 export { credits, poiCredits };
@@ -204,6 +204,11 @@ function collectionManifest(manifest: unknown, key: string): WhereaboutsManifest
     throw new DatasetError(503, `manifest version ${version} is not one this reader implements`);
   }
   if (!isManifest(manifest)) throw new DatasetError(503, `manifest ${key} lists no segments`);
+  try {
+    checkFormat(manifest);
+  } catch (e) {
+    throw new DatasetError(503, `manifest ${key}: ${(e as Error).message}`);
+  }
   return manifest;
 }
 

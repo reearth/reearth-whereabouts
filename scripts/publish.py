@@ -136,11 +136,11 @@ def code_of(commit, paths):
 # one alone: the POI build's pipeline and the sources jp-pois lists (with
 # GeoNames for its anchors), and for the postal and address files jp.py and
 # their source.
-POI_CODE = ["pipeline/build.py", "pipeline/pois.py", "pipeline/policy.py", "pipeline/geohash.py", "pipeline/shard.py",
+POI_CODE = ["pipeline/build.py", "pipeline/pois.py", "pipeline/formats.py", "pipeline/policy.py", "pipeline/geohash.py", "pipeline/shard.py",
             "pipeline/zh_script.py", "pipeline/zh_script.txt", "pipeline/mokuji.py", "pipeline/tools.json",
             "indexes/jp-pois.json", "sources/overture-places", "sources/jp-ksj-n02", "sources/jp-ksj-facilities",
             "sources/jp-mhlw-food", "sources/geonames", "sources/wikidata-geonames"]
-JP_CODE = ["pipeline/jp.py", "pipeline/mokuji.py", "pipeline/tools.json"]
+JP_CODE = ["pipeline/jp.py", "pipeline/formats.py", "pipeline/mokuji.py", "pipeline/tools.json"]
 
 
 def modified(url):

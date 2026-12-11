@@ -41,5 +41,9 @@
         ]
       }
     }
+  },
+  "whereabouts": {
+    "format": "pois",
+    "version": "1.0"
   }
 }

@@ -485,6 +485,9 @@ export async function catalogOf(env: Env): Promise<CatalogAnswer> {
   const configured = DATASETS.filter((d) => env[d.env]);
   const routings = ROUTINGS.filter((r) => env[r.env]);
   const [loaded, loadedRoutings] = await Promise.all([
+    // A collection that cannot be read, its format one this Worker does not
+    // read included, fails the catalog: the smoke test after a publish reads
+    // it, so such files are caught there and rolled back (publish.py).
     Promise.all(configured.map((d) => loadManifest(env, env[d.env]))),
     // A routing upload that cannot be read leaves its row out, not the
     // catalog: /attribution, download.sh and the collections' smoke test

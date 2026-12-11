@@ -199,9 +199,9 @@ export const PREFER_KEEP = 3;
 // the best place the prefix alone found, and the query, if it is all ASCII,
 // has at least EXACT_ASCII_MIN characters. With both at 0 every exact match
 // goes first. A short or partly typed query is often exactly the name of some
-// small place, in some language, once accents are folded: "par" is Par in
-// Cornwall, "bos" is Gabčíkovo (Bős), "edi" is Edd, "san ju" is Sanju, since
-// the tokenizer drops spaces. Those stay where their own rank puts them.
+// small place, in some language (the tokenizer folds case, not accents or
+// spaces): "par" is Par in Cornwall, "edi" is Edd. Those stay where their own
+// rank puts them.
 export const EXACT_RATIO = 0.5;
 export const EXACT_ASCII_MIN = 4;
 // For POIs, an exact match needs 0.8 of the best prefix match's rank: a

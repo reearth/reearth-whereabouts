@@ -47,6 +47,7 @@ import time
 from collections import Counter
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import formats  # noqa: E402
 import geohash  # noqa: E402
 import mokuji  # noqa: E402
 import policy  # noqa: E402
@@ -414,6 +415,7 @@ def main():
         }
     if definition.get("near") and (out / "near.mokuji").exists():
         m["places_near"] = listed("near.mokuji")
+    formats.stamp(m, "places")
     manifest.write_text(json.dumps(m, indent=2) + "\n")
 
     # The records themselves, beside the build (a hard link costs nothing).

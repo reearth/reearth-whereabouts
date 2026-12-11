@@ -16,7 +16,10 @@ library.
 | `@reearth/whereabouts/geohash` | geohash cells, as the pipeline computes them |
 | `@reearth/whereabouts/route` | walking and driving routes |
 
-The API and its answers are in [docs/api.md](../../docs/api.md); connecting
+What the files hold, which this package reads, is in
+[docs/files.md](../../docs/files.md): it refuses files of a format, or a
+major version of one, it does not read. The API and its answers are in
+[docs/api.md](../../docs/api.md); connecting
 to the files is in the [README](../../README.md#the-files-from-a-browser).
 
 ## Routes
