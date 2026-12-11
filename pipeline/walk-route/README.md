@@ -104,16 +104,19 @@ rounds are rounds of payload reads after the one that opens the file:
 
 | Walk | Length | Cells only | With the ring |
 |---|---|---|---|
-| 新宿駅西口 → 都庁 | 0.82 km | 154 ms, 1 round, 426 KB | 73 ms, 1 round, 426 KB |
-| 新宿駅 → 渋谷駅 | 3.94 km | 409 ms, 7 rounds, 588 KB | 249 ms, 4 rounds, 645 KB |
-| 東京駅 → 浅草寺 | 5.31 km | 651 ms, 11 rounds, 852 KB | 267 ms, 4 rounds, 896 KB |
-| 渋谷駅 → 東京駅 | 7.16 km | 1,362 ms, 25 rounds, 821 KB | 698 ms, 12 rounds, 880 KB |
-| 池袋駅 → 品川駅 | 13.18 km | 4,299 ms, 76 rounds, 1.3 MB | 1,975 ms, 28 rounds, 1.5 MB |
-| 練馬駅 → 葛西駅 | 23.04 km | 9,503 ms, 173 rounds, 2.7 MB | 4,241 ms, 74 rounds, 2.9 MB |
+| 新宿駅西口 → 都庁 | 0.82 km | 101 ms, 1 round, 429 KB | 68 ms, 1 round, 429 KB |
+| 新宿駅 → 渋谷駅 | 3.94 km | 413 ms, 7 rounds, 594 KB | 257 ms, 4 rounds, 652 KB |
+| 東京駅 → 浅草寺 | 5.31 km | 654 ms, 11 rounds, 861 KB | 265 ms, 4 rounds, 905 KB |
+| 渋谷駅 → 東京駅 | 7.16 km | 1,378 ms, 25 rounds, 831 KB | 704 ms, 12 rounds, 891 KB |
+| 池袋駅 → 品川駅 | 13.18 km | 4,167 ms, 76 rounds, 1.4 MB | 1,700 ms, 28 rounds, 1.5 MB |
+| 練馬駅 → 葛西駅 | 23.04 km | 9,519 ms, 173 rounds, 2.7 MB | 4,481 ms, 74 rounds, 2.9 MB |
 
-The whole file is 13.8 MB (and the line file, below, 3.4 MB); 256 KiB of each walk's bytes is the read that opens it.
-Written as `graph-cells` (`walk-route` 3), it is 14.0 MB: each edge holds a
-fifth number, what its cost adds to its length, nearly always 0.
+The whole file is 14.0 MB, as `graph-cells` (`walk-route` 3) (and the line
+file, below, 3.4 MB); 256 KiB of each walk's bytes is the read that opens it.
+Each edge holds a fifth number, what its cost adds to its length, nearly
+always 0, which makes the file 1.5% larger than walk-route 2's 13.8 MB: each
+walk above reads the same cells in the same rounds as it did over that file,
+and 0.4 to 1.5% more bytes (`cli.ts --no-lines`, 2026-12-11).
 With the ring, a walk across a city (up to 7 km) costs under a second and
 under 1 MB; past that, rounds grow with the area A* explores, and a long walk
 needs precomputation (contraction hierarchies over the cells) rather than
