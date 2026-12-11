@@ -170,7 +170,8 @@ line turns by 45° or more, whatever the names: most streets and paths have
 none. The direction is the change of bearing over the 20 m of line either
 side of the vertex. Without detail, instructions have no names and turn at
 the vertices. `instructions(geometry, legs, junctions)` makes them for any
-line and steps.
+line and steps: it is mokuji/routing's `instructions`, with a road named by
+its route numbers too.
 
 Joining and leaving a motorway are turns onto and off its name: a result
 does not tell a motorway's link from the motorway yet. Signposts (○○方面) are not in
@@ -205,11 +206,18 @@ const { line, edges } = await lines.follow(route.edges);
 That is the quickest drive on motorways, its line and its roads' names, the
 same as the package's but where an end is far from its road: the package
 reads streets and main roads only in the cells around the points asked for,
-and tries wider ones if it finds no drive. What it does not give is this package's: a drive off
-motorways, which keeps off the edges the drive file marks (`h`, `hb`) and
-weighs toll roads (its hierarchy, `drive-ch2-local`, needs the same weights
-on the streets near the ends: `drive-rules.ts`); the time and length in
-seconds and metres, the roads run together, and the instructions. A walk
+and, where the ends are not connected within them, searches wider ones
+(mokuji's `routeThrough`, with options for each leg and each attempt,
+searches so). Instructions are mokuji's too, from the line and edges
+`follow` gives: `instructions(line, [stepsOf(line, edges, road)])`, with
+`road` giving an edge's name and its routes from its attributes; their
+metres are measured along the line, where the package's are the file's
+decimetres. What it
+does not give is this package's: a drive off motorways, which keeps off the
+edges the drive file marks (`h`, `hb`) and weighs toll roads (its
+hierarchy, `drive-ch2-local`, needs the same weights on the streets near
+the ends: `drive-rules.ts`); the time and length in seconds and metres,
+the roads run together, and the junctions named in instructions. A walk
 is the same over `walk.mokuji` and `walk-lines.mokuji` (no hierarchy, no
 turn rules; a wheelchair's rule is this package's), with
 `edges[i].attributes` [name, ref].

@@ -15,6 +15,6 @@
     "./route": "./src/route.ts"
   },
   "dependencies": {
-    "mokuji": "0.7.0"
+    "mokuji": "0.8.0"
   }
 }

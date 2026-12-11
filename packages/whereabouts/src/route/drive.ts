@@ -39,8 +39,8 @@
 
 import { MokujiIndex, geohash } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { LINES_PROFILE, RoutingGraph, RoutingLines } from "mokuji/routing";
-import type { RouteEdge, RoutingHierarchy, Vertex } from "mokuji/routing";
+import { LINES_PROFILE, RoutingGraph, RoutingLines, routeThrough } from "mokuji/routing";
+import type { LegOptions, Route, RouteEdge, RouteOptions, Router, RoutingHierarchy, Vertex } from "mokuji/routing";
 import { driveRules } from "./drive-rules.ts";
 import { METRES_A_DEGREE, attrs, cellSize, lap, guessLines } from "./shared.ts";
 import type { FileSource, LonLat, Phases, ReadStats } from "./shared.ts";
@@ -194,8 +194,8 @@ interface LinesSource {
 /** A search through a hierarchy, for DriveGraph.routeOver (drive-ch.ts). */
 export interface Through {
   hierarchy: RoutingHierarchy;
-  /** The hierarchy's cells to read with the drive file's near the ends, for the radii. */
-  ahead: (radius: number[]) => Promise<number[]>;
+  /** The hierarchy's cells to read with the drive file's near a leg's ends, for the radii. */
+  ahead: (ends: [LonLat, LonLat], radius: number[]) => Promise<number[]>;
   /** The radii a drive not found is searched again with. */
   wider: (radius: number[]) => number[];
   /** What counts the drive's rounds, and what it read. */
@@ -402,50 +402,56 @@ export class DriveGraph implements RoundCounter {
   }
 
   /** The quickest drive between two points ([lon, lat]) by the graph's estimate. */
-  async route(
-    from: LonLat,
-    to: LonLat,
+  async route(from: LonLat, to: LonLat, options: DriveSearchOptions = {}): Promise<DriveResult> {
+    return (await this.routeLegs([from, to], options))[0]!;
+  }
+
+  /** route() for each leg of `points` (two or more), searched at once over
+   * this graph's reader, as mokuji's routeThrough does. */
+  async routeLegs(
+    points: LonLat[],
     { prefetch = "ring", radius = [Infinity, 10000, 3000], maxCells = 3000, turns = true, motorways = true, offMotorways = OFF_MOTORWAYS, detail = true }: DriveSearchOptions = {},
-  ): Promise<DriveResult> {
+  ): Promise<DriveResult[]> {
     const t0 = performance.now();
     // The line file is opened while the search runs, if wanted.
     if (detail && this.hasDetail) this.openLines().catch(() => {});
-    return this.routeOver(this.routing, from, to, { prefetch, radius, maxCells, turns, motorways, offMotorways, detail }, t0);
+    return this.routeOver(this.routing, points, { prefetch, radius, maxCells, turns, motorways, offMotorways, detail }, t0);
   }
 
   /**
-   * route() over mokuji's search, with the drive's rules (drive-rules.ts):
-   * the cells the ends snap in and those the radii let the search use are
-   * read in one round before it.
+   * routeLegs() over mokuji's search, with the drive's rules (drive-rules.ts):
+   * the cells each leg's ends snap in and those the radii let its search use
+   * are read in one round before it. The package's own (routeLegs here and
+   * in drive-ch.ts): its arguments change with them.
    */
   async routeOver(
     routing: RoutingGraph,
-    from: LonLat,
-    to: LonLat,
+    points: LonLat[],
     { prefetch, radius, maxCells, turns, motorways, offMotorways, detail }: Required<DriveSearchOptions>,
     t0: number,
     through?: Through,
-  ): Promise<DriveResult> {
+  ): Promise<DriveResult[]> {
     // The vertices a car may start at off motorways are the file's for
     // OFF_MOTORWAYS, and a weight below 1 would break mokuji's bound. That
     // bound is the profile's, the fastest edge's of all, motorways included.
     if (!motorways && (!(offMotorways.avoid & OFF_MOTORWAYS.avoid) || !(offMotorways.penalty >= 1)))
       throw new Error(`offMotorways must keep off bit ${OFF_MOTORWAYS.avoid} and weigh at 1 or more, for the file's A* bound: ${JSON.stringify(offMotorways)}`);
     const flag = motorways ? 1 : this.offFlag;
-    const ends = async (r: number[]) => {
+    const ends = async ([from, to]: [LonLat, LonLat], r: number[]) => {
       const allowed = await this.allowedNear([from, to], r, through ? Math.max(1, through.hierarchy.params.levels) : 1);
       const around = await Promise.all([from, to].flatMap((p) => [1, 2].map((level) => routing.cellsAround(p, level))));
       // With a hierarchy, its cells near the ends and its core come at once:
       // the two files' reads at once are one round. Whether each reads is
       // known before (not by the counts, which legs at once share).
       const docs = [...around.flat(), ...(allowed ?? [])];
-      const hDocs = through ? await through.ahead(r) : [];
+      const hDocs = through ? await through.ahead([from, to], r) : [];
       const both = docs.some((d) => !routing.cells.has(d)) && hDocs.some((d) => !through!.hierarchy.cells.has(d));
       await Promise.all([routing.load(docs), through?.hierarchy.load(hDocs)]);
       if (both) through!.counter.rounds -= 1;
       return allowed;
     };
-    const run = async (r: number[], allowed: number[] | null) => {
+    // A leg's search's options, for its radii and the cells the rules allow.
+    const optionsOf = (r: number[], allowed: number[] | null): RouteOptions => {
       const rules = driveRules({
         offMotorways: motorways ? null : offMotorways,
         allowed: allowed ? new Set(allowed) : null,
@@ -454,31 +460,55 @@ export class DriveGraph implements RoundCounter {
         edgeWidth: routing.params.edgeWidth,
         levelOfDoc: (d) => this.levelOfDoc(d),
       });
-      const t = performance.now();
       const snapTo = (v: Vertex) => (v.number(2) & flag) !== 0;
       // The file's turn rules unless `turns` is false (a hierarchy has them
       // kept to always: drive-ch.ts refuses `turns: false`).
       const transitions = turns;
       // Through a hierarchy, its levels everywhere, and nothing read ahead
       // but what it reads.
-      const route = through
-        ? await through.hierarchy.route(from, to, { radius: r.map((x, level) => (level < through.hierarchy.params.levels ? Infinity : x)), snapLevels: [1, 2], snapTo, maxCells, prefetch: false, rules })
-        : await routing.route(from, to, { radius: r, snapLevels: [1, 2], snapTo, maxCells, prefetch: prefetch !== "ring" ? false : allowed ? [0] : true, rules, transitions });
-      lap(this.phases, "search", t);
-      return route;
+      return through
+        ? { radius: r.map((x, level) => (level < through.hierarchy.params.levels ? Infinity : x)), snapLevels: [1, 2], snapTo, maxCells, prefetch: false, rules }
+        : { radius: r, snapLevels: [1, 2], snapTo, maxCells, prefetch: prefetch !== "ring" ? false : allowed ? [0] : true, rules, transitions };
     };
-    let allowed = await ends(radius);
-    lap(this.phases, "ends", t0);
-    let route = await run(radius, allowed);
-    let retried = false;
-    if (!route.found && route.reason === "not connected" && Number.isFinite(radius[2])) {
-      const wider = through?.wider(radius) ?? radius.map((x) => x * 3);
-      const t1 = performance.now();
-      allowed = await ends(wider);
-      lap(this.phases, "ends", t1);
-      route = await run(wider, allowed);
-      retried = true;
+    // A leg not connected is searched once more with wider radii, where they
+    // are finite: the cells its ends need and the rules allow read first.
+    const wider = through?.wider(radius) ?? radius.map((x) => x * 3);
+    const radii = Number.isFinite(radius[2]) ? [radius, wider] : [radius];
+    const legOptions: LegOptions = async ({ from, to, attempt }) => {
+      const r = radii[attempt];
+      if (!r) return null;
+      const t = attempt === 0 ? t0 : performance.now();
+      const allowed = await ends([from, to], r);
+      lap(this.phases, "ends", t);
+      return optionsOf(r, allowed);
+    };
+    const searcher: Router = through ? through.hierarchy : routing;
+    const timed: Router = {
+      route: async (a, b, o) => {
+        const t = performance.now();
+        const route = await searcher.route(a, b, o);
+        lap(this.phases, "search", t);
+        return route;
+      },
+    };
+    const legs = await routeThrough(timed, points, legOptions);
+    // The legs' details read the line file at once: its rounds are counted
+    // once for all of them, not by each over the time the others read too.
+    const counter: RoundCounter = through?.counter ?? this;
+    const lines = detail && this.hasDetail && (await this.openLines()) ? this.lines : null;
+    const before = lines?.rounds ?? 0;
+    const results = await Promise.all(legs.legs.map((route, i) => this.driveOf(route, legs.attempts[i]! > 1, motorways, detail, through)));
+    if (lines) {
+      counter.rounds += lines.rounds - before;
+      for (const r of results) if (r.found) r.rounds = counter.rounds;
     }
+    return results;
+  }
+
+  /** A leg's DriveResult from mokuji's route: its time, length and levels,
+   * and its detail from the line file. */
+  private async driveOf(route: Route, retried: boolean, motorways: boolean, detail: boolean, through?: Through): Promise<DriveResult> {
+    const routing = this.routing!;
     const counter: RoundCounter = through?.counter ?? this;
     const rounds = () => counter.rounds;
     const cellsRead = routing.cells.size + (through?.hierarchy.cells.size ?? 0);
@@ -525,7 +555,8 @@ export class DriveGraph implements RoundCounter {
       snapped: route.snapped,
     };
     const t2 = performance.now();
-    if (detail && this.hasDetail) Object.assign(out, await this.detail(edges, counter), { rounds: rounds(), stats: { ...(through?.stats() ?? this.stats) } });
+    // The line file's rounds are counted by routeOver, for every leg at once.
+    if (detail && this.hasDetail) Object.assign(out, await this.detail(edges, { rounds: 0 }), { stats: { ...(through?.stats() ?? this.stats) } });
     lap(this.phases, "detail", t2);
     return out;
   }
