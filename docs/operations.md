@@ -303,8 +303,10 @@ the last upload of each kind, by the manifest `ROUTE_DRIVE_MANIFEST` and
 collections' manifests are. They are not a collection, but `/v1/datasets`
 lists them after the collections, as `jp-drive` and `jp-walk`, by the same
 manifests (src/catalog.ts, ROUTINGS), so the landing page and `/attribution`
-show them; `scripts/download.sh` does not fetch them. `/files` serves every key outside `_private/`, so anyone who
-knows a file's key can read them.
+show them, and `scripts/download.sh` fetches them by
+`/files/routing/<id>/SHA256SUMS`, which the Worker makes from the manifest
+(src/catalog.ts, routingSha256sums). `/files` serves every key outside
+`_private/`, so anyone who knows a file's key can read them.
 
 An upload is therefore served within two minutes, with no smoke test and
 no switch back: a build the gate passed but that answers wrongly is put

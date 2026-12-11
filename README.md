@@ -30,7 +30,8 @@ library run in the Worker.
 
 `places` is GeoNames' world; the `jp-` collections are Japan's own data.
 `jp-drive` and `jp-walk` are the routing files, not a collection: one
-endpoint, `/v1/jp-route`, reads both, and `download.sh` does not fetch them.
+endpoint, `/v1/jp-route`, reads both, and `download.sh` fetches them as it
+does the collections ([Offline](#offline)).
 `/v1/autocomplete` still answers place names and, with `types=poi`, POIs
 ranked together, and [`/v1/search`](docs/api.md#get-v1searchqlimitdatasets) asks
 several collections at once, a section each.
@@ -100,15 +101,18 @@ a route carries their credit (ODbL), to be shown with it.
 ## Offline
 
 Every collection can be downloaded and searched with no server and no
-network:
+network, and the routing files downloaded to find routes the same way:
 
 ```sh
-curl -fsSL https://whereabouts.reearth.land/download.sh | sh -s -- jp-address jp-postal   # or: all (about 2 GB)
+curl -fsSL https://whereabouts.reearth.land/download.sh | sh -s -- jp-address jp-postal   # or: all (about 4 GB)
+curl -fsSL https://whereabouts.reearth.land/download.sh | sh -s -- jp-walk   # 530 MB; jp-drive is 990 MB
 ```
 
 `download.sh` (`scripts/download.sh`) needs only curl and `sha256sum` or
-`shasum`. It saves each collection's manifest and files under
-`whereabouts-data/<id>/` as the bucket lays them out, checks each against
+`shasum`. It saves each dataset's manifest and files under
+`whereabouts-data/<id>/` as the bucket lays them out (the routing files as
+`routing/` is, with one kind's files each: `jp-walk/jp-walk-latest.json`
+and the dated folder it names), checks each against
 [`SHA256SUMS`](docs/api.md#get-filesidsha256sums) before it replaces what was there,
 and writes each one's credits beside it (`ATTRIBUTION.txt`, from
 `/attribution/<id>.txt`) and `whereabouts-data/catalog.json`. Run again, it fetches only what
@@ -125,6 +129,36 @@ import { connect } from "@reearth/whereabouts";
 
 const whereabouts = await connect("whereabouts-data", { read: (p) => openAsBlob(`whereabouts-data/${p}`) });
 await whereabouts.address("東京都千代田区丸の内1-9-1");   // the town, from disk
+```
+
+The routing files are routed over with
+[`@reearth/whereabouts/route`](packages/whereabouts/README.md#routes). Each
+kind's manifest names its files, under a dated folder; opened from Blobs,
+the line file and the hierarchies are given as Blobs too:
+
+```js
+import { openAsBlob } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { openDrive, openWalk } from "@reearth/whereabouts/route";
+
+// A file of a kind's copy, by its name, where its manifest says it is.
+async function routing(id) {
+  const dir = `whereabouts-data/${id}`;
+  const { files } = JSON.parse(await readFile(`${dir}/${id}-latest.json`, "utf8"));
+  return (name) => openAsBlob(`${dir}/${files.find((f) => f.path.endsWith(`/${name}`)).path}`);
+}
+
+const walkFile = await routing("jp-walk");
+const walk = await openWalk(await walkFile("walk.mokuji"), { lines: await walkFile("walk-lines.mokuji") });
+await walk.route([[139.6989, 35.6915], [139.6917, 35.6896]]);   // 新宿駅西口 → 都庁
+
+const driveFile = await routing("jp-drive");
+const drive = await openDrive(await driveFile("drive.mokuji"), {
+  lines: await driveFile("drive-lines.mokuji"),
+  hierarchies: [await driveFile("drive-ch2.mokuji"), await driveFile("drive-ch2-local.mokuji")],
+});
+const r = await drive.route([[139.7671, 35.6812], [139.6223, 35.4658]]);   // 東京駅 → 横浜駅
+if (r.found) console.log(r.seconds, r.metres, r.attribution);   // show the attribution with the route
 ```
 
 ## Credits

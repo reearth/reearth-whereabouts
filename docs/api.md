@@ -1367,8 +1367,8 @@ they have no `generation`, and `count` and `tokenizer` are `null`. `built`
 is the upload's label. A file's `role` is the `graph` (`drive.mokuji`,
 `walk.mokuji`), its `lines` file, or a drive `hierarchy`. `attribution` and
 `license` are the graph file's own, as every route answer carries them.
-`scripts/download.sh` does not fetch them; the files are read from their
-URLs. A routing upload that cannot be read is left out of the answer, not
+`scripts/download.sh` fetches them by id, as it does the collections, with
+their own [`SHA256SUMS`](#get-filesidsha256sums). A routing upload that cannot be read is left out of the answer, not
 the cause of a 503.
 
 The answer is kept at the edge under the manifests' ETags and may be kept
@@ -1410,6 +1410,15 @@ in order and checked, a copy is never a manifest pointing at files it does
 not have; one fetched while a new build goes out fails the check, and is
 fetched again. `text/plain`, cached for a minute, as the manifest is.
 
+The routing files' are at `/files/routing/jp-drive/SHA256SUMS` and
+`/files/routing/jp-walk/SHA256SUMS`: both kinds' manifests are in one
+folder, `routing/`, so the kind's id follows it. Each lists the files the
+kind's manifest names (their `sha256`) and the manifest last, each path
+relative to `routing/`, the manifest's folder, as a collection's are to
+its own: `2026-12-10/jp-walk/walk.mokuji`, then `jp-walk-latest.json`. A
+path is fetched from `/files/routing/<path>`. A copy saved by them is laid
+out as `routing/` is, so the manifest's paths name its files there too.
+
 ```sh
 mkdir jp-postal && cd jp-postal
 curl -fsSO https://whereabouts.reearth.land/files/jp-postal/SHA256SUMS
@@ -1437,7 +1446,9 @@ kept in the edge cache, as the API's own reads are
 
 A copy in a bucket of one's own, `download.sh`'s folder uploaded as it is,
 is read as the files here are: with mokuji over range requests, from the
-copy's manifest, and with no request to this service. What it needs to stay
+copy's manifest, and with no request to this service. A routing kind's
+copy is `routing/` with that kind's files only: `jp-walk/jp-walk-latest.json`
+there is `routing/jp-walk-latest.json` here. What it needs to stay
 current:
 
 - **What is kept here.** Each collection's manifest points into one dated
@@ -1446,7 +1457,9 @@ current:
   the oldest. Nothing is deleted for its age, so a collection that has not
   changed keeps its folders. A page that reads files here by URL, rather
   than from a copy, can count on a folder until three newer ones have been
-  published.
+  published. The routing files are kept the same way, the three newest
+  uploads of each kind (`routing/<YYYY-MM-DD>/jp-walk/`), and a new upload
+  is a new `routing/jp-walk-latest.json` (`/files/routing/jp-walk/SHA256SUMS`).
 - **When a build changes.** `jp-pois`, `jp-postal` and `jp-address` are
   rebuilt on Mondays (from 03:00 and 04:00 UTC) when what they are made from
   has changed, and published by the same jobs once their checks pass;
@@ -1467,7 +1480,7 @@ current:
   census areas, below), its section here says so before the build is
   published, and the file's metadata says how it is laid out;
   `@reearth/whereabouts` reads the builds before it as it did.
-- **Credits.** `download.sh` writes each collection's `ATTRIBUTION.txt`;
+- **Credits.** `download.sh` writes each dataset's `ATTRIBUTION.txt`;
   they are shown where the copy is used, as they are for the API.
 
 ## `POST /v1/_warm`

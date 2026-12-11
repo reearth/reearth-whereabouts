@@ -568,6 +568,53 @@ describe("/files/<dir>/SHA256SUMS", () => {
     }
   });
 
+  it("lists a kind of routing file's, at its id beside the manifest, relative to the manifest's folder", async () => {
+    for (const [id, count] of [["jp-walk", 2], ["jp-drive", 6]] as const) {
+      const res = await call(`/files/fixtures/route/${id}/SHA256SUMS`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+      const manifest = await call(`/files/fixtures/route/${id}-latest.json`);
+      expect(res.headers.get("ETag")).toBe(manifest.headers.get("ETag"));
+      const lines = (await res.text()).trimEnd().split("\n").map((l) => /^([0-9a-f]{64})  (\S+)$/.exec(l)!);
+      expect(lines.every(Boolean)).toBe(true);
+      const paths = lines.map((m) => m[2]);
+      expect(paths).toHaveLength(count + 1);
+      expect(paths.at(-1)).toBe(`${id}-latest.json`);
+      expect(paths[0]).toBe(`2026-12-03/${id}/${id.slice(3)}.mokuji`);
+      // Each path is under the manifest's folder, as the manifest names it.
+      for (const [, sum, path] of lines) {
+        const file = await call(`/files/fixtures/route/${path}`);
+        expect(file.status).toBe(200);
+        expect(await sha256(await file.arrayBuffer())).toBe(sum);
+      }
+    }
+  });
+
+  it("answers 404 for a routing kind that is not served, or not beside its manifest", async () => {
+    expect((await call("/files/fixtures/route/jp-fly/SHA256SUMS")).status).toBe(404);
+    // The test's manifests are in fixtures/route/, not routing/.
+    expect((await call("/files/routing/jp-walk/SHA256SUMS")).status).toBe(404);
+  });
+
+  it("answers 500 for a routing manifest listing a file without its SHA-256", async () => {
+    const key = "fixtures/route/bad/jp-walk-latest.json";
+    const files = [{ path: "2026-12-03/jp-walk/walk.mokuji", length: 1, sha256: "not-a-hash" }];
+    await env.reearth_places.put(key, JSON.stringify({ routing: "jp-walk", license: "ODbL-1.0", attribution: "x", files }));
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(request("https://whereabouts.test/files/fixtures/route/bad/jp-walk/SHA256SUMS"), envWith({ ROUTE_WALK_MANIFEST: key }), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  // download.sh takes a routing row's id from its manifest's name
+  // (<folder>/<id>-latest.json), and asks /files/<folder>/<id>/SHA256SUMS.
+  it("names each routing manifest after its catalog id, as download.sh reads it", async () => {
+    const { datasets }: Answer = await (await call("/v1/datasets")).json();
+    const routing = datasets.filter((d: Answer) => d.endpoint === "/v1/jp-route");
+    expect(routing.length).toBe(2);
+    for (const d of routing) expect(d.manifest).toMatch(new RegExp(`^/files/[^"]+/${d.id}-latest\\.json$`));
+  });
+
   it("answers 404 where there is no manifest, and not under _private/", async () => {
     expect((await call("/files/fixtures/none/SHA256SUMS")).status).toBe(404);
     expect((await call("/files/_private/SHA256SUMS")).status).toBe(404);
@@ -1913,6 +1960,7 @@ describe("docs/openapi.json", () => {
     ["/v1/autocomplete?q=na&file=fixtures/none.mokuji", 404],
     ["/files/fixtures/none.mokuji", 404],
     ["/files/fixtures/SHA256SUMS", 200],
+    ["/files/fixtures/route/jp-walk/SHA256SUMS", 200],
     ["/attribution", 200],
     ["/ja/attribution", 200],
     ["/attribution/places.txt", 200],
