@@ -28,6 +28,7 @@ const SAMPLES: [string, [number, number], [number, number]][] = [
 
 const walkBlob = await openAsBlob(walkFile);
 const slow = {
+  size: walkBlob.size,
   async read(offset: number, length: number) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await walkBlob.slice(offset, offset + length).arrayBuffer());

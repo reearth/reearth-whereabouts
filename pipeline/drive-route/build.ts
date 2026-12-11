@@ -3,14 +3,19 @@
 // geohash-4 cells (about 39 km by 20 km), level 1 (primary and secondary) in
 // geohash-5 (5 km by 5 km), level 2 (the rest) in geohash-6 (1 km by 0.6 km).
 //
-//   node --max-old-space-size=12288 pipeline/drive-route/build.ts work/drive-route work/drive-route/drive.mokuji [--geo-chunk=256]
+//   node --max-old-space-size=12288 pipeline/drive-route/build.ts work/drive-route work/drive-route/drive.mokuji
 //
 // It writes a second file beside it, drive-lines.mokuji (the name with
-// "-lines" before ".mokuji"): the geometry documents below, bound to
+// "-lines" before ".mokuji"): the lines of the edges, below, bound to
 // drive.mokuji by mokuji's pairing (SPEC §6.1, mokuji 0.4.0), so that a
 // reader refuses a line file built for another drive file. Kept apart, each
 // file stays well under the 512 MB a file Cloudflare caches, and a drive
 // that wants no line reads nothing of it.
+//
+// The drive file follows mokuji's graph-cells profile (its PROFILES.md),
+// turn rules included, and the line file its graph-lines, so that
+// mokuji/routing alone finds a drive over them that keeps to the turns a car
+// may not make, and draws and names it.
 //
 // A cell is a document keyed `<level><geohash>` ("0xn7", "1xn76u",
 // "2xn76ur"), a payload block of its own. A vertex has a key at each level it
@@ -23,42 +28,41 @@
 // not on a level-0 road; bit 4: the same off motorways, in a piece of the
 // edges a drive off motorways may take, OFF_MOTORWAYS.avoid's bits aside; bit 2: a dead
 // end, from which a car can drive on to one vertex at most, at any level, so
-// that it may turn round there), `e` the edges
+// that it may turn round there: graph-cells' `turn-back` [2, 2]), `e` the edges
 // leaving them as [local from, to key, tenths of a second, decimetres,
 // segment] (the segment signed by the way it is driven, as in turns.tsv, and
 // 0 unless the edge comes into or goes out of a vertex with a turn not to
 // make, or is on a segment between the steps of a rule of more than one:
-// elsewhere no one asks which segment it is), `h` the edges of `e` a drive
+// elsewhere no one asks which segment it is; graph-cells' `edge-link` 4, the
+// edge's link), `h` the edges of `e` a drive
 // off motorways keeps off or weighs (edges.tsv's motorway bits, any of them:
 // class motorway, its links included, 自動車専用道路, toll roads), by their place
 // in `e`, `hb` those bits for each of `h` (1 motorway, 2 自動車専用道路, 4
 // toll), only in a cell where one is not 1 alone,
 // `u` the other levels' keys as [local, key], `t` the turns a car may not
-// make at its vertices as [local, from segment, to segment], `m` the steps of
-// rules of more than one step at its vertices as [local, rule, step, from
-// segment, to segment, 1 if the last], and `r` the documents of the eight
-// cells around it at its level, and `g` how many vertices the cells before
-// it have (at any level).
+// make at its vertices as graph-cells' transitions, [local, from segment, to
+// segment, -1], `q` the steps of rules of more than one step at its vertices
+// as graph-cells' sequences, [local, rule, step, from segment, to segment, -1
+// if the last (the move is barred) or else -2], and `r` the documents of the
+// eight cells around it at its level.
 //
-// A cell's vertices are in Z-order over their points, so that a run of them
-// is a small area, and the cells are in geohash order, itself a Z-order. The
-// line file's documents, read only for a drive's path once it is found,
-// never by the search, are the vertices of all the cells in that order,
-// GEO_CHUNK a document (a vertex's is (`g` + local) / attrs "geo-chunk",
-// rounded down; most cells of streets have fewer vertices than that, and a
-// document of each would add 8 bytes a document to opening the file), each
-// holding the pieces its vertices own (a piece, an edge of edges.tsv either
-// way, is owned by its end with the smaller key at its level):
-//   p  [owner's place in the document ((`g` + local) % GEO_CHUNK), other's
-//      key less the owner's, decimetres, road, then
-//      the line's points strictly between the two ends, from the owner, as
-//      lon * 1e6, lat * 1e6 deltas from the point before (the first from the
-//      owner's point)]
-//   w  the roads: [name, then route name, network, ref for each route on it],
-//      indices into s (-1 for none); a piece's road is an index into w, or -1
-//   j  the junctions with a name at either end of a piece here: [key, name
-//      (index into s), kind (0 signals, 1 motorway junction, 2 other)]
-//   s  the strings, each once
+// A cell's vertices are in Z-order over their points, and the cells are in
+// geohash order, itself a Z-order. The line file, read only for a drive's
+// path once it is found, never by the search, follows mokuji's graph-lines
+// profile, with `head` 1: its document d is cell d's, with `l` an item for each
+// edge of the cell's `e`, in its order, and `a` the attributes the items name:
+//   [attribute, then the line's points strictly between the edge's ends, from
+//   its start, as lon * 1e6, lat * 1e6 deltas from the point before (the
+//   first from the start's point)], the attribute a place in `a` or -1 for
+//   none; or n, 1 or more, for an edge whose line and attribute are those of
+//   the edge the other way at place n - 1 of its end's cell, reversed. An
+//   edge's way back names its item where neither end is a named junction
+//   (each way then has its own, below).
+// An attribute is [road's name, the junction at the edge's start, its kind,
+// the one at its end, its kind, then route name, network, ref for each
+// route on the road], strings or null for none; a junction's kind is
+// "signals", "motorway_junction" or "junction". The junctions are OSM's
+// named ones, as names.tsv has them.
 //
 // Everything per vertex and per edge is in typed arrays, and the tsv files are
 // read and written as streams, so that all of Japan (10.6 million vertices, 13.8
@@ -73,8 +77,6 @@ import { MokujiBuilder, MokujiIndex, encodeMetadata, geohash, writeParams } from
 import { OFF_MOTORWAYS } from "../../packages/whereabouts/src/route/drive.ts";
 
 const [dir, outPath] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-// --geo-chunk=N: vertices to a geometry document (see the top).
-const GEO_CHUNK = Number(process.argv.find((a) => a.startsWith("--geo-chunk="))?.slice("--geo-chunk=".length) ?? 256);
 if (!dir || !outPath) {
   console.error("usage: node pipeline/drive-route/build.ts <dir with nodes.tsv and edges.tsv> <out.mokuji>");
   process.exit(2);
@@ -144,13 +146,16 @@ const roads = read("roads.tsv").map((r) => {
   const [, name, routes] = r.split("\t");
   return { name: name || null, routes: JSON.parse(routes) as string[][] };
 });
-const junction = new Map<number, [number, string]>(); // vertex → kind, name
+// names.tsv's kinds, 0 to 2, as the line file names them.
+const JUNCTION_KINDS = ["signals", "motorway_junction", "junction"];
+const junction = new Map<number, [string, string]>(); // vertex → name, kind
 for (const r of read("names.tsv")) {
   const [v, kind, name] = r.split("\t");
-  junction.set(+v, [+kind, name]);
+  junction.set(+v, [name, JUNCTION_KINDS[+kind]]);
 }
 log(`${pstart[M]} points on the lines, ${roads.length} roads, ${junction.size} junction names`);
-const turns = read("turns.tsv").map((r) => r.split("\t").map(Number)); // vertex from to
+// Each once: graph-cells lists a transition once at a vertex.
+const turns = [...new Set(read("turns.tsv"))].map((r) => r.split("\t").map(Number)); // vertex from to
 const multi = read("multiturns.tsv").map((r) => r.split("\t").map(Number)); // rule step vertex from to last
 
 // Which levels each vertex is at.
@@ -194,7 +199,8 @@ const localAt = [0, 1, 2].map(() => new Int32Array(N).fill(-1));
   }
 }
 // Each cell's vertices in Z-order over their points (16 bits a coordinate
-// across the cell's own extent), so that a geometry document is a small area.
+// across the cell's own extent), so that a run of a cell's vertices is a
+// small area.
 const spread = (x: number) => {
   x &= 0xffff;
   x = (x | (x << 8)) & 0x00ff00ff;
@@ -371,15 +377,18 @@ let costPerKm = Infinity;
   }
 }
 
-// Turns and steps, by document. A turn is listed at every level the vertex is
-// at: a car can come off a road of one level and turn onto one of another.
-const tOf = new Map<number, number[]>(), mOf = new Map<number, number[]>();
+// Turns and steps, by document, as graph-cells' transitions (`t`, -1: not
+// to be made) and sequences (`q`, -1 after the last step: the rule's move
+// is not made; -2 after the others: the rule goes on). A turn is listed at
+// every level the vertex is at: a car can come off a road of one level and
+// turn onto one of another.
+const tOf = new Map<number, number[]>(), qOf = new Map<number, number[]>();
 const push = (m: Map<number, number[]>, d: number, ...xs: number[]) => {
   if (!m.has(d)) m.set(d, []);
   m.get(d)!.push(...xs);
 };
-for (const [v, from, to] of turns) for (let L = 0; L < 3; L++) if (docAt[L][v] >= 0) push(tOf, docAt[L][v], localAt[L][v], from, to);
-for (const [rule, step, v, from, to, last] of multi) for (let L = 0; L < 3; L++) if (docAt[L][v] >= 0) push(mOf, docAt[L][v], localAt[L][v], rule, step, from, to, last);
+for (const [v, from, to] of turns) for (let L = 0; L < 3; L++) if (docAt[L][v] >= 0) push(tOf, docAt[L][v], localAt[L][v], from, to, -1);
+for (const [rule, step, v, from, to, last] of multi) for (let L = 0; L < 3; L++) if (docAt[L][v] >= 0) push(qOf, docAt[L][v], localAt[L][v], rule, step, from, to, last ? -1 : -2);
 
 // The eight cells around each, at its level.
 function centreOf(cell: string): [number, number] {
@@ -398,22 +407,10 @@ function centreOf(cell: string): [number, number] {
   return [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
 }
 
-// The geometry documents: GEO_CHUNK vertices a document, in the cells'
-// order and theirs, and each piece in its owner's.
-const G = Math.ceil(memberStart[D] / GEO_CHUNK);
-const ownerOf = (k: number) => {
-  const L = elevel[k];
-  return Math.min(key(L, ea[k]), key(L, eb[k]));
-};
-const geoOf = (owner: number) => Math.floor((memberStart[Math.floor(owner / LOCAL_BITS)] + (owner % LOCAL_BITS)) / GEO_CHUNK);
-const geoAt = new Int32Array(G + 1);
-for (let k = 0; k < M; k++) geoAt[geoOf(ownerOf(k)) + 1]++;
-for (let g = 0; g < G; g++) geoAt[g + 1] += geoAt[g];
-const geoEdges = new Int32Array(M);
-{
-  const fill = geoAt.slice(0, G);
-  for (let k = 0; k < M; k++) geoEdges[fill[geoOf(ownerOf(k))]++] = k;
-}
+// Each directed edge's place among the edges of its start's cell, which the
+// line file's items name (see the top).
+const placeOf = new Int32Array(2 * M).fill(-1);
+for (let d = 0; d < D; d++) for (let j = held[d]; j < held[d + 1]; j++) placeOf[directed[j]] = j - held[d];
 
 const builder = new MokujiBuilder({ docsPerPayloadBlock: 1 });
 let motorwayEdges = 0;
@@ -451,54 +448,53 @@ for (let d = 0; d < D; d++) {
     const nd = docOf.get(`${L}${geohash(y + dy * sy, x + dx * sx, PRECISION[L])}`);
     if (nd !== undefined) r.push(nd);
   }
-  builder.addDocument(JSON.stringify({ n, e, h, ...(hb.some((b) => b !== 1) ? { hb } : {}), u, t: tOf.get(d) ?? [], m: mOf.get(d) ?? [], r, g: memberStart[d] }));
+  builder.addDocument(JSON.stringify({ n, e, h, ...(hb.some((b) => b !== 1) ? { hb } : {}), u, t: tOf.get(d) ?? [], q: qOf.get(d) ?? [], r }));
 }
+// The line file's documents, graph-lines (see the top): an item for each
+// edge of each cell's `e`. An edge's line is held by the edge from its a
+// (edges.tsv's first vertex) where a car may drive it that way, else by the
+// edge from its b; the other way names it, unless an end is a named junction,
+// which the attribute says from the edge's start.
 const lines = new MokujiBuilder({ docsPerPayloadBlock: 1 });
-let geoBytes = 0, geoLargest = 0;
-for (let g = 0; g < G; g++) {
-  const s: string[] = [], sIndex = new Map<string, number>();
-  const str = (x: string | null) => {
-    if (!x) return -1;
-    if (!sIndex.has(x)) { sIndex.set(x, s.length); s.push(x); }
-    return sIndex.get(x)!;
-  };
-  const w: number[][] = [], wIndex = new Map<number, number>();
-  const p: number[][] = [], j: number[] = [];
-  const named = new Set<number>();
-  for (let i = geoAt[g]; i < geoAt[g + 1]; i++) {
-    const k = geoEdges[i];
-    const L = elevel[k];
-    const ka = key(L, ea[k]), kb = key(L, eb[k]);
-    const fromA = ka <= kb;
-    const [owner, other] = fromA ? [ka, kb] : [kb, ka];
-    let road = -1;
-    if (eroad[k] >= 0) {
-      if (!wIndex.has(eroad[k])) {
-        const rd = roads[eroad[k]];
-        wIndex.set(eroad[k], w.length);
-        w.push([str(rd.name), ...rd.routes.flatMap((x) => x.map(str))]);
-      }
-      road = wIndex.get(eroad[k])!;
+let geoBytes = 0, geoLargest = 0, linePointers = 0;
+for (let d = 0; d < D; d++) {
+  const l: (number | number[])[] = [];
+  const a: (string | null)[][] = [];
+  const attrAt = new Map<string, number>();
+  for (let j = held[d]; j < held[d + 1]; j++) {
+    const k = directed[j] >> 1, back = directed[j] & 1;
+    const [from, to] = back ? [eb[k], ea[k]] : [ea[k], eb[k]];
+    const holder = efwd[k] >= 0 ? 0 : 1;
+    const junctions = junction.has(ea[k]) || junction.has(eb[k]);
+    if (back !== holder && !junctions) {
+      l.push(placeOf[k * 2 + holder] + 1);
+      linePointers++;
+      continue;
     }
-    const ov = fromA ? ea[k] : eb[k];
-    let px = Math.round(lon[ov] * 1e6), py = Math.round(lat[ov] * 1e6);
-    const rec = [(memberStart[Math.floor(owner / LOCAL_BITS)] + (owner % LOCAL_BITS)) % GEO_CHUNK, other - owner, edm[k], road];
+    let attr = -1;
+    if (eroad[k] >= 0 || junctions) {
+      const rd = eroad[k] >= 0 ? roads[eroad[k]] : null;
+      const [js, jsKind] = junction.get(from) ?? [null, null];
+      const [je, jeKind] = junction.get(to) ?? [null, null];
+      const value = [rd?.name ?? null, js, jsKind, je, jeKind, ...(rd?.routes ?? []).flatMap((x) => x.map((s) => s || null))];
+      const id = JSON.stringify(value);
+      if (!attrAt.has(id)) {
+        attrAt.set(id, a.length);
+        a.push(value);
+      }
+      attr = attrAt.get(id)!;
+    }
+    const item = [attr];
+    let px = Math.round(lon[from] * 1e6), py = Math.round(lat[from] * 1e6);
     const n = pstart[k + 1] - pstart[k];
     for (let q = 0; q < n; q++) {
-      const at = (pstart[k] + (fromA ? q : n - 1 - q)) * 2;
-      rec.push(pts[at] - px, pts[at + 1] - py);
+      const at = (pstart[k] + (back ? n - 1 - q : q)) * 2;
+      item.push(pts[at] - px, pts[at + 1] - py);
       px = pts[at]; py = pts[at + 1];
     }
-    p.push(rec);
-    for (const [v, kv] of [[ea[k], ka], [eb[k], kb]]) {
-      const jn = junction.get(v);
-      if (jn && !named.has(kv)) {
-        named.add(kv);
-        j.push(kv, str(jn[1]), jn[0]);
-      }
-    }
+    l.push(item);
   }
-  const text = JSON.stringify({ p, w, j, s });
+  const text = JSON.stringify({ l, a });
   geoBytes += text.length;
   geoLargest = Math.max(geoLargest, text.length);
   lines.addDocument(text);
@@ -524,8 +520,10 @@ const meta = encodeMetadata({
   generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/build.ts" },
   tokenizerId: "identity",
   // The cells, keys and payload are mokuji's graph-cells (PROFILES.md): `n`
-  // [lon, lat, flags], `e` [from, to key, tenths, decimetres, segment], `u`
-  // and `r`; the rest of the payload, and attrs, are this package's.
+  // [lon, lat, flags], `e` [from, to key, tenths, decimetres, segment], `u`,
+  // `r`, and the turn rules as `t` and `q` over the segments as links, with a
+  // dead end's flag where a car may turn round; the rest of the payload
+  // (`h`, `hb`), and attrs, are this package's.
   profile: {
     id: "graph-cells",
     params: {
@@ -539,20 +537,21 @@ const meta = encodeMetadata({
       "vertex-width": 3,
       "edge-width": 5,
       cost: "ds",
+      "edge-link": 4,
+      "turn-back": [2, 2],
       // Below the least, so that rounding never makes it more.
       ...(Number.isFinite(costPerKm) ? { "cost-per-km": Math.floor(costPerKm * (1 - 1e-9)) } : {}),
     },
   },
   attrs: {
-    "drive-route": 1,
+    // 2: the turn rules as graph-cells' transitions, the line file graph-lines.
+    "drive-route": 2,
     "geohash-precisions": PRECISION,
     "local-bits": 20,
     "max-speed-mps-x1000": Math.ceil(maxSpeed * 1000),
     "max-speed-off-motorways-mps-x1000": Math.ceil(maxSpeedOff * 1000),
     // The first document of each level (terms, and so documents, run 0…, 1…, 2…).
     "level-starts": [0, 1, 2].map((L) => cells.findIndex((c) => c[0] === String(L))),
-    // The line file's documents: GEO_CHUNK vertices each (see the top).
-    "geo-chunk": GEO_CHUNK,
   },
   license: "ODbL-1.0",
   attribution: ATTRIBUTION,
@@ -564,14 +563,15 @@ log("file written");
 const linesPath = outPath.replace(/(\.mokuji)?$/, "-lines.mokuji");
 let linesBytes = 0;
 {
-  const written = await MokujiIndex.open({ read: async (o: number, l: number) => file.subarray(o, o + l) });
+  const written = await MokujiIndex.open({ read: async (o: number, l: number) => file.subarray(o, o + l), size: file.length });
   // Read by number alone; mokuji builds no file without a term.
   lines.addPosting("lines", 0);
   const linesFile = await lines.finish(encodeMetadata({
     sources: [{ contentHash: "sha2-256:" + createHash("sha256").update(file).digest("hex"), uri: "drive.mokuji", bound: { digest: written.digest!, length: file.length } }],
     generatorParams: { ...writeParams({ docsPerPayloadBlock: 1 }), "drive-route": "pipeline/drive-route/build.ts" },
     tokenizerId: "identity",
-    attrs: { "drive-lines": 1, "geo-chunk": GEO_CHUNK },
+    profile: { id: "graph-lines", params: {} },
+    attrs: { "drive-lines": 2 },
     license: "ODbL-1.0",
     attribution: ATTRIBUTION,
   }));
@@ -594,4 +594,4 @@ log("line file written");
   await new Promise((r) => out.on("finish", r));
 }
 const perLevel = [0, 1, 2].map((L) => cells.filter((c) => c[0] === String(L)).length);
-console.log(JSON.stringify({ vertices: N, edges: M, motorwayEdges, geoDocs: G, geoJsonMB: +(geoBytes / 2 ** 20).toFixed(1), geoLargestJsonKB: Math.round(geoLargest / 1024), linePoints: pstart[M], turns: turns.length, multiTurnRules: new Set(multi.map((r) => r[0])).size, turnVertices: new Set(turns.map((t) => t[0])).size, cells: perLevel, mostInCell: most, maxSpeedKmh: +(maxSpeed * 3.6).toFixed(1), maxSpeedOffMotorwaysKmh: +(maxSpeedOff * 3.6).toFixed(1), bytes: file.length, linesBytes, seconds: Math.round((performance.now() - t0) / 1000) }));
+console.log(JSON.stringify({ vertices: N, edges: M, motorwayEdges, linePointers, linesJsonMB: +(geoBytes / 2 ** 20).toFixed(1), linesLargestJsonKB: Math.round(geoLargest / 1024), linePoints: pstart[M], turns: turns.length, multiTurnRules: new Set(multi.map((r) => r[0])).size, turnVertices: new Set(turns.map((t) => t[0])).size, cells: perLevel, mostInCell: most, maxSpeedKmh: +(maxSpeed * 3.6).toFixed(1), maxSpeedOffMotorwaysKmh: +(maxSpeedOff * 3.6).toFixed(1), bytes: file.length, linesBytes, seconds: Math.round((performance.now() - t0) / 1000) }));

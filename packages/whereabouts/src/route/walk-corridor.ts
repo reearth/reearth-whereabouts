@@ -77,8 +77,10 @@ export interface WalkAlongResult extends WalkResult {
 
 /**
  * The shortest walk between two points within a corridor along a drive off
- * motorways between them (see the top of this file). The drive keeps to no
- * turn rule, as a person walking need not.
+ * motorways between them (see the top of this file). The drive keeps to the
+ * turn rules, as a drive through a hierarchy does (drive-ch.ts), though a
+ * person walking need not: the corridor is wide enough for the streets a
+ * turn not to make sends the drive round by.
  */
 export async function walkAlong(
   walk: WalkGraph,
@@ -107,7 +109,7 @@ export async function walkAlong(
     // Not connected (DriveCH's own retry included): an end in the hills,
     // kilometres of streets from a main road.
     for (const radius of driveRadius) {
-      r = await drive.route(from, to, { motorways: false, detail: false, turns: false, radius });
+      r = await drive.route(from, to, { motorways: false, detail: false, radius });
       if (r.found || r.reason !== "not connected") break;
     }
     return r!;

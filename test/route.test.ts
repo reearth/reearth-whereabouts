@@ -5,10 +5,10 @@
 
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DriveCH, DriveGraph, OFF_MOTORWAYS, Walk, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
-import { Groups, Heap, cellSize, packed } from "../packages/whereabouts/src/route/shared.ts";
+import { DriveCH, DriveGraph, OFF_MOTORWAYS, Walk, WalkGraph, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
 import type { DriveResult, LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
 import { MokujiIndex } from "mokuji";
+import { RoutingGraph, RoutingHierarchy, RoutingLines } from "mokuji/routing";
 import type { Source } from "mokuji";
 
 // The bindings vitest.config.ts adds: the fixtures' bytes.
@@ -31,6 +31,7 @@ const env = workerEnv as unknown as Fixtures;
 function source(buffer: ArrayBuffer): Source & { reads: number } {
   const s = {
     reads: 0,
+    size: buffer.byteLength,
     read(offset: number, length: number) {
       s.reads++;
       return new Uint8Array(buffer.slice(offset, offset + length));
@@ -136,31 +137,60 @@ describe("drive", () => {
     expect(new Set(bits)).toEqual(new Set([1, 4, 6]));
   });
 
-  it("searches a file that declares graph-cells with mokuji's search, as quick as its own search over a file from before", async () => {
-    const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)], [street(2, 28), street(29, 4)]];
-    for (const options of [{}, { motorways: false }, { turns: false }, { radius: [Infinity, Infinity, Infinity] }]) {
-      for (const [a, b] of pairs) {
-        const profiled = await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null });
-        expect(profiled.routing).not.toBeNull();
-        // A file from before declares no profile: the package's own search reads it.
-        const before = await DriveGraph.open(source(env.FIXTURE_DRIVE), { lines: null });
-        before.routing = null;
-        const [r, s] = [await profiled.route(a, b, options), await before.route(a, b, options)];
+  it("routes over the files with mokuji/routing alone, keeping to their turn rules, as the package does", async () => {
+    // What packages/whereabouts/README.md shows: the drive file, a hierarchy
+    // and the line file, with no rule of the package's (on motorways, every
+    // level everywhere), the turn rules being the file's own.
+    const pairs: [LonLat, LonLat][] = [[street(3, 3), street(30, 30)], [street(5, 2), street(12, 10)], [street(20, 30), street(20, 2)], [street(2, 28), street(29, 4)], [street(16, 0), street(16, 33)]];
+    const drive = await MokujiIndex.open(source(env.FIXTURE_DRIVE), { residentDictionary: true });
+    const lineFile = await MokujiIndex.open(source(env.FIXTURE_DRIVE_LINES));
+    const snapTo = (v: { number(j: number): number }) => (v.number(2) & 1) !== 0;
+    for (const [a, b] of pairs) {
+      const network = new RoutingGraph(drive);
+      const lines = new RoutingLines(lineFile, network);
+      const everywhere = [Infinity, Infinity, Infinity];
+      for (const turns of [true, false]) {
+        const r = await network.route(a, b, { snapLevels: [1, 2], snapTo, transitions: turns });
+        const ours = await new DriveGraph(drive, { source: lineFile }).route(a, b, { radius: everywhere, turns });
         expect(r.found).toBe(true);
-        expect([r.seconds, r.costExact, r.metres]).toEqual([s.seconds, s.costExact, s.metres]);
-        // The same ends, if maybe by their keys at another level.
-        expect([r.line![0], r.line![r.line!.length - 1]]).toEqual([s.line![0], s.line![s.line!.length - 1]]);
-        expect([r.kmByLevel, r.segs!.length]).toEqual([s.kmByLevel, r.keys!.length - 1]);
-        expect(r.expanded).toBeGreaterThan(0);
-        // mokuji's reads are the drive's rounds, as its own were.
-        expect(r.rounds).toBe(profiled.rounds);
-        expect(r.rounds).toBeGreaterThan(0);
+        expect([r.cost, r.keys]).toEqual([ours.costExact, ours.keys]);
+        if (!turns) continue;
+        const { line, edges } = await lines.follow(r.edges!);
+        // The package's geometry is mokuji's line, the same point twice running once.
+        expect(line.filter((p, i) => i === 0 || p[0] !== line[i - 1]![0] || p[1] !== line[i - 1]![1])).toEqual(ours.geometry);
+        expect(edges.map((e) => e.attributes?.[0] ?? null)).toEqual(ours.steps!.map((s) => s.name));
       }
+      // Through the hierarchy over levels 0 and 1, the streets within 3 km of the ends.
+      const ch = new RoutingHierarchy(await MokujiIndex.open(source(env.FIXTURE_DRIVE_CH2), { residentDictionary: true }), network);
+      const r = await ch.route(a, b, { snapLevels: [1, 2], snapTo, radius: [Infinity, Infinity, 3000] });
+      const ours = await new DriveCH(new DriveGraph(drive, { source: lineFile }), ch.index).route(a, b, { radius: [Infinity, Infinity, 3000] });
+      expect([r.cost, r.keys]).toEqual([ours.costExact, ours.keys]);
+      // An edge a shortcut stands for is named by its place, so its line is read as the network's.
+      const { line } = await lines.follow(r.edges!);
+      expect(line.filter((p, i) => i === 0 || p[0] !== line[i - 1]![0] || p[1] !== line[i - 1]![1])).toEqual(ours.geometry);
     }
-    // Through openDrive, without a hierarchy, a drive counts the rounds mokuji read.
+    // Ignoring the turns, the drive the file bans the turn of is quicker.
+    const network = new RoutingGraph(drive);
+    const [kept, ignored] = [await network.route(street(5, 2), street(12, 10), { snapLevels: [1, 2], snapTo }), await network.route(street(5, 2), street(12, 10), { snapLevels: [1, 2], snapTo, transitions: false })];
+    expect(ignored.cost!).toBeLessThan(kept.cost!);
+    // Through a drive's openDrive, without a hierarchy, a drive counts the rounds mokuji read.
     const d = await openDrive(source(env.FIXTURE_DRIVE), { lines: source(env.FIXTURE_DRIVE_LINES) });
-    const r = found(await d.route([street(3, 3), street(30, 30)], { hierarchy: false }));
-    expect(r.stats.rounds).toBeGreaterThanOrEqual(2);
+    const found1 = found(await d.route([street(3, 3), street(30, 30)], { hierarchy: false }));
+    expect(found1.stats.rounds).toBeGreaterThanOrEqual(2);
+  });
+
+  it("refuses a drive file, a line file or a hierarchy of a version from before mokuji's turn rules", async () => {
+    const drive = await MokujiIndex.open(source(env.FIXTURE_DRIVE), { residentDictionary: true });
+    const older = (index: MokujiIndex, attrs: Record<string, unknown>) => Object.defineProperty(index, "attrs", { value: { ...index.attrs, ...attrs } });
+    const before = older(await MokujiIndex.open(source(env.FIXTURE_DRIVE)), { "drive-route": 1 });
+    expect(() => new DriveGraph(before)).toThrow(/another version: build it again/);
+    const lines = older(await MokujiIndex.open(source(env.FIXTURE_DRIVE_LINES)), { "drive-lines": 1 });
+    await expect(new DriveGraph(drive, { source: lines }).openLines()).rejects.toThrow(/another version: build it again/);
+    const ch = older(await DriveCH.openFile(source(env.FIXTURE_DRIVE_CH)), { "drive-ch": 6 });
+    expect(() => new DriveCH(new DriveGraph(drive), ch)).toThrow(/another version/);
+    const walkLines = older(await MokujiIndex.open(source(env.FIXTURE_WALK_LINES)), { "walk-lines": 1 });
+    const w = new Walk(new WalkGraph(await MokujiIndex.open(source(env.FIXTURE_WALK), { residentDictionary: true }), { source: walkLines }));
+    await expect(w.route([path(25, 2), path(25, 47)])).rejects.toThrow(/another version: build it again/);
   });
 
   it("searches each hierarchy, on motorways and off them over weights, with mokuji's search: the drives the levels find with the same radii", async () => {
@@ -172,7 +202,7 @@ describe("drive", () => {
       const ch = await DriveCH.openFile(source(file));
       let weighed = 0;
       for (const [a, b] of pairs) {
-        for (const turns of [true, false]) {
+        for (const turns of [true]) {
           const d = new DriveCH(new DriveGraph(drive, { source: lines }), ch);
           const { motorways, levels: L } = d;
           // The levels the hierarchy is over everywhere, the others as near the ends.
@@ -190,11 +220,9 @@ describe("drive", () => {
       expect(weighed > 0).toBe(!ch.attrs!.motorways);
       const d = new DriveCH(new DriveGraph(drive, { source: lines }), ch);
       await expect(d.route(pairs[0][0], pairs[0][1], { motorways: d.motorways, radius: [Infinity, 3000, Infinity] })).rejects.toThrow(/finite radii/);
+      // Through a hierarchy, a drive keeps to the turns: one that does not is the levels'.
+      await expect(d.route(pairs[0][0], pairs[0][1], { motorways: d.motorways, turns: false })).rejects.toThrow(/keeps to the turns/);
     }
-    // A hierarchy from before drive-ch 6 is refused: build it again.
-    const builtBefore = await DriveCH.openFile(source(env.FIXTURE_DRIVE_CH));
-    Object.defineProperty(builtBefore, "attrs", { value: { ...builtBefore.attrs, "drive-ch": 5 } });
-    expect(() => new DriveCH(new DriveGraph(drive, { source: lines }), builtBefore)).toThrow(/another version/);
   });
 
   it("finds the same drives with the hierarchies as with the levels", async () => {
@@ -461,8 +489,8 @@ describe("walks along a drive", () => {
     expect(along).toMatchObject({ found: true, buffer: 2000, metres: plain.metres });
     expect(along.corridors).toHaveLength(1);
     expect(r.detail).toBe(true);
-    // The drive off motorways, keeping to no turn rule, without its line file.
-    expect(d.asked).toEqual([{ motorways: false, detail: false, turns: false, radius: [Infinity, 1000, 1000] }]);
+    // The drive off motorways, without its line file.
+    expect(d.asked).toEqual([{ motorways: false, detail: false, radius: [Infinity, 1000, 1000] }]);
     // Its rounds and reads are the walk's too; its time is the phase corridor.
     expect(r.stats.rounds).toBeGreaterThanOrEqual(2 + 2);
     expect(r.stats.requests).toBeGreaterThanOrEqual(3);
@@ -562,33 +590,5 @@ describe("instructions", () => {
       ["turn", "left", null, "角", 220],
       ["arrive", null, null, null, 0],
     ]);
-  });
-});
-
-describe("how cells are kept", () => {
-  it("packs numbers as int32 when they all fit, else as float64, the same numbers", () => {
-    expect(packed([1, -2, 2147483647])).toBeInstanceOf(Int32Array);
-    const big = packed([1, 2147483648, -3]);
-    expect(big).toBeInstanceOf(Float64Array);
-    expect([...big]).toEqual([1, 2147483648, -3]);
-    expect([...packed([0.5, 2])]).toEqual([0.5, 2]);
-    expect(packed([])).toHaveLength(0);
-  });
-
-  it("groups values by vertex in the order given, and has none for a vertex without", () => {
-    const keys = [2, 0, 2, 5, 0];
-    const g = new Groups(keys.length, (i) => keys[i], (i) => i * 10);
-    expect(g.get(0)).toEqual([10, 40]);
-    expect(g.get(2)).toEqual([0, 20]);
-    expect(g.get(5)).toEqual([30]);
-    for (const none of [1, 3, 6, -1, 1.5, NaN]) expect(g.get(none)).toBeUndefined();
-    expect(new Groups(0, () => 0, () => 0).get(0)).toBeUndefined();
-    expect(() => new Groups(1, () => -1, () => 0)).toThrow();
-    // start, end and at read what get gives, without the array: an empty range for none.
-    for (const place of [0, 1, 2, 5, 6, -1, 1.5, NaN]) {
-      const range: number[] = [];
-      for (let x = g.start(place); x < g.end(place); x++) range.push(g.at(x));
-      expect(range).toEqual(g.get(place) ?? []);
-    }
   });
 });

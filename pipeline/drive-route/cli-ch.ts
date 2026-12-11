@@ -32,7 +32,7 @@ const describe = (r: any) => {
   const road = (x: any) => [...new Set([x.name, ...x.routes.map((t: any) => t.name ?? [t.network, t.ref].filter(Boolean).join(" "))].filter(Boolean))].join(" / ") || "(no name)";
   const runs = r.roads.filter((x: any) => x.km >= 0.3).map((x: any) => `${road(x)} ${x.km} km`);
   const kinds: Record<string, string> = { signals: "", motorway_junction: " (IC/JCT)", junction: " (junction)" };
-  return `\n    roads: ${runs.join(" → ")}\n    junctions (${r.junctions.length}): ${r.junctions.map((j: any) => j.name + kinds[j.kind]).join(", ")}\n    line: ${r.geometry.length} points, ${r.geoDocsRead} geometry documents, ${(r.detailBytes / 1024).toFixed(0)} KB${r.unmatched ? `, ${r.unmatched} pieces not found` : ""}`;
+  return `\n    roads: ${runs.join(" → ")}\n    junctions (${r.junctions.length}): ${r.junctions.map((j: any) => j.name + kinds[j.kind]).join(", ")}\n    line: ${r.geometry.length} points, ${r.geoDocsRead} line documents, ${(r.detailBytes / 1024).toFixed(0)} KB`;
 };
 const motorways = !args.includes("--no-motorways");
 const only = args.find((a) => a.startsWith("--only="))?.split("=")[1];
@@ -52,6 +52,7 @@ const SAMPLES: [string, [number, number], [number, number], ...unknown[]][] = sa
     ];
 
 const slow = (blob: Blob) => ({
+  size: blob.size,
   async read(offset: number, length: number) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());

@@ -20,8 +20,9 @@
 // it.
 //
 // Once a path is found, its line along the ways and their names are read
-// from the line documents of the cells its vertices are in, in one more
-// round. They are in a file of their own (walk-lines.mokuji beside
+// from the line documents of the cells its edges are in, in one more round,
+// by mokuji's RoutingLines (the file is of its graph-lines profile). They
+// are in a file of their own (walk-lines.mokuji beside
 // walk.mokuji), opened only when a walk asks for its line, while its search
 // runs: the search itself reads no more for them, and a walk without its line
 // reads nothing of that file. A line file not built against the walk file
@@ -30,7 +31,7 @@
 
 import { MokujiIndex } from "mokuji";
 import type { OpenOptions } from "mokuji";
-import { RoutingGraph } from "mokuji/routing";
+import { LINES_PROFILE, RoutingGraph, RoutingLines } from "mokuji/routing";
 import type { RouteEdge, Rules, Vertex } from "mokuji/routing";
 import { attrs, guessLines, lap, metres } from "./shared.ts";
 import type { FileSource, LonLat, Phases, ReadStats } from "./shared.ts";
@@ -41,12 +42,6 @@ export const STEPS = 1, NO_WHEELCHAIR = 2, INDOOR = 4;
 /** Numbers an edge takes in a cell's `e`: local from, to key, cost, flags,
  * and what the cost adds to the length (build.ts). */
 const EDGE = 5;
-
-/** A cell's line document: an item for each of its edges, and the names. */
-interface LineDoc {
-  l: (number[] | number)[];
-  w: string[];
-}
 
 /** An edge walked, with its way's name and ref. */
 export interface WalkEdge {
@@ -140,7 +135,8 @@ export class WalkGraph {
   /** The line file, once open: document d is cell d's line document. */
   lineIndex: MokujiIndex | null = null;
   lineOpening: Promise<MokujiIndex | null> | undefined;
-  lines = new Map<number, LineDoc>();
+  /** mokuji's reader of the line file, once it is open. */
+  lines: RoutingLines | null = null;
   /** Rounds of reads besides the graph's cells: the line documents, and a
    * corridor's lookup where it reads (walk-corridor.ts). */
   otherRounds = 0;
@@ -192,7 +188,9 @@ export class WalkGraph {
     this.lineOpening ??= (source instanceof MokujiIndex ? Promise.resolve(source) : MokujiIndex.open(source, options)).then(
       (ix) => {
         if (!attrs(ix)["walk-lines"]) throw new Error("not a walk-lines file");
+        if (Number(attrs(ix)["walk-lines"]) !== 2 || ix.profile?.id !== LINES_PROFILE) throw new Error("a walk-lines file of another version: build it again with the walk file (walk-lines 2, graph-lines)");
         if (!this.index.digest || !ix.boundTo(this.index)) throw new Error("this line file was not built against this walk file: build them again together");
+        this.lines = new RoutingLines(ix, this.graph);
         return (this.lineIndex = ix);
       },
       (e: unknown) => {
@@ -234,76 +232,45 @@ export class WalkGraph {
    * The line along a path, and each of its edges with its way's name and ref.
    * `keys` are the path's vertices and `via[i]` the place of the edge from
    * keys[i] to keys[i + 1] among the edges of keys[i]'s cell (`e`, a place
-   * every EDGE numbers), as route gives them. Reads the line documents of the
-   * vertices' cells it has not read, in one round (opening the line file
-   * first, if route has not). Without a line file the line joins the
-   * vertices straight and the names are null.
+   * every EDGE numbers), as route gives them. mokuji's RoutingLines reads
+   * the line documents of the edges' cells it has not read, in one round
+   * (opening the line file first, if route has not). Without a line file the
+   * line joins the vertices straight and the names are null.
    * `edges[i].at` is where edge i starts in `line`.
    */
   async follow(keys: number[], via: number[]): Promise<{ line: LonLat[]; edges: WalkEdge[] }> {
     const unit = this.graph.unit;
-    const lines = via.length ? await this.openLines() : null;
-    if (lines) {
-      // An edge's item is in one of its two ends' cells, so these are all.
-      const want = [...new Set(keys.map((k) => Math.floor(k / unit)))].filter((d) => !this.lines.has(d));
-      if (want.length) {
-        this.otherRounds++;
-        const texts = await lines.payloadSpan(want);
-        want.forEach((d, i) => this.lines.set(d, JSON.parse(texts[i]) as LineDoc));
-      }
-    }
-    // An edge's length in decimetres: its cost less what the cost adds.
-    const dmAt = (e: Float64Array, j: number) => e[j + 2]! - e[j + 4]!;
-    const line: LonLat[] = keys.length ? [this.point(keys[0])] : [];
-    const edges: WalkEdge[] = [];
-    for (let i = 0; i < via.length; i++) {
-      const u = keys[i], v = keys[i + 1];
+    const index = via.length ? await this.openLines() : null;
+    const walked: RouteEdge[] = via.map((place, i) => {
+      const u = keys[i]!, v = keys[i + 1]!;
       const cell = this.cells.get(Math.floor(u / unit))!;
-      const dm = dmAt(cell.e, via[i] * EDGE), flags = cell.e[via[i] * EDGE + 3]!;
-      let name: string | null = null, ref: string | null = null;
-      const at = line.length - 1;
-      if (lines) {
-        // The item is the edge from u, or else the edge's from v: 1 + its place
-        // there, or 0 for the first from v to u of the same decimetres and
-        // flags (build.ts).
-        let doc = this.lines.get(Math.floor(u / unit))!, item = doc.l[via[i]], start = u;
-        if (!Array.isArray(item)) {
-          const dv = Math.floor(v / unit);
-          doc = this.lines.get(dv)!;
-          if (item) item = doc.l[item - 1];
-          else {
-            const c = this.cells.get(dv)!;
-            let found = -1;
-            for (let x = c.out.start(v % unit), xe = c.out.end(v % unit); x < xe; x++) {
-              const j = c.out.at(x);
-              if (c.e[j + 1] === u && dmAt(c.e, j) === dm && c.e[j + 3] === flags && Array.isArray(doc.l[j / EDGE])) {
-                found = j;
-                break;
-              }
-            }
-            if (found < 0) throw new Error(`no edge from ${v} to ${u} of ${dm} decimetres in its cell`);
-            item = doc.l[found / EDGE];
-          }
-          start = v;
-        }
-        const points = item as number[];
-        const s = this.point(start);
-        let x = Math.round(s[0] * 1e6), y = Math.round(s[1] * 1e6);
-        const between: LonLat[] = [];
-        for (let k = 2; k < points.length; k += 2) {
-          x += points[k];
-          y += points[k + 1];
-          between.push([x / 1e6, y / 1e6]);
-        }
-        if (start !== u) between.reverse();
-        for (const p of between) line.push(p);
-        name = doc.w[points[0] ?? 0] || null;
-        ref = doc.w[points[1] ?? 0] || null;
-      }
-      line.push(this.point(v));
-      edges.push({ metres: dm / 10, flags, name, ref, at });
+      const j = place * EDGE;
+      return { from: u, to: v, level: 0, points: [this.point(u), this.point(v)], cost: cell.e[j + 2]!, index: j, extra: [cell.e[j + 3]!, cell.e[j + 4]!] };
+    });
+    // An edge's length in decimetres: its cost less what the cost adds.
+    const metresOf = (e: RouteEdge) => (e.cost - e.extra[1]!) / 10;
+    if (!index) {
+      const line: LonLat[] = keys.length ? [this.point(keys[0])] : [];
+      const edges = walked.map((e, i): WalkEdge => {
+        line.push(e.points[1]);
+        return { metres: metresOf(e), flags: e.extra[0]!, name: null, ref: null, at: i };
+      });
+      return { line, edges };
     }
-    return { line, edges };
+    const lines = this.lines!;
+    const before = lines.rounds;
+    const followed = await lines.follow(walked);
+    this.otherRounds += lines.rounds - before;
+    // The attribute (build.ts): the way's name and ref.
+    const str = (x: unknown) => (typeof x === "string" ? x : null);
+    const edges = followed.edges.map((told, i): WalkEdge => ({
+      metres: metresOf(walked[i]!),
+      flags: walked[i]!.extra[0]!,
+      name: str(told.attributes?.[0]),
+      ref: str(told.attributes?.[1]),
+      at: told.at,
+    }));
+    return { line: followed.line, edges };
   }
 
   /**

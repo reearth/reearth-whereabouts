@@ -320,6 +320,20 @@ cache under the old hashes, for up to two minutes.
 | jp-drive | drive.mokuji, drive-lines.mokuji, and the four hierarchies drive-ch, -ch-local, -ch2 and -ch2-local | `sources/overture-transportation` (Overture's roads), with junction names, toll roads and 自動車専用道路 from `sources/osm-japan` | `.github/workflows/update-jp-drive.yml` | asked every Tuesday: built when Overture has released (monthly) or the code changed |
 | jp-walk | walk.mokuji, walk-lines.mokuji | `sources/osm-japan` (Geofabrik's extract) | `.github/workflows/update-jp-walk.yml` | every Wednesday, when the extract (daily) or the code changed |
 
+The files follow mokuji's routing profiles: drive.mokuji and walk.mokuji
+`graph-cells` (the drive file with the turn rules as its transitions and
+`turn-back`), the hierarchies `graph-ch` (with `ends`, `turn-back` and
+`places`), and the two line files `graph-lines`, so that mokuji/routing
+alone routes over them (packages/whereabouts/README.md, "With
+mokuji/routing alone"). The route Worker reads one version of each:
+`drive-route` 2, `drive-ch` 7, `drive-lines` 2 and `walk-lines` 2 (attrs in
+each file's metadata). A file of another version is refused, with an error
+to build it again, and the route answers 503 for that mode until the files
+are rebuilt and uploaded: a change of version is a deploy and a rebuild
+of both kinds together (the workflows below see the code changed), and the
+upload's size check (below) may need the workflows' `resized` where a
+file's size moved.
+
 The bucket:
 
 ```
@@ -369,6 +383,13 @@ is made of:
    copy of the old manifest naming the old folders: the size check matches
    files by name, `--changed` reads only `build_inputs`, and the pruning
    above counts only `jp-<kind>/` folders.
+
+   If the upload fails, the files it was given are kept as the run's
+   artifact `jp-drive-build` (or `jp-walk-build`) for 7 days. The workflow
+   run by hand with `build_run`, that run's id (and `resized`, after the
+   size check), uploads them again without building or asking `--changed`,
+   from any branch: it fetches the commit they were built from, whose code
+   the upload records.
 
 Each workflow first asks `scripts/publish.py routing-<kind> --changed`
 whether Overture's latest release (drives) or Geofabrik's extract (walks),

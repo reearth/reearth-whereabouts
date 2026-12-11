@@ -48,6 +48,7 @@ export const SAMPLES: [string, [number, number], [number, number]][] = [
 
 // A Source that holds every read `delay` ms, as a round trip would.
 const slowly = (blob: Blob) => ({
+  size: blob.size,
   async read(offset: number, length: number) {
     await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());

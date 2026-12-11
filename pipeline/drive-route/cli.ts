@@ -36,7 +36,7 @@ const describe = (r: any) => {
   const road = (x: any) => [...new Set([x.name, ...x.routes.map((t: any) => t.name ?? [t.network, t.ref].filter(Boolean).join(" "))].filter(Boolean))].join(" / ") || "(no name)";
   const runs = r.roads.filter((x: any) => x.km >= 0.3).map((x: any) => `${road(x)} ${x.km} km`);
   const kinds: Record<string, string> = { signals: "", motorway_junction: " (IC/JCT)", junction: " (junction)" };
-  return `\n    roads: ${runs.join(" → ")}\n    junctions (${r.junctions.length}): ${r.junctions.map((j: any) => j.name + kinds[j.kind]).join(", ")}\n    line: ${r.geometry.length} points, ${r.geoDocsRead} geometry documents, ${(r.detailBytes / 1024).toFixed(0)} KB${r.unmatched ? `, ${r.unmatched} pieces not found` : ""}`;
+  return `\n    roads: ${runs.join(" → ")}\n    junctions (${r.junctions.length}): ${r.junctions.map((j: any) => j.name + kinds[j.kind]).join(", ")}\n    line: ${r.geometry.length} points, ${r.geoDocsRead} line documents, ${(r.detailBytes / 1024).toFixed(0)} KB`;
 };
 const motorways = !args.includes("--no-motorways");
 const samplesFile = args.find((a) => a.startsWith("--samples="))?.slice("--samples=".length);
@@ -65,6 +65,7 @@ const RUNS: Run[] = samplesFile
 const linesPath = file.replace(/(\.mokuji)?$/, "-lines.mokuji");
 const linesBlob = existsSync(linesPath) ? await openAsBlob(linesPath) : null;
 const slowLines = linesBlob && {
+  size: linesBlob.size,
   async read(offset: number, length: number) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await linesBlob.slice(offset, offset + length).arrayBuffer());
@@ -72,6 +73,7 @@ const slowLines = linesBlob && {
 };
 const blob = await openAsBlob(file);
 const slow = {
+  size: blob.size,
   async read(offset: number, length: number) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());
@@ -87,7 +89,7 @@ for (const [name, from, to] of SAMPLES) {
     out.push({ name, run: run.name, turns: run.turns, ms: Math.round(ms), ...r, line: undefined });
     if (!json) {
       console.log(r.found
-        ? `${name} [${run.name}] ${r.km} km, ${(r.seconds / 60).toFixed(1)} min (km by level ${r.kmByLevel.join("/")})${r.retried ? " retried" : ""} — refused ${r.banned} turns and ${r.uturns} U-turns, ${r.expanded} expanded, ${r.cellsRead} cells, ${r.rounds} rounds, ${r.stats.requests} reads, ${(r.stats.bytes / 1024 / 1024).toFixed(2)} MB, ${ms.toFixed(0)} ms${names ? describe(r) : ""}`
+        ? `${name} [${run.name}] ${r.km} km, ${(r.seconds / 60).toFixed(1)} min (km by level ${r.kmByLevel.join("/")})${r.retried ? " retried" : ""} — ${r.expanded} expanded, ${r.cellsRead} cells, ${r.rounds} rounds, ${r.stats.requests} reads, ${(r.stats.bytes / 1024 / 1024).toFixed(2)} MB, ${ms.toFixed(0)} ms${names ? describe(r) : ""}`
         : `${name} [${run.name}] not found (${r.reason}) — ${r.cellsRead} cells, ${r.rounds} rounds, ${(r.stats.bytes / 1024 / 1024).toFixed(2)} MB`);
     }
   }

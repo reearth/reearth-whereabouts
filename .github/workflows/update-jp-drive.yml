@@ -18,6 +18,11 @@ name: Update Japan's drive files
 # Nothing is uploaded unless every drive of pipeline/routing.json passes
 # pipeline/routing.py's gate, on the drive file and on each hierarchy. A
 # failure opens an issue.
+#
+# Files built and assembled whose upload fails (the size check, say) are kept
+# as the run's artifact `jp-drive-build` for 7 days: `build_run`, that run's
+# id, uploads them again without building (with `resized`, after the size
+# check), as update-places.yml does.
 
 on:
   schedule:
@@ -28,6 +33,14 @@ on:
         description: Build and upload even if nothing changed
         type: boolean
         default: false
+      resized:
+        description: Upload files more than 15% larger or smaller than the last upload's (a format meant to change their size)
+        type: boolean
+        default: false
+      build_run:
+        description: The id of a failed run whose built files to upload, instead of building again
+        type: string
+        default: ""
 
 concurrency:
   group: update-jp-drive
@@ -35,6 +48,8 @@ concurrency:
 
 permissions:
   contents: read
+  # build_run: the artifact of an earlier run.
+  actions: read
 
 env:
   # As in work/venv when the prototypes were measured.
@@ -43,6 +58,8 @@ env:
 jobs:
   changed:
     name: Anything new?
+    # With build_run, nothing is built: the upload takes that run's files.
+    if: ${{ !inputs.build_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The R2 keys (Object Read & Write on reearth-places alone), as for the
@@ -245,20 +262,26 @@ jobs:
   upload:
     name: Upload
     needs: hierarchy
+    # After the hierarchies, or, with build_run, with them skipped.
+    if: ${{ !cancelled() && (needs.hierarchy.result == 'success' || inputs.build_run) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production
     env:
       RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    outputs:
+      # The run whose artifact holds the files: this one, if it kept them, or
+      # the one it took them from.
+      kept: ${{ steps.keep.outcome == 'success' && github.run_id || steps.earlier.outcome == 'success' && inputs.build_run || '' }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.21.1
         with:
           egress-policy: audit
       - uses: actions/checkout@v7.0.1
-      # publish.py runs scripts/smoke.ts after the upload, which needs a Node
-      # that strips types, not the runner's own; it imports nothing, so no pnpm.
+      # Node 26. publish.py runs no smoke test for the routing files (only for
+      # the place names), so nothing here needs it.
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: 26
@@ -271,20 +294,58 @@ jobs:
           unzip -q -j /tmp/rclone.zip "rclone-$v-linux-amd64/rclone" -d /tmp/rclone
           sudo install -m 755 /tmp/rclone/rclone /usr/local/bin/rclone
           rclone version
-      - uses: actions/download-artifact@v8.0.2
+      - if: ${{ !inputs.build_run }}
+        uses: actions/download-artifact@v8.0.2
         with:
           name: drive
           path: work/drive
-      - uses: actions/download-artifact@v8.0.2
+      - if: ${{ !inputs.build_run }}
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: drive-ch*.mokuji
           merge-multiple: true
           path: work/drive
       # manifest.json, sources.lock.json and attribution.json beside the files.
       - name: Assemble
+        id: assemble
+        if: ${{ !inputs.build_run }}
         run: python3 pipeline/routing.py assemble jp-drive work/drive --lock work/drive/fetch.lock.json --lock work/drive/osm-japan.fetch.lock.json
+      - name: The files of an earlier run
+        id: earlier
+        if: ${{ inputs.build_run }}
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: jp-drive-build
+          path: work/drive
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      # publish.py records the tree of the code the files were built by, at
+      # their commit (code_of), which a checkout of this run's alone lacks
+      # once the branch has moved on.
+      - name: The commit they were built from
+        if: ${{ inputs.build_run }}
+        run: git fetch --no-tags --depth=1 origin "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["pipeline"]["commit"])' work/drive/sources.lock.json)"
       - name: Upload
-        run: python3 scripts/publish.py routing-jp-drive --build work/drive --label "$(date -u +%F)"
+        run: python3 scripts/publish.py routing-jp-drive --build work/drive --label "$(date -u +%F)" ${{ inputs.resized && '--resized' || '' }}
+      # What publish.py uploads, about 1.3 GB of mokuji files, which do not
+      # compress much: not the inputs the hierarchies were made from. A run
+      # cancelled or out of time keeps nothing.
+      - name: Keep the files
+        id: keep
+        if: failure() && steps.assemble.outcome == 'success'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: jp-drive-build
+          path: |
+            work/drive/*.mokuji
+            work/drive/manifest.json
+            work/drive/sources.lock.json
+            work/drive/attribution.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          # A re-run of the run's failed job keeps its files again.
+          overwrite: true
 
   issue:
     name: Open an issue
@@ -300,6 +361,12 @@ jobs:
           egress-policy: audit
       - env:
           GH_TOKEN: ${{ github.token }}
+          # The run that holds the files: this one, or the one it took them
+          # from; none if nothing was kept.
+          KEPT: ${{ needs.upload.outputs.kept }}
         run: |
-          gh issue create --repo "${{ github.repository }}" --title "Update Japan's drive files failed ($(date -u +%F))" \
-            --body "The drive files' update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is uploaded before every gate passes."
+          body="The drive files' update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is uploaded before every gate passes."
+          if [ -n "$KEPT" ]; then
+            body="$body The built files are run $KEPT's artifact jp-drive-build, kept 7 days from that run: run the workflow with build_run $KEPT (and resized, if the size check refused them) to upload them again without building."
+          fi
+          gh issue create --repo "${{ github.repository }}" --title "Update Japan's drive files failed ($(date -u +%F))" --body "$body"

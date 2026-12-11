@@ -1,6 +1,7 @@
 // What the routing readers share (drive.ts, drive-ch.ts, walk.ts): the
-// distance they bound their searches by, their heap, and a cell's size. The
-// prototypes each had a copy (proto/drive-route/route.js, ch.js,
+// distance between two points, a cell's size, and how a file's attrs, a
+// line file's source and the phases of a search are read. The prototypes
+// each had a copy (proto/drive-route/route.js, ch.js,
 // proto/walk-route/route.js); these are those, typed. Internal.
 
 import type { CborValue, MokujiIndex, Source } from "mokuji";
@@ -33,50 +34,6 @@ export function metres(lon1: number, lat1: number, lon2: number, lat2: number): 
 
 /** Metres in a degree of latitude, near enough for covering cells. */
 export const METRES_A_DEGREE = 111320;
-
-/** A binary min-heap of entries ordered by their first number. */
-export class Heap<T extends [number, ...unknown[]]> {
-  a: T[] = [];
-  get size(): number {
-    return this.a.length;
-  }
-  // Sifting moves the entries past the one sifted and puts it once where it
-  // stops: the same places as swapping it along, without the swaps.
-  push(item: T): void {
-    const a = this.a;
-    let i = a.length;
-    a.push(item);
-    const v = item[0];
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (a[p][0] <= v) break;
-      a[i] = a[p];
-      i = p;
-    }
-    a[i] = item;
-  }
-  pop(): T {
-    const a = this.a;
-    const top = a[0];
-    const last = a.pop()!;
-    const n = a.length;
-    if (n) {
-      const v = last[0];
-      let i = 0;
-      for (;;) {
-        const l = 2 * i + 1, r = l + 1;
-        let m = i, mv = v;
-        if (l < n && a[l][0] < mv) (m = l), (mv = a[l][0]);
-        if (r < n && a[r][0] < mv) m = r;
-        if (m === i) break;
-        a[i] = a[m];
-        i = m;
-      }
-      a[i] = last;
-    }
-    return top;
-  }
-}
 
 /** The size of a geohash cell at a precision, in degrees (geohash alternates
  * bits, longitude first). */
@@ -120,76 +77,4 @@ export function phasesSince(after: Phases, before: Phases): Phases {
   const out: Phases = {};
   for (const [k, v] of Object.entries(after)) if (!(k in before) || v !== before[k]) out[k] = v - (before[k] ?? 0);
   return out;
-}
-
-/** Numbers of a cell, as kept once read: an Int32Array when every one is an
- * integer that fits in 32 bits, else a Float64Array, which holds any number
- * of the JSON exactly. */
-export type Numbers = Int32Array | Float64Array;
-
-/** `values` as Numbers: the same numbers in the same order. */
-export function packed(values: ArrayLike<number>): Numbers {
-  for (let i = 0; i < values.length; i++) {
-    const x = values[i];
-    if (!Number.isInteger(x) || x < -0x80000000 || x > 0x7fffffff) return Float64Array.from(values);
-  }
-  return Int32Array.from(values);
-}
-
-/** Numbers grouped by a vertex's place in its cell, in the order given: what
- * a Map from the place to an array held, in two typed arrays instead of an
- * array a vertex. `get` gives a vertex's numbers, or undefined when it has
- * none, as the Map did. */
-export class Groups {
-  /** Where each place's numbers start in `values`; the next place's start ends them. */
-  private starts: Int32Array;
-  private values: Numbers;
-
-  /** `valueOf(i)` grouped by `keyOf(i)`, a place (a non-negative integer), for i below `count`. */
-  constructor(count: number, keyOf: (i: number) => number, valueOf: (i: number) => number) {
-    // Each callback once a number; the values as packed() would keep them.
-    const places = new Int32Array(count);
-    let max = -1;
-    for (let i = 0; i < count; i++) {
-      const k = keyOf(i);
-      if (!(Number.isInteger(k) && k >= 0 && k <= 0x7fffffff)) throw new Error(`not a vertex of the cell: ${k}`);
-      places[i] = k;
-      if (k > max) max = k;
-    }
-    const starts = new Int32Array(max + 2);
-    for (let i = 0; i < count; i++) starts[places[i] + 1]++;
-    for (let k = 1; k < starts.length; k++) starts[k] += starts[k - 1];
-    const at = starts.slice(0, max + 1);
-    const values = new Float64Array(count);
-    let int = true;
-    for (let i = 0; i < count; i++) {
-      const v = valueOf(i);
-      values[at[places[i]]++] = v;
-      if (int && !(Number.isInteger(v) && v >= -0x80000000 && v <= 0x7fffffff)) int = false;
-    }
-    this.starts = starts;
-    this.values = int ? Int32Array.from(values) : values;
-  }
-
-  /** Where a place's numbers start in `values` (with `end`, a range to read with `at`), without an array. */
-  start(place: number): number {
-    return place >= 0 && place + 1 < this.starts.length ? this.starts[place] : 0;
-  }
-  end(place: number): number {
-    return place >= 0 && place + 1 < this.starts.length ? this.starts[place + 1] : 0;
-  }
-  /** The number at `i`, between a place's start and end. */
-  at(i: number): number {
-    return this.values[i];
-  }
-
-  get(place: number): number[] | undefined {
-    if (!(place >= 0 && place + 1 < this.starts.length)) return undefined;
-    const a = this.starts[place], b = this.starts[place + 1];
-    if (a === b) return undefined;
-    // A small array, which costs the search less than a view of `values`.
-    const out = new Array<number>(b - a);
-    for (let i = a; i < b; i++) out[i - a] = this.values[i];
-    return out;
-  }
 }

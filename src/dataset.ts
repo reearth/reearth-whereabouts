@@ -141,6 +141,7 @@ async function openIndex(
   const index = await remember(indexes, `${key}@${meta.etag}`, () =>
     MokujiIndex.open({
       read: (offset, length) => readRange(env, key, meta, offset, offset + length - 1),
+      size: meta.size,
     }, options)
   );
   return { index, meta };
