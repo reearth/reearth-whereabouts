@@ -14,6 +14,11 @@ name: Update Japan's walk files
 # with the room made below, one heavy step at a time. Nothing is uploaded
 # unless every walk of pipeline/routing.json passes pipeline/routing.py's
 # gate. A failure opens an issue.
+#
+# Files built and assembled whose upload fails (the size check, say) are kept
+# as the run's artifact `jp-walk-build` for 7 days: `build_run`, that run's
+# id, uploads them again without building (with `resized`, after the size
+# check), as update-places.yml does.
 
 on:
   schedule:
@@ -24,6 +29,14 @@ on:
         description: Build and upload even if nothing changed
         type: boolean
         default: false
+      resized:
+        description: Upload files more than 15% larger or smaller than the last upload's (a format meant to change their size)
+        type: boolean
+        default: false
+      build_run:
+        description: The id of a failed run whose built files to upload, instead of building again
+        type: string
+        default: ""
 
 concurrency:
   group: update-jp-walk
@@ -32,6 +45,8 @@ concurrency:
 permissions:
   contents: read
   issues: write
+  # build_run: the artifact of an earlier run.
+  actions: read
 
 env:
   # As in work/venv when the prototypes were measured.
@@ -77,6 +92,8 @@ jobs:
 
       - name: Anything new?
         id: changed
+        # With build_run, nothing is built: the upload takes that run's files.
+        if: ${{ !inputs.build_run }}
         env:
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -132,19 +149,60 @@ jobs:
         run: df -h / && ls -l work/walk
       # manifest.json, sources.lock.json and attribution.json beside the files.
       - name: Assemble
+        id: assemble
         if: steps.changed.outputs.build == 'true'
         run: python3 pipeline/routing.py assemble jp-walk work/walk --lock work/osm/fetch.lock.json
+      - name: The files of an earlier run
+        id: earlier
+        if: ${{ inputs.build_run }}
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: jp-walk-build
+          path: work/walk
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      # publish.py records the tree of the code the files were built by, at
+      # their commit (code_of), which a checkout of this run's alone lacks
+      # once the branch has moved on.
+      - name: The commit they were built from
+        if: ${{ inputs.build_run }}
+        run: git fetch --no-tags --depth=1 origin "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["pipeline"]["commit"])' work/walk/sources.lock.json)"
       - name: Upload
-        if: steps.changed.outputs.build == 'true'
+        if: steps.changed.outputs.build == 'true' || inputs.build_run
         env:
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 scripts/publish.py routing-jp-walk --build work/walk --label "$(date -u +%F)"
+        run: python3 scripts/publish.py routing-jp-walk --build work/walk --label "$(date -u +%F)" ${{ inputs.resized && '--resized' || '' }}
+      # What publish.py uploads, about 530 MB of mokuji files: not the
+      # extract nor prepare.py's tables. A run cancelled or out of time keeps
+      # nothing.
+      - name: Keep the files
+        id: keep
+        if: failure() && steps.assemble.outcome == 'success'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: jp-walk-build
+          path: |
+            work/walk/*.mokuji
+            work/walk/manifest.json
+            work/walk/sources.lock.json
+            work/walk/attribution.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          # A re-run of the run's failed job keeps its files again.
+          overwrite: true
 
       - name: Open an issue
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
+          # The run that holds the files: this one, or the one it took them
+          # from; none if nothing was kept.
+          KEPT: ${{ steps.keep.outcome == 'success' && github.run_id || steps.earlier.outcome == 'success' && inputs.build_run || '' }}
         run: |
-          gh issue create --title "Update Japan's walk files failed ($(date -u +%F))" \
-            --body "The walk files' update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is uploaded before the gate passes."
+          body="The walk files' update failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Nothing is uploaded before the gate passes."
+          if [ -n "$KEPT" ]; then
+            body="$body The built files are run $KEPT's artifact jp-walk-build, kept 7 days from that run: run the workflow with build_run $KEPT (and resized, if the size check refused them) to upload them again without building."
+          fi
+          gh issue create --title "Update Japan's walk files failed ($(date -u +%F))" --body "$body"

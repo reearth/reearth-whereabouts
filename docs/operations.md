@@ -331,8 +331,8 @@ each file's metadata). A file of another version is refused, with an error
 to build it again, and the route answers 503 for that mode until the files
 are rebuilt and uploaded: a change of version is a deploy and a rebuild
 of both kinds together (the workflows below see the code changed), and the
-upload's size check (below) may need `--resized` where a line file's size
-moved.
+upload's size check (below) may need the workflows' `resized` where a
+file's size moved.
 
 The bucket:
 
@@ -383,6 +383,13 @@ is made of:
    copy of the old manifest naming the old folders: the size check matches
    files by name, `--changed` reads only `build_inputs`, and the pruning
    above counts only `jp-<kind>/` folders.
+
+   If the upload fails, the files it was given are kept as the run's
+   artifact `jp-drive-build` (or `jp-walk-build`) for 7 days. The workflow
+   run by hand with `build_run`, that run's id (and `resized`, after the
+   size check), uploads them again without building or asking `--changed`,
+   from any branch: it fetches the commit they were built from, whose code
+   the upload records.
 
 Each workflow first asks `scripts/publish.py routing-<kind> --changed`
 whether Overture's latest release (drives) or Geofabrik's extract (walks),
