@@ -72,7 +72,7 @@ jobs:
       build: ${{ steps.changed.outputs.build }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.21.1
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
       - uses: actions/checkout@v7.0.1
@@ -113,7 +113,7 @@ jobs:
     environment: production
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.21.1
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
       # prepare.py peaked at 6.9 GB on the runner, and fetch.py at 14.8 GB
@@ -125,13 +125,13 @@ jobs:
           sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
           nproc && df -h / && free -m
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v5.6.0
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15.3"
       - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26
+          node-version: 26.14.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: python -m pip install $PY_PACKAGES
@@ -220,7 +220,7 @@ jobs:
           - { out: drive-ch2-local.mokuji, args: "20000 --levels=2 --no-motorways", against: drives-local.json, gate: "--no-motorways", same: "" }
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.21.1
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
       # ch.ts over levels 0 and 1 peaked at 8.1 GB on the runner.
@@ -232,9 +232,9 @@ jobs:
           nproc && df -h / && free -m
       - uses: actions/checkout@v7.0.1
       - uses: pnpm/action-setup@v6.1.1
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26
+          node-version: 26.14.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v8.0.2
@@ -276,15 +276,15 @@ jobs:
       kept: ${{ steps.keep.outcome == 'success' && github.run_id || steps.earlier.outcome == 'success' && inputs.build_run || '' }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.21.1
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
       - uses: actions/checkout@v7.0.1
       # Node 26. publish.py runs no smoke test for the routing files (only for
       # the place names), so nothing here needs it.
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26
+          node-version: 26.14.0
       - name: Install rclone
         run: |
           set -eu
@@ -356,7 +356,7 @@ jobs:
       issues: write
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.21.1
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
       - env:
