@@ -5,8 +5,8 @@
 
 import { env as workerEnv } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { DriveCH, DriveGraph, OFF_MOTORWAYS, Walk, WalkGraph, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/route";
-import type { DriveResult, LonLat, NoRoute, Route } from "@reearth/whereabouts/route";
+import { DriveCH, DriveGraph, OFF_MOTORWAYS, Walk, WalkGraph, directionOf, driveOver, instructions, longWalk, openDrive, openWalk, turnAngle, walkAlong } from "@reearth/whereabouts/internal/route/open";
+import type { DriveResult, LonLat, NoRoute, Route } from "@reearth/whereabouts/internal/route/open";
 import { MokujiIndex } from "mokuji";
 import { RoutingGraph, RoutingHierarchy, RoutingLines } from "mokuji/routing";
 import type { Source } from "mokuji";

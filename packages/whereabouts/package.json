@@ -8,38 +8,14 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
-    "./jp": "./src/jp.ts",
-    "./complete": "./src/complete.ts",
-    "./geohash": "./src/geohash.ts",
-    "./nearby": "./src/nearby.ts",
-    "./open": "./src/open.ts",
-    "./route": "./src/route.ts"
+    "./route": "./src/route.ts",
+    "./internal/*": "./src/*.ts"
   },
   "publishConfig": {
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      },
-      "./jp": {
-        "types": "./dist/jp.d.ts",
-        "default": "./dist/jp.js"
-      },
-      "./complete": {
-        "types": "./dist/complete.d.ts",
-        "default": "./dist/complete.js"
-      },
-      "./geohash": {
-        "types": "./dist/geohash.d.ts",
-        "default": "./dist/geohash.js"
-      },
-      "./nearby": {
-        "types": "./dist/nearby.d.ts",
-        "default": "./dist/nearby.js"
-      },
-      "./open": {
-        "types": "./dist/open.d.ts",
-        "default": "./dist/open.js"
       },
       "./route": {
         "types": "./dist/route.d.ts",

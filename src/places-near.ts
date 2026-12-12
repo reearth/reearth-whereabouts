@@ -6,11 +6,11 @@
 
 import { DatasetError, displayName, loadManifest, messageOf, openListed } from "./dataset.ts";
 import { current, serverTiming } from "./read.ts";
-import { NEARBY_LIMIT_MAX, nearby, nearbyFile } from "@reearth/whereabouts/nearby";
-import type { NearbyPlace } from "@reearth/whereabouts/nearby";
-import type { Refused } from "@reearth/whereabouts/jp";
-import { withFile } from "@reearth/whereabouts/open";
-import type { Credits } from "@reearth/whereabouts/open";
+import { NEARBY_LIMIT_MAX, nearby, nearbyFile } from "@reearth/whereabouts/internal/nearby";
+import type { NearbyPlace } from "@reearth/whereabouts/internal/nearby";
+import type { Refused } from "@reearth/whereabouts/internal/jp";
+import { withFile } from "@reearth/whereabouts/internal/open";
+import type { Credits } from "@reearth/whereabouts/internal/open";
 import { acceptLanguage, parseLang } from "./lang.ts";
 import type { Json } from "./http.ts";
 

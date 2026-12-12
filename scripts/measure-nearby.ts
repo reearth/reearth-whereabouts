@@ -14,8 +14,8 @@
 import { open, readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { MokujiIndex } from "mokuji";
-import { nearby, nearbyFile } from "@reearth/whereabouts/nearby";
-import type { NearbyOptions } from "@reearth/whereabouts/nearby";
+import { nearby, nearbyFile } from "@reearth/whereabouts/internal/nearby";
+import type { NearbyOptions } from "@reearth/whereabouts/internal/nearby";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,

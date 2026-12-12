@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "./compare-builds.ts";
 import { complete } from "../src/dataset.ts";
-import type { CompleteOptions } from "@reearth/whereabouts/complete";
+import type { CompleteOptions } from "@reearth/whereabouts/internal/complete";
 
 type Point = [lat: number, lon: number];
 

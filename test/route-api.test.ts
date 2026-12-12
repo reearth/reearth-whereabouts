@@ -14,7 +14,7 @@ import { forgetIsolate } from "../src/dataset.ts";
 import { parseRoute, POINTS_MAX } from "../src/route.ts";
 import type { RouteEnv } from "../src/route.ts";
 import { admit, ADMIT_ROOM } from "../src/admit.ts";
-import type { LonLat } from "@reearth/whereabouts/route";
+import type { LonLat } from "@reearth/whereabouts/internal/route/open";
 import { LABEL, routeService, settleRoutes, uploadRouting } from "./route-files.ts";
 import type { RouteFixtures } from "./route-files.ts";
 

@@ -11,10 +11,10 @@ import type { MokujiIndex } from "mokuji";
 import { credits, DatasetError, loadManifest, manifestDataset, openListed } from "./dataset.ts";
 import type { ManifestDataset } from "./dataset.ts";
 import { current, serverTiming } from "./read.ts";
-import { address, postal, reverse, reverseArea } from "@reearth/whereabouts/jp";
-import type { AddressOrder, AddressResult, AreaAnswer, GeometryOption, PostalResult, Refused, ReverseAnswer } from "@reearth/whereabouts/jp";
-import { withFile } from "@reearth/whereabouts/open";
-import type { Credits } from "@reearth/whereabouts/open";
+import { address, postal, reverse, reverseArea } from "@reearth/whereabouts/internal/jp";
+import type { AddressOrder, AddressResult, AreaAnswer, GeometryOption, PostalResult, Refused, ReverseAnswer } from "@reearth/whereabouts/internal/jp";
+import { withFile } from "@reearth/whereabouts/internal/open";
+import type { Credits } from "@reearth/whereabouts/internal/open";
 import type { Json } from "./index.ts";
 
 /** q and limit, as /v1/jp-postal and /v1/jp-address take them, and

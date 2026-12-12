@@ -931,7 +931,7 @@ point is in the polygon when it is inside an odd number of them. The census
 does not say which ring is a hole, so a GeoJSON polygon made of them, which
 reads its first ring as the outline and the rest as holes, is right for a
 町丁目 of one ring and may not be for one of several. `geometry=geojson`
-gives the polygon told apart instead (`geojsonOf` in `@reearth/whereabouts`): a
+gives the polygon told apart instead (`reverse` and `reverseArea` in `@reearth/whereabouts`, with `geometry: "geojson"`): a
 ring inside an even number of others is an outline, one inside an odd
 number a hole of the smallest that holds it, as even-odd means for rings
 that do not cross; each outline with its holes is a polygon, outlines

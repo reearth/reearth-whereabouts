@@ -8,16 +8,13 @@ library.
 
 It is not on npm yet. In this repository it is read as its `.ts` files;
 `pnpm --filter @reearth/whereabouts build` writes `dist/`, the `.js` and
-`.d.ts` that `pnpm pack` puts in the package.
+`.d.ts` that `pnpm pack` puts in the package. A published copy has the two
+imports below; the Worker, the tests and `scripts/` read every module
+whole, as `@reearth/whereabouts/internal/*`, which is not published.
 
 | Import | What it has |
 |---|---|
-| `@reearth/whereabouts` | everything below but `route` |
-| `@reearth/whereabouts/open` | `connect()`: a catalog and its collections, online or from a copy on disk |
-| `@reearth/whereabouts/complete` | place names and POIs completed as typed |
-| `@reearth/whereabouts/jp` | Japan's postal codes, addresses and 町丁目 |
-| `@reearth/whereabouts/nearby` | the populated places nearest a point, anywhere (`connect().near()`) |
-| `@reearth/whereabouts/geohash` | geohash cells, as the pipeline computes them |
+| `@reearth/whereabouts` | `connect()`: a catalog and its collections, online or from a copy on disk; and under it, a collection opened from its manifest (`openManifest()`) and asked with `complete()`, `nearby()`, `postal()`, `address()`, `reverse()` and `reverseArea()` |
 | `@reearth/whereabouts/route` | walking and driving routes |
 
 What the files hold, which this package reads, is in
@@ -25,6 +22,32 @@ What the files hold, which this package reads, is in
 major version of one, it does not read. The API and its answers are in
 [docs/api.md](../../docs/api.md); connecting
 to the files is in the [README](../../README.md#the-files-from-a-browser).
+
+## Under connect()
+
+A collection opened from its manifest, with mokuji opening each file it
+names, is asked with the functions `connect()` asks with:
+
+```js
+import { MokujiIndex } from "mokuji";
+import { address, complete, credits, openManifest, poiCredits } from "@reearth/whereabouts";
+
+const open = async (id) => {
+  const url = `https://whereabouts.reearth.land/files/${id}/manifest.json`;
+  return openManifest(await (await fetch(url)).json(), (path) => MokujiIndex.open(new URL(path, url).href));
+};
+const pois = await open("jp-pois");
+const { places } = await complete(pois, "東京タワ", 10, { exactRatio: 0.8, spreadStations: true });   // POIs, as /v1/autocomplete ranks them
+poiCredits(pois, places);
+const towns = await open("jp-address");
+await address(towns.collection.segments[0], towns.fuzzy?.(), "東京都千代田区丸の内1-9-1", 10);
+credits(towns);
+```
+
+`postal`, `address`, `reverse` and `reverseArea` take the collection's
+file, `collection.segments[0]`; `address` also its fuzzy file
+(`fuzzy?.()`) and `reverseArea` its municipality file
+(`await municipalities?.()`). `nearby` takes `await places.nearby()`.
 
 ## Routes
 
@@ -76,7 +99,7 @@ await drive.route([[139.7671, 35.6812], [139.6223, 35.4658]], { motorways: false
 - `drive.route(points, { motorways = true, detail = true, hierarchy = true })`:
   the quickest drive through two points or more, `[lon, lat]` each.
   `motorways: false` keeps off motorways and their links, and off toll
-  roads and 自動車専用道路 where it can (`OFF_MOTORWAYS`: weighed at 5
+  roads and 自動車専用道路 where it can (weighed at 5
   times their time, so taken only where the ordinary roads take far longer
   or there are none, as 関門トンネル between 本州 and 九州); `seconds` is
   the time driven. `detail: false`
@@ -110,8 +133,8 @@ await walk.route([[139.765, 35.6812], [139.7967, 35.7148]], { wheelchair: true }
   missing.
 
 A walk reads the eight cells around each cell it needs as well, as the
-prototype's page does: more bytes, fewer rounds. A leg over 20 km
-(`longWalk`) with a `drive` given is searched along a drive off motorways
+prototype's page does: more bytes, fewer rounds. A leg over 20 km with a
+`drive` given is searched along a drive off motorways
 between its points, a drive that keeps to the turn rules: the walk file's cells within 2 km of the drive are read
 at once, and the walk is the shortest within them: about ten rounds, the
 drive's included, instead of hundreds, but not always the shortest of all
@@ -128,7 +151,7 @@ reached. Each leg starts afresh, so a car may turn round at a point on the
 way: TOWARD-RELEASE left that open, and this is the simplest answer. Legs
 share their reader, and with it the cells a search may read before it gives
 up: 3,000 for a drive, 400 for a walk, and 1,200 for a walk with a leg over
-20 km (`longWalk`), its corridors included.
+20 km, its corridors included.
 
 ### What a route gives
 
@@ -265,15 +288,17 @@ pavements, and cross wherever ways meet.
 A Drive or Walk keeps every cell it reads, so later routes near earlier ones
 read less, and its memory grows with the area it has covered: open a new
 one to start afresh. A server that keeps the files open opens them once
-(MokujiIndex.open, DriveCH.openFile) and searches each request with
-`driveOver({ drive, lines, hierarchies })` or `walkOver({ walk, lines })`, a
+(MokujiIndex.open, openHierarchy) and searches each request with
+`driveOver({ drive, lines, hierarchies })` or `walkOver({ walk, lines, drive })`
+(`drive`, for legs over 20 km: `() => driveOver({ … }).offMotorways`, over
+the hierarchy for drives off motorways), a
 Drive or Walk of its own over them that has read nothing, as the Worker
 does: what a search reads is freed with it, and requests at once share no
 search (the files' own byte counts, in `stats`, are still shared). Legs searched at once share one reader, and `stats`
 counts the rounds of every leg. Every search over a hierarchy reads its
 core whole in its first round (3 MB stored and 9.5 MB of JSON for Japan's
 `drive-ch2.mokuji`): a server can read it once with
-`DriveCH.readCore(file)` and give it to each drive,
+`readCore(file)` and give it to each drive,
 `driveOver({ drive, lines, hierarchies, cores })`, which then reads it
 neither from the file nor from its JSON, and finds the same routes in the
 same rounds. Nothing changes a core, so drives at once can share it; it

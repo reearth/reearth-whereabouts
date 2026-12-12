@@ -18,10 +18,10 @@ import { MokujiCollection, MokujiIndex } from "mokuji";
 import type { OpenOptions } from "mokuji";
 import { current, forgetHeads, head, keep, readRange, remember } from "./read.ts";
 import type { BucketEnv, FileMeta, Remembered } from "./read.ts";
-import { segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
-import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/whereabouts/complete";
-import { checkFormat, credits, nearFile as nearFileOf, poiCredits } from "@reearth/whereabouts/open";
-import type { WhereaboutsManifest } from "@reearth/whereabouts/open";
+import { segmentsByCountry, soloFrom } from "@reearth/whereabouts/internal/complete";
+import type { CodeFile, Dataset, ListedFile, NearEntry, NearFile, SoloFile } from "@reearth/whereabouts/internal/complete";
+import { checkFormat, credits, nearFile as nearFileOf, poiCredits } from "@reearth/whereabouts/internal/open";
+import type { WhereaboutsManifest } from "@reearth/whereabouts/internal/open";
 
 export { credits, poiCredits };
 
@@ -84,7 +84,7 @@ export interface ManifestEntry<M = WhereaboutsManifest> {
   refreshing?: boolean;
 }
 
-/** A near file as complete() reads it (@reearth/whereabouts nearFile), its
+/** A near file as complete() reads it (@reearth/whereabouts/internal/open nearFile), its
  * metadata's faults an error of the dataset's. */
 export function nearFile<F extends SoloFile>(file: F, country: string): F & NearFile {
   try {
@@ -94,7 +94,7 @@ export function nearFile<F extends SoloFile>(file: F, country: string): F & Near
   }
 }
 
-export { complete, displayName, parsePlace, POI_COLUMNS } from "@reearth/whereabouts/complete";
+export { complete, displayName, parsePlace, POI_COLUMNS } from "@reearth/whereabouts/internal/complete";
 
 const MANIFEST_TTL_MS = 60_000;
 

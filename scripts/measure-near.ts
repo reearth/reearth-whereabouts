@@ -25,9 +25,9 @@ import type { FileHandle } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.ts";
 import { load } from "./compare-builds.ts";
-import { metres } from "@reearth/whereabouts/geohash";
-import { idPrefixOf, parsePlace } from "@reearth/whereabouts/complete";
-import type { CompleteOptions, Completed, Place, Point } from "@reearth/whereabouts/complete";
+import { metres } from "@reearth/whereabouts/internal/geohash";
+import { idPrefixOf, parsePlace } from "@reearth/whereabouts/internal/complete";
+import type { CompleteOptions, Completed, Place, Point } from "@reearth/whereabouts/internal/complete";
 import { MokujiIndex } from "mokuji";
 
 const { values, positionals } = parseArgs({

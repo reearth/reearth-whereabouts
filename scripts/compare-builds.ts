@@ -13,9 +13,9 @@ import type { FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { complete, nearFile } from "../src/dataset.ts";
-import { parsePlace, segmentsByCountry, soloFrom } from "@reearth/whereabouts/complete";
-import type { CodeFile, CompleteOptions, Dataset, NearFile, Place, SoloFile } from "@reearth/whereabouts/complete";
-import type { WhereaboutsManifest } from "@reearth/whereabouts/open";
+import { parsePlace, segmentsByCountry, soloFrom } from "@reearth/whereabouts/internal/complete";
+import type { CodeFile, CompleteOptions, Dataset, NearFile, Place, SoloFile } from "@reearth/whereabouts/internal/complete";
+import type { WhereaboutsManifest } from "@reearth/whereabouts/internal/open";
 import { MokujiCollection, MokujiIndex } from "mokuji";
 
 /** Opens one file of a build, by its path on disk. */

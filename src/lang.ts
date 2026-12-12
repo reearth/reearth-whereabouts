@@ -2,7 +2,7 @@
 // Accept-Language (/v1/places, /v1/jp-pois, /v1/autocomplete and
 // /v1/places/near).
 
-import type { Refused } from "@reearth/whereabouts/jp";
+import type { Refused } from "@reearth/whereabouts/internal/jp";
 
 // Languages the files carry names in (pipeline/policy.py LABEL_LANGS).
 export const LANGS = ["ja", "en", "ko", "zh-Hans", "zh-Hant", "fr", "de", "es"];

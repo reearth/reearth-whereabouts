@@ -12,8 +12,8 @@ import { dirname, join } from "node:path";
 import { MokujiIndex } from "mokuji";
 import { load } from "./compare-builds.ts";
 import { complete } from "../src/dataset.ts";
-import { nearby, nearbyFile } from "@reearth/whereabouts/nearby";
-import type { WhereaboutsManifest } from "@reearth/whereabouts/open";
+import { nearby, nearbyFile } from "@reearth/whereabouts/internal/nearby";
+import type { WhereaboutsManifest } from "@reearth/whereabouts/internal/open";
 
 const [manifestPath] = process.argv.slice(2);
 if (!manifestPath) {

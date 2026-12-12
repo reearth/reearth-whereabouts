@@ -24,10 +24,10 @@
 // carries (a route is a Produced Work of an ODbL database); and the headers.
 
 import type { MokujiIndex } from "mokuji";
-import { DriveCH, driveOver, longWalk, walkOver } from "@reearth/whereabouts/route";
-import type { CHCore, CorridorDrive, Drive, LonLat, NoRoute, Phases, Route, Walk } from "@reearth/whereabouts/route";
-import type { ListedFile } from "@reearth/whereabouts/complete";
-import type { Refused } from "@reearth/whereabouts/jp";
+import { DriveCH, driveOver, longWalk, walkOver } from "@reearth/whereabouts/internal/route/open";
+import type { CHCore, CorridorDrive, Drive, LonLat, NoRoute, Phases, Route, Walk } from "@reearth/whereabouts/internal/route/open";
+import type { ListedFile } from "@reearth/whereabouts/internal/complete";
+import type { Refused } from "@reearth/whereabouts/internal/jp";
 import { DatasetError, isRecord, loadManifest, messageOf, openListed } from "./dataset.ts";
 import { current, remember, serverTiming } from "./read.ts";
 import type { BucketEnv, Remembered } from "./read.ts";

@@ -41,7 +41,7 @@ major may ignore: an attribute, or a key of the manifest. The major goes up
 for anything else, a payload column added included: the readers tell a
 file's columns by how many there are (below), so one more is read as
 another layout. A reader refuses a format it does not know and a major
-version it does not read (`checkFormat` in @reearth/whereabouts/open), and
+version it does not read (`checkFormat` in @reearth/whereabouts), and
 ignores the minor. A reader of a new major reads the one before too, so
 that it can be deployed before the files are, and the files rolled back
 after.

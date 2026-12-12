@@ -49,11 +49,11 @@ import {
   poiCredits,
 } from "./dataset.ts";
 import type { ServedDataset } from "./dataset.ts";
-import { POI_EXACT_RATIO } from "@reearth/whereabouts/complete";
-import type { Completed, Line, Match, Point, Result } from "@reearth/whereabouts/complete";
-import type { Refused } from "@reearth/whereabouts/jp";
+import { POI_EXACT_RATIO } from "@reearth/whereabouts/internal/complete";
+import type { Completed, Line, Match, Point, Result } from "@reearth/whereabouts/internal/complete";
+import type { Refused } from "@reearth/whereabouts/internal/jp";
 import { recordDemand } from "./demand.ts";
-import { cellSize, metres } from "@reearth/whereabouts/geohash";
+import { cellSize, metres } from "@reearth/whereabouts/internal/geohash";
 import { als, current, head, keep, newStats, parseRange, readRange, serverTiming } from "./read.ts";
 import type { IncomingRequest, Stats } from "./read.ts";
 import { DATASETS, datasets, isJsonKey, jsonObject, sha256sums } from "./catalog.ts";

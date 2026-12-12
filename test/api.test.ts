@@ -3,15 +3,15 @@ import { env as workerEnv } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import worker, { acceptLanguage, langOf, mergeTypes } from "../src/index.ts";
 import { forgetIsolate, parsePlace, poiCredits, resolveKey } from "../src/dataset.ts";
-import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/whereabouts/complete";
-import { cellSize, cellsAround, encode } from "@reearth/whereabouts/geohash";
+import { expandId, nearCovers, nearKeys, spreadStations } from "@reearth/whereabouts/internal/complete";
+import { cellSize, cellsAround, encode } from "@reearth/whereabouts/internal/geohash";
 import { DATASETS } from "../src/catalog.ts";
 import { recordDemand, recordedPrefix } from "../src/demand.ts";
 import { als, CHUNK, newStats, parseRange, readRange, remember } from "../src/read.ts";
-import { chomeReading, postalDigits } from "@reearth/whereabouts/jp";
-import { nearby, nearbyFile } from "@reearth/whereabouts/nearby";
-import { checkFormat } from "@reearth/whereabouts/open";
-import type { Dataset } from "@reearth/whereabouts/complete";
+import { chomeReading, postalDigits } from "@reearth/whereabouts/internal/jp";
+import { nearby, nearbyFile } from "@reearth/whereabouts/internal/nearby";
+import { checkFormat } from "@reearth/whereabouts/internal/open";
+import type { Dataset } from "@reearth/whereabouts/internal/complete";
 import operations from "./operations.snapshot.tsv?raw";
 import openapiText from "../docs/openapi.json?raw";
 import { MokujiIndex } from "mokuji";
@@ -102,6 +102,20 @@ function timing(res: Response, name: string) {
 }
 
 const NO_CACHE = { headers: { "Cache-Control": "no-cache" } };
+
+// What a published copy exports (packages/whereabouts/src/index.ts and
+// route.ts): a name added or taken away here is a change to the package's API.
+describe("the package's exports", () => {
+  it("are these, and no others", async () => {
+    expect(Object.keys(await import("@reearth/whereabouts")).sort()).toEqual([
+      "FORMATS", "address", "checkFormat", "complete", "connect", "credits", "nearby", "openManifest", "poiCredits", "postal", "reverse",
+      "reverseArea", "withFile",
+    ]);
+    expect(Object.keys(await import("@reearth/whereabouts/route")).sort()).toEqual([
+      "driveOver", "instructions", "openDrive", "openHierarchy", "openWalk", "readCore", "walkOver",
+    ]);
+  });
+});
 
 describe("checkFormat", () => {
   it("reads a manifest of a format it knows, of its major version, or of none stated", () => {
@@ -1638,7 +1652,7 @@ describe("/v1/jp-reverse", () => {
   });
 
   it("writes a 郡 as the registry does, and the census's names where the registry has none", async () => {
-    const { reverseResult } = await import("@reearth/whereabouts/jp");
+    const { reverseResult } = await import("@reearth/whereabouts/internal/jp");
     const { jaAddress } = await import("mokuji");
     const fields = ["KEY_CODE", "PREF_NAME", "MUNICIPALITY", "S_NAME", "LINKED_ADDRESS"];
     const matsumae = await (await call("/v1/jp-reverse?lat=41.36237&lon=139.78404")).json<Answer>();
@@ -1761,7 +1775,7 @@ describe("geojsonOf", () => {
   };
 
   it("tells an outline's holes from its islands, and turns each the way GeoJSON has it", async () => {
-    const { geojsonOf, bboxOf } = await import("@reearth/whereabouts/jp");
+    const { geojsonOf, bboxOf } = await import("@reearth/whereabouts/internal/jp");
     // A field (0..10) with a pond (2..8), an island in the pond (4..6), and
     // a second field apart (20..22), given in no order and turned every way.
     const island = square(4, 4, 2, true);
@@ -1786,7 +1800,7 @@ describe("geojsonOf", () => {
   });
 
   it("reads two areas that touch at a corner as two outlines, and one ring as a Polygon", async () => {
-    const { geojsonOf } = await import("@reearth/whereabouts/jp");
+    const { geojsonOf } = await import("@reearth/whereabouts/internal/jp");
     const g = geojsonOf([square(0, 0, 1), square(1, 1, 1)]);
     expect(g.type).toBe("MultiPolygon");
     const one = geojsonOf([square(0, 0, 1, true)]);

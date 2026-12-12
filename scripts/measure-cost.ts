@@ -23,7 +23,7 @@ import type { FileHandle } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { complete } from "../src/dataset.ts";
 import { legacy, load } from "./compare-builds.ts";
-import type { Dataset } from "@reearth/whereabouts/complete";
+import type { Dataset } from "@reearth/whereabouts/internal/complete";
 import { MokujiIndex } from "mokuji";
 
 const CHUNK = 64 * 1024;
