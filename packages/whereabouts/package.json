@@ -1,11 +1,17 @@
 {
   "name": "@reearth/whereabouts",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Query Re:Earth Whereabouts' mokuji files — place names, Japan's POIs, postal codes, addresses and 町丁目, and walking and driving routes — over HTTP range requests or from local files, in a browser, a worker or Node",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
+  "author": "Re:Earth and contributors",
+  "homepage": "https://whereabouts.reearth.land",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reearth/reearth-whereabouts.git",
+    "directory": "packages/whereabouts"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./route": "./src/route.ts",
@@ -31,10 +37,11 @@
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "prepack": "pnpm run build"
   },
-  "dependencies": {
-    "mokuji": "0.8.0"
+  "peerDependencies": {
+    "mokuji": "^0.8.0"
   },
   "devDependencies": {
+    "mokuji": "0.8.0",
     "typescript": "^7.0.2"
   }
 }

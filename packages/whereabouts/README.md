@@ -11,6 +11,8 @@ It is not on npm yet. In this repository it is read as its `.ts` files;
 `.d.ts` that `pnpm pack` puts in the package. A published copy has the two
 imports below; the Worker, the tests and `scripts/` read every module
 whole, as `@reearth/whereabouts/internal/*`, which is not published.
+mokuji is a peer dependency: the files the functions take are opened with
+the app's own mokuji, so there is one copy of it.
 
 | Import | What it has |
 |---|---|
