@@ -35,9 +35,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # The Worker, the package and the scripts, by their types (tsconfig.json,
-      # scripts/tsconfig.json). Nothing is built from it: wrangler, vitest and
-      # Node 26 run the .ts files as they are.
+      # scripts/tsconfig.json). Nothing here is built for them: wrangler, vitest
+      # and Node 26 run the .ts files as they are.
       - run: pnpm typecheck
+
+      # The package's dist/ (.js and .d.ts), as a published copy would carry it
+      # (packages/whereabouts/tsconfig.build.json). Declarations fail where
+      # the check above passes, on a type they cannot name.
+      - run: pnpm --filter @reearth/whereabouts build
 
       # Every route and query parameter is in test/operations.snapshot.tsv
       # with a class.

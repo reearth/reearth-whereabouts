@@ -163,7 +163,8 @@ export class WalkGraph {
   }
 
   /** The cells read so far, by document. */
-  get cells() {
+  // Typed through RoutingGraph: mokuji/routing does not export Cell, and the .d.ts must name it.
+  get cells(): RoutingGraph["cells"] {
     return this.graph.cells;
   }
   /** Rounds of payload reads, after opening the file. */

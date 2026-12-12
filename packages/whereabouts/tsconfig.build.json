@@ -1,0 +1,25 @@
+{
+  // What `pnpm --filter @reearth/whereabouts build` writes to dist/: the .js
+  // and .d.ts that a published package carries. In this repository the
+  // Worker, the tests and scripts/ read src/ itself (package.json's exports);
+  // publishConfig points a published copy at dist/ instead.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // NodeNext so the output loads in Node as it is, with no bundler.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    // fetch, Blob, URL and performance: in browsers, workers and Node alike.
+    "lib": ["ES2023", "DOM"],
+    "types": [],
+    "noEmit": false,
+    // The sources import ./x.ts, and the .js output imports ./x.js. The .d.ts
+    // keep ./x.ts, which TypeScript 5.0 and later read as ./x.d.ts. The sources
+    // cannot import ./x.js: Node runs them as they are in scripts/ and does not map .js to .ts.
+    "rewriteRelativeImportExtensions": true,
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "newLine": "lf"
+  },
+  "include": ["src"]
+}

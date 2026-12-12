@@ -4,6 +4,7 @@
   "private": true,
   "description": "Query Re:Earth Whereabouts' mokuji files — place names, Japan's POIs, postal codes, addresses and 町丁目, and walking and driving routes — over HTTP range requests or from local files, in a browser, a worker or Node",
   "type": "module",
+  "sideEffects": false,
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
@@ -14,7 +15,50 @@
     "./open": "./src/open.ts",
     "./route": "./src/route.ts"
   },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./jp": {
+        "types": "./dist/jp.d.ts",
+        "default": "./dist/jp.js"
+      },
+      "./complete": {
+        "types": "./dist/complete.d.ts",
+        "default": "./dist/complete.js"
+      },
+      "./geohash": {
+        "types": "./dist/geohash.d.ts",
+        "default": "./dist/geohash.js"
+      },
+      "./nearby": {
+        "types": "./dist/nearby.d.ts",
+        "default": "./dist/nearby.js"
+      },
+      "./open": {
+        "types": "./dist/open.d.ts",
+        "default": "./dist/open.js"
+      },
+      "./route": {
+        "types": "./dist/route.d.ts",
+        "default": "./dist/route.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "pnpm run build"
+  },
   "dependencies": {
     "mokuji": "0.8.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }

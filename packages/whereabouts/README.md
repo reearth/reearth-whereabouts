@@ -6,6 +6,10 @@ parts of a file a query needs are read, with
 [mokuji](https://www.npmjs.com/package/mokuji). The Worker runs this same
 library.
 
+It is not on npm yet. In this repository it is read as its `.ts` files;
+`pnpm --filter @reearth/whereabouts build` writes `dist/`, the `.js` and
+`.d.ts` that `pnpm pack` puts in the package.
+
 | Import | What it has |
 |---|---|
 | `@reearth/whereabouts` | everything below but `route` |
