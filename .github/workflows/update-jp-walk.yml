@@ -65,7 +65,7 @@ jobs:
     environment: production
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.21.1
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
       # prepare.py peaked at 5.1 GB on the runner, build.ts at 5.0 GB.
@@ -76,9 +76,9 @@ jobs:
           sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
           nproc && df -h / && free -m
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v5.6.0
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15.3"
       # rclone's own build, pinned, as in update-jp-pois.yml.
       - name: Install rclone
         run: |
@@ -111,10 +111,10 @@ jobs:
 
       - uses: pnpm/action-setup@v6.1.1
         if: steps.changed.outputs.build == 'true'
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@v7.2.0
         if: steps.changed.outputs.build == 'true'
         with:
-          node-version: 26
+          node-version: 26.14.0
           cache: pnpm
       - if: steps.changed.outputs.build == 'true'
         run: pnpm install --frozen-lockfile
