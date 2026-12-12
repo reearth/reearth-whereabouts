@@ -121,8 +121,8 @@ here and how to tell a new one has been published, for a copy kept up to
 date, are in [Keeping a copy](docs/api.md#keeping-a-copy). Without the script, the
 same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
 SHA256SUMS`. The copy is asked as the files online are, with mokuji and
-each collection's `query`, with mokuji's libraries, or with `@reearth/whereabouts`
-(not on npm: `packages/whereabouts` in this repository):
+each collection's `query`, with mokuji's libraries, or with
+[`@reearth/whereabouts`](packages/whereabouts/README.md):
 
 ```js
 import { openAsBlob } from "node:fs";

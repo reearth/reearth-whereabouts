@@ -1,0 +1,89 @@
+name: Publish @reearth/whereabouts
+
+# packages/whereabouts to npm, from a whereabouts/v* tag on a commit of main
+# (whose tests CI ran; this does not run them again). npm trusts this
+# workflow by OpenID Connect (trusted publishing), so no npm token is kept in
+# the repository; the one-time setup is in docs/operations.md, "Publishing
+# @reearth/whereabouts".
+
+on:
+  push:
+    tags: ["whereabouts/v*"]
+
+permissions: {}
+
+concurrency:
+  group: publish-whereabouts
+  cancel-in-progress: false
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # trusted publishing, and provenance
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.21.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          # main's history, to tell that the tag is on it.
+          fetch-depth: 0
+      # The version from package.json's packageManager.
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 26
+          # No cache: a release job with id-token: write restores nothing
+          # another run wrote.
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later: Node 26's own npm,
+      # rather than one fetched here.
+      - name: npm does trusted publishing
+        run: |
+          node -e '
+            const [a, b, c] = require("child_process").execSync("npm -v").toString().trim().split(".").map(Number);
+            if (a * 1e6 + b * 1e3 + c < 11005001) { console.log("::error::npm 11.5.1 or later is needed for trusted publishing"); process.exit(1); }
+          '
+
+      # A registry never takes a version back: the tag is on main, the tag
+      # and the package say the same version, and the package is not private.
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main."
+            exit 1
+          fi
+      - name: The tag is the package's version
+        working-directory: packages/whereabouts
+        run: |
+          node -e '
+            const p = require("./package.json");
+            const tag = process.env.GITHUB_REF_NAME;
+            if (tag !== `whereabouts/v${p.version}`) {
+              console.log(`::error file=packages/whereabouts/package.json::package.json says ${p.version}, but the tag is ${tag}.`);
+              process.exit(1);
+            }
+            if (p.private) {
+              console.log("::error file=packages/whereabouts/package.json::package.json is private; remove \"private\": true to publish it.");
+              process.exit(1);
+            }
+          '
+
+      # The package's own dependencies only, without install scripts: nothing
+      # else runs where the job can ask for its token. Its types are checked
+      # by the build, which prepack runs.
+      - run: pnpm install --frozen-lockfile --filter @reearth/whereabouts --ignore-scripts
+
+      # pnpm packs it, since only pnpm puts publishConfig.exports (dist/) in
+      # place of exports (src/*.ts); prepack builds dist/. npm publishes the
+      # tarball, by trusted publishing, with provenance.
+      - name: Pack
+        working-directory: packages/whereabouts
+        run: pnpm pack --pack-destination "$RUNNER_TEMP"
+      - name: Publish
+        run: npm publish "$RUNNER_TEMP"/reearth-whereabouts-*.tgz --provenance --access public

@@ -1,7 +1,8 @@
 # Running and publishing
 
 Running the Worker locally, the data in the bucket and how a collection is
-rebuilt and published, and deploying. How each dataset is built from its
+rebuilt and published, deploying, and publishing @reearth/whereabouts to
+npm. How each dataset is built from its
 sources is in [datasets.md](datasets.md).
 
 ## Running locally
@@ -459,3 +460,53 @@ the second would be the Worker's kept answer) and check the second answer's
 `Server-Timing` for `chunk_miss;desc="0"`. If it is not 0, every read is
 an R2 read, and the route Worker needs a route of its own on the custom
 domain (or `/v1/jp-route` back in the Worker).
+
+## Publishing @reearth/whereabouts
+
+`packages/whereabouts` goes to npm from a tag
+(`.github/workflows/publish-whereabouts.yml`), by trusted publishing: npm
+trusts that workflow, so no npm token is kept in the repository. The
+workflow refuses a tag that is not on `main`, a tag that is not
+`whereabouts/v` and the package's version, and a private package; it
+installs the package's own dependencies, packs it with pnpm (only pnpm puts
+`publishConfig.exports`, the built `dist/`, in place of `exports`; the
+build checks the types, and pnpm adds the repository's LICENSE) and
+publishes the tarball with provenance. It does not run the tests: CI ran
+them on `main`.
+
+1. Set `version` in `packages/whereabouts/package.json` on `main`, and let
+   CI pass on that commit.
+2. Tag it and push the tag:
+
+   ```sh
+   git tag whereabouts/v0.2.0 && git push origin whereabouts/v0.2.0
+   ```
+
+mokuji is a peer dependency (`^0.8.0`): a mokuji of another minor version
+needs that range raised with it.
+
+**Before the first.** npm sets a trusted publisher only on a package that
+exists, so the first version is published by hand, logged in to npm
+(`npm login`) as someone who can publish under `@reearth`, from a clean
+checkout of the commit to be tagged:
+
+```sh
+pnpm install --frozen-lockfile
+cd packages/whereabouts && pnpm pack --pack-destination "$TMPDIR"
+npm publish "$TMPDIR/reearth-whereabouts-0.1.0.tgz" --access public
+```
+
+Then:
+
+- In the package's settings on npm, *Trusted Publisher*: GitHub Actions,
+  organization `reearth`, repository `reearth-whereabouts`, workflow
+  `publish-whereabouts.yml`, environment `npm`. Once a version has gone out
+  that way, *Publishing access*: require two-factor authentication and
+  disallow tokens.
+- In the repository's settings, the environment `npm`, its deployments
+  limited to tags `whereabouts/v*`. npm trusts the workflow only in that
+  environment, and a workflow that names an environment that does not exist
+  makes one with no limits.
+- Tag the commit published by hand `whereabouts/v0.1.0` too, so that a tag
+  names every version published: its run fails at publishing, since npm
+  already has 0.1.0, and publishes nothing.
