@@ -10,13 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.21.1
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v5.6.0
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15.3"
       # Schemas, LICENSE.pdf, samples, and the license family of every index.
       - run: python3 scripts/validate.py
       # Upstream can be down for reasons that are not this pull request's, so
