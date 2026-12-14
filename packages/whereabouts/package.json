@@ -1,6 +1,6 @@
 {
   "name": "@reearth/whereabouts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Query Re:Earth Whereabouts' mokuji files — place names, Japan's POIs, postal codes, addresses and 町丁目, and walking and driving routes — over HTTP range requests or from local files, in a browser, a worker or Node",
   "type": "module",
   "sideEffects": false,
