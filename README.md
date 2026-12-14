@@ -92,8 +92,9 @@ await lookupPrefix(town, q, 5, [q]);   // 丸の内1丁目, 2丁目, 3丁目
 ```
 
 Each dataset's `query` in the catalog says how its files are asked.
-[`packages/whereabouts`](packages/whereabouts) (`@reearth/whereabouts`, in this repository)
-asks them as the API does, and is what the Worker runs. Its
+[`@reearth/whereabouts`](packages/whereabouts/README.md) (on
+[npm](https://www.npmjs.com/package/@reearth/whereabouts)) asks them as the API does, and is
+what the Worker runs. Its
 [`@reearth/whereabouts/route`](packages/whereabouts/README.md#routes) finds walks
 and drives in Japan from the routing files, which `/v1/jp-route` reads too;
 a route carries their credit (ODbL), to be shown with it.
@@ -122,7 +123,9 @@ date, are in [Keeping a copy](docs/api.md#keeping-a-copy). Without the script, t
 same is `curl` for `SHA256SUMS` and each path it names, then `sha256sum -c
 SHA256SUMS`. The copy is asked as the files online are, with mokuji and
 each collection's `query`, with mokuji's libraries, or with
-[`@reearth/whereabouts`](packages/whereabouts/README.md):
+[`@reearth/whereabouts`](packages/whereabouts/README.md) (`npm install
+@reearth/whereabouts`; the samples below are ES modules, run as `.mjs`
+files):
 
 ```js
 import { openAsBlob } from "node:fs";

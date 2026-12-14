@@ -6,13 +6,24 @@ parts of a file a query needs are read, with
 [mokuji](https://www.npmjs.com/package/mokuji). The Worker runs this same
 library.
 
-In this repository it is read as its `.ts` files;
-`pnpm --filter @reearth/whereabouts build` writes `dist/`, the `.js` and
-`.d.ts` that `pnpm pack` puts in the package. A published copy has the two
-imports below; the Worker, the tests and `scripts/` read every module
-whole, as `@reearth/whereabouts/internal/*`, which is not published.
-mokuji is a peer dependency: the files the functions take are opened with
-the app's own mokuji, so there is one copy of it.
+```sh
+npm install @reearth/whereabouts
+```
+
+```js
+import { connect } from "@reearth/whereabouts";
+
+const whereabouts = await connect("https://whereabouts.reearth.land");
+await whereabouts.autocomplete("jp-pois", "東京タワ");
+await whereabouts.address("東京都千代田区丸の内1-9-1");
+await whereabouts.reverse(35.6586, 139.7454);   // the 町丁目 a point is in
+await whereabouts.near(35.6586, 139.7454);   // the populated places nearest it
+```
+
+Offline, it reads a copy `download.sh` made instead: see
+[Offline](https://github.com/reearth/reearth-whereabouts#offline). mokuji
+is a peer dependency, installed with it: the files the functions take are
+opened with the app's own mokuji, so there is one copy of it.
 
 | Import | What it has |
 |---|---|
@@ -20,10 +31,10 @@ the app's own mokuji, so there is one copy of it.
 | `@reearth/whereabouts/route` | walking and driving routes |
 
 What the files hold, which this package reads, is in
-[docs/files.md](../../docs/files.md): it refuses files of a format, or a
+[docs/files.md](https://github.com/reearth/reearth-whereabouts/blob/main/docs/files.md): it refuses files of a format, or a
 major version of one, it does not read. The API and its answers are in
-[docs/api.md](../../docs/api.md); connecting
-to the files is in the [README](../../README.md#the-files-from-a-browser).
+[docs/api.md](https://github.com/reearth/reearth-whereabouts/blob/main/docs/api.md); connecting
+to the files is in the [README](https://github.com/reearth/reearth-whereabouts#the-files-from-a-browser).
 
 ## Under connect()
 
@@ -313,3 +324,12 @@ holds 15 MB for Japan's `drive-ch2.mokuji`, 13 MB for
 made-up town that `make.py` writes as the prototypes' prepare.py would, and
 `build.sh` builds with the prototypes' scripts (`PROTO` names their
 folder).
+
+## In this repository
+
+The package is read as its `.ts` files; `pnpm --filter @reearth/whereabouts
+build` writes `dist/`, the `.js` and `.d.ts` that `pnpm pack` puts in the
+package. A published copy has the two imports above; the Worker, the tests
+and `scripts/` read every module whole, as
+`@reearth/whereabouts/internal/*`, which is not published. Publishing is in
+[docs/operations.md](https://github.com/reearth/reearth-whereabouts/blob/main/docs/operations.md#publishing-reearthwhereabouts).
