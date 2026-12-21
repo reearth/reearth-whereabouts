@@ -26,6 +26,9 @@ import sys
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import retry  # noqa: E402  (a 5xx or a refused connection is tried again)
+
 ENDPOINT = "https://query.wikidata.org/sparql"
 # The query service asks automated clients for a User-Agent that says what
 # they are and where to find them; the repository's, not a person's.
@@ -48,8 +51,13 @@ def main():
     url = ENDPOINT + "?" + urllib.parse.urlencode({"query": QUERY})
     request = urllib.request.Request(url, headers={"Accept": "text/tab-separated-values", "User-Agent": USER_AGENT})
     retrieved = datetime.datetime.now(datetime.timezone.utc)
-    with urllib.request.urlopen(request, timeout=300) as res:
-        body = res.read()
+
+    def ask():
+        with urllib.request.urlopen(request, timeout=300) as res:
+            return res.read()
+    # The query service answers 500 when the query runs past its own minute
+    # (2026-12-21), which depends on its load: asked again, it has answered.
+    body = retry.retried(ENDPOINT, ask)
     rows = body.count(b"\n") - 1
     if rows < MIN_ROWS:
         sys.exit(f"wikidata-geonames: {rows} rows, fewer than {MIN_ROWS}")

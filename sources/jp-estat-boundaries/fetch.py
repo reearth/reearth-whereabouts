@@ -28,6 +28,7 @@ import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
 import relay  # noqa: E402  (JP_RELAY: from outside Japan)
+import retry  # noqa: E402  (a 5xx or a refused connection is tried again)
 
 URL = ("https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212020&code={code}"
        "&coordSys=1&format=shape&downloadType=5")
@@ -40,8 +41,11 @@ def now():
 
 def download(url, dest):
     req = relay.request(url)
-    with urllib.request.urlopen(req, timeout=300) as r:
-        data = r.read()
+
+    def get():
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return r.read()
+    data = retry.retried(url, get)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
     return {"source": "jp-estat-boundaries", "url": url, "file": dest.name, "retrieved_at": now(),

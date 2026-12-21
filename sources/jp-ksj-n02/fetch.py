@@ -21,6 +21,9 @@ import pathlib
 import sys
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import retry  # noqa: E402  (a 5xx or a refused connection is tried again)
+
 HERE = pathlib.Path(__file__).resolve().parent
 CHUNK = 1 << 20
 
@@ -65,7 +68,7 @@ def main():
     for url in source["fetch"]:
         name = url.rsplit("/", 1)[1]
         print(f"downloading {url}", file=sys.stderr)
-        entry = download(url, name, out)
+        entry = retry.retried(url, lambda: download(url, name, out))
         entries.append({"source": source["id"], **entry})
         print(f"downloaded {entry['file']}: {entry['bytes']:,} bytes, sha256 {entry['sha256'][:12]}", file=sys.stderr)
 

@@ -22,9 +22,10 @@ import json
 import pathlib
 import subprocess
 import sys
-import time
-import urllib.error
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import retry  # noqa: E402  (a 5xx or a refused connection is tried again)
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -33,18 +34,15 @@ USER_AGENT = "reearth-whereabouts update (https://github.com/reearth/reearth-whe
 
 
 def latest():
-    """The latest release, from the STAC catalog; a 429 or 5xx is asked again
-    (sources/overture-places/fetch.py)."""
-    req = urllib.request.Request(f"{STAC}/catalog.json", headers={"User-Agent": USER_AGENT})
-    for attempt in range(5):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as res:
-                return json.load(res)["latest"]
-        except urllib.error.HTTPError as e:
-            if attempt == 4 or not (e.code == 429 or e.code >= 500):
-                raise
-            wait = e.headers.get("Retry-After", "")
-            time.sleep(min(int(wait) if wait.isdigit() else 15 * 2 ** attempt, 300))
+    """The latest release, from the STAC catalog; a 429, a 5xx or a refused
+    connection is asked again (pipeline/retry.py)."""
+    url = f"{STAC}/catalog.json"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+
+    def read():
+        with urllib.request.urlopen(req, timeout=60) as res:
+            return json.load(res)["latest"]
+    return retry.retried(url, read)
 
 
 def sha256_of(path):

@@ -16,8 +16,12 @@ import email.utils
 import hashlib
 import json
 import pathlib
+import sys
 import urllib.request
 import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import retry  # noqa: E402  (a 5xx or a refused connection is tried again)
 
 TABLE = "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip"
 TERMS = "https://www.post.japanpost.jp/zipcode/dl/readme.html"
@@ -29,9 +33,11 @@ def iso(t):
 
 def download(url, dest):
     req = urllib.request.Request(url, headers={"User-Agent": "reearth-whereabouts fetch"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = r.read()
-        modified = r.headers.get("Last-Modified")
+
+    def get():
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.read(), r.headers.get("Last-Modified")
+    data, modified = retry.retried(url, get)
     dest.write_bytes(data)
     entry = {"source": "jp-postal", "url": url, "file": dest.name, "retrieved_at": iso(datetime.datetime.now(datetime.timezone.utc)),
              "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "upstream_version": None}

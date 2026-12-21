@@ -30,8 +30,10 @@ import json
 import pathlib
 import sys
 import time
-import urllib.error
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import retry  # noqa: E402  (a 5xx or a refused connection is tried again)
 
 HERE = pathlib.Path(__file__).resolve().parent
 STAC = "https://stac.overturemaps.org"
@@ -42,24 +44,15 @@ BOXES = {"JP": (122.5, 20.0, 154.5, 46.0)}
 
 # The catalog's CDN answers Python's own User-Agent with 429 at times (the
 # POI update of 2026-11-24, a few minutes after publish.py had read it):
-# requests say what they are, and a 429 or 5xx is tried again after the wait
-# the server asks for (Retry-After), or a growing one.
+# requests say what they are, and a 429, a 5xx or a refused connection is
+# tried again (pipeline/retry.py), after the wait the server asks for
+# (Retry-After) when that is longer.
 USER_AGENT = "reearth-whereabouts update (https://github.com/reearth/reearth-whereabouts)"
-RETRIES = 5
 
 
 def urlopen(url, method="GET"):
     req = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
-    for attempt in range(RETRIES):
-        try:
-            return urllib.request.urlopen(req, timeout=60)
-        except urllib.error.HTTPError as e:
-            if attempt == RETRIES - 1 or not (e.code == 429 or e.code >= 500):
-                raise
-            wait = e.headers.get("Retry-After", "")
-            wait = int(wait) if wait.isdigit() else 15 * 2 ** attempt
-            print(f"{url}: HTTP {e.code}, again in {wait} s", file=sys.stderr)
-            time.sleep(min(wait, 300))
+    return retry.retried(url, lambda: urllib.request.urlopen(req, timeout=60))
 
 
 def get_json(url):

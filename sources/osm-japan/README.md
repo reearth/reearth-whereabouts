@@ -35,9 +35,9 @@ resuming a broken connection, checks it against Geofabrik's `.md5`, and writes
 `fetch.lock.json` with its URL, sha256, size, Last-Modified and its day as
 `upstream_version`. On GitHub's runner the download took 36 min
 (proto/TOWARD-RELEASE.md, Building). Its other requests (the redirect, which
-`--version` reads too, and the `.md5`) are made again over about four minutes
+`--version` reads too, and the `.md5`) are made again over about nine minutes
 when Geofabrik refuses the connection, times out, or answers 5xx or 429 (up
-to about nine when every try waits out its 60 s timeout).
+to about fifteen when every try waits out its 60 s timeout; pipeline/retry.py).
 Standard library only.
 
 The updates keep the extract in the bucket instead, under

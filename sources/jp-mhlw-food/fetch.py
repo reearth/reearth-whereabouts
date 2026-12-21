@@ -31,6 +31,9 @@ import sys
 import time
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "pipeline"))
+import retry  # noqa: E402  (a 5xx or a refused connection is tried again)
+
 BASE = "https://i2fas.mhlw.go.jp/faspub/"
 LIST = BASE + "IO_S011001.do"
 CSV = BASE + "page/opendatadownload.jsp?param={code}_food_business_all.csv"
@@ -46,13 +49,19 @@ def now():
 
 def download(opener, url, dest, version=None):
     part = dest.with_name(dest.name + ".part")
-    h = hashlib.sha256()
-    size = 0
-    with opener.open(url, timeout=120) as res, open(part, "wb") as f:
-        while block := res.read(CHUNK):
-            f.write(block)
-            h.update(block)
-            size += len(block)
+
+    # The opener keeps the list page's cookies, so a further try is of the
+    # same session.
+    def get():
+        h = hashlib.sha256()
+        size = 0
+        with opener.open(url, timeout=120) as res, open(part, "wb") as f:
+            while block := res.read(CHUNK):
+                f.write(block)
+                h.update(block)
+                size += len(block)
+        return h, size
+    h, size = retry.retried(url, get)
     os.replace(part, dest)
     return {"source": "jp-mhlw-food", "url": url, "file": dest.name, "retrieved_at": now(),
             "sha256": h.hexdigest(), "bytes": size, "upstream_version": version}

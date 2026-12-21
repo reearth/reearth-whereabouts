@@ -82,6 +82,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import relay  # noqa: E402
+import retry  # noqa: E402
 REMOTE = "r2:reearth-places"
 SIZE_DRIFT = 0.15
 KEEP = 3
@@ -107,19 +108,15 @@ def remote_json(key):
 
 
 def get(url):
-    """A page's text. A 429 or 5xx is tried again after the wait asked
-    (Retry-After), or a growing one, as sources/overture-places/fetch.py does:
-    Overture's catalog answered 429 on 2026-11-24."""
+    """A page's text. A 429, a 5xx or a refused connection is tried again
+    (pipeline/retry.py), after the wait asked (Retry-After) when that is
+    longer: Overture's catalog answered 429 on 2026-11-24."""
     req = urllib.request.Request(url, headers={"User-Agent": "reearth-whereabouts update"})
-    for attempt in range(5):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return r.read().decode("utf-8", errors="replace")
-        except urllib.error.HTTPError as e:
-            if attempt == 4 or not (e.code == 429 or e.code >= 500):
-                raise
-            wait = e.headers.get("Retry-After", "")
-            time.sleep(min(int(wait) if wait.isdigit() else 15 * 2 ** attempt, 300))
+
+    def read():
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read().decode("utf-8", errors="replace")
+    return retry.retried(url, read)
 
 
 KSJ_SOURCES = ("jp-ksj-n02", "jp-ksj-facilities")
@@ -147,12 +144,15 @@ def modified(url):
     """The day a published file was last changed, by its Last-Modified
     (through the relay for the registry, when JP_RELAY is set)."""
     req = relay.request(url, method="HEAD", user_agent="reearth-whereabouts update")
+
+    def head():
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.headers["Last-Modified"]
     try:
-        r = urllib.request.urlopen(req, timeout=60)
+        last_modified = retry.retried(url, head)
     except urllib.error.HTTPError as e:
         raise relay.refused(url, e) from e
-    with r:
-        return email.utils.parsedate_to_datetime(r.headers["Last-Modified"]).strftime("%Y-%m-%d")
+    return email.utils.parsedate_to_datetime(last_modified).strftime("%Y-%m-%d")
 
 
 def ksj_of(commit):
@@ -224,7 +224,9 @@ _abr = jp_inputs("jp-abr", "https://data.address-br.digital.go.jp/mt_town_fullse
 # arguments), the scripts of pipeline/ it runs, the sources' folders, and
 # package.json, which pins the mokuji writer the build scripts import.
 # pipeline/routing.py and routing.json check a build rather than make it,
-# and are left out, so that a new expectation does not rebuild.
+# and are left out, so that a new expectation does not rebuild; so are
+# pipeline/retry.py and relay.py, which change how a file is asked for and
+# not what is built from it.
 ROUTING_CODE = {
     "jp-drive": [".github/workflows/update-jp-drive.yml", "package.json",
                  "pipeline/drive-route/fetch.py", "pipeline/drive-route/junctions.py", "pipeline/drive-route/motorroads.py",
