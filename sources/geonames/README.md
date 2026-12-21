@@ -96,6 +96,50 @@ Rows with no name or coordinates are skipped; this dump has none. `kind` is
 `poi` for feature classes S (spots, buildings) and R (roads, railroads) and
 `place` for the rest; `category` is the class and code, e.g. `S.TOWR`.
 
+## How many places have a name in Japanese
+
+The world's place names (`indexes/places-world.json`) are GeoNames' alone, so
+a place is found in Japanese only if GeoNames has a Japanese name for it.
+Measured on the dump of 2026-09-30, over the 12.85 million features of
+classes P, S, T, H, L and V, as the share with at least one name in each
+script:
+
+| | Kana | Han | Hangul | Thai | Arabic |
+|---|---|---|---|---|---|
+| The 1,000 features with the most names | 88.4% | 97.3% | 93.3% | 68.8% | 96.9% |
+| The 1,000 most populous cities | 40.4% | 60.2% | 50.5% | 29.2% | 55.0% |
+| The 7,284 cities of 100,000 people or more | 37.6% | 51.3% | 36.8% | 16.6% | 47.6% |
+| Every feature | 0.6% | 8.3% | 1.4% | 1.9% | 4.9% |
+
+A name counts as Japanese here when it has kana, so a city whose Japanese
+name is written in kanji alone (北京) is counted under Han and not under
+Kana. The best-known places have a name in kana; six in ten cities of
+100,000 people do not, and most of those are found by their names in Latin
+script alone.
+
+Wikidata's Japanese labels would fill part of that. The same day, each place
+of three samples was joined to its Wikidata item and asked for a Japanese
+label:
+
+| | Has a Wikidata item | Kana name in GeoNames | Japanese label in Wikidata | Either |
+|---|---|---|---|---|
+| Cities of 100,000 people or more (all 7,284) | 82.1% | 37.6% | 61.6% | 66.9% |
+| Towns of 1,000 to 99,999 (3,000 sampled) | 77.9% | 9.7% | 22.2% | 25.3% |
+| Any feature (3,000 sampled) | 30.2% | 0.6% | 0.9% | 1.3% |
+
+- A third of the cities would still have no Japanese name, and of all
+  features, seven in ten have no Wikidata item at all: no source names the
+  small places in Japanese.
+- Of 5,172 Japanese labels, 5,171 were in kana or kanji, so a label is
+  almost never the English name copied.
+- GeoNames' own links to Wikidata (`wkdt`, 1.1 million) reach 32.2% of the
+  cities. With Wikidata's links to GeoNames (P1566) added, 82.1%: a join
+  needs both directions.
+
+The world's index does not take Wikidata's labels yet. Japan's POIs do, for
+GeoNames' features in Japan
+([wikidata-geonames](../wikidata-geonames/README.md)).
+
 ## Differences from v0
 
 v0 was built in the mokuji repository with `demo/poi/geonames.py`, which read
